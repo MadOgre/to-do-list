@@ -61,9 +61,11 @@ to-do-list/
 │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
 │   │                                      remove one, and a code template for each file
 │   ├── adr/                architecture decision records, one per decision: NNNN-<decision>.md
-│   │   └── 0001-mantine-components-with-scss-modules.md   Mantine provides the UI components, and
+│   │   ├── 0001-mantine-components-with-scss-modules.md   Mantine provides the UI components, and
 │   │                                                       custom styles stay in SCSS modules, using
 │   │                                                       Mantine's Sass helpers
+│   │   └── 0003-e2e-tests-against-the-real-api.md   the e2e tests drive the real frontend, API and
+│   │                                                DynamoDB Local, in their own table, tdl-e2e-todos
 │   ├── agents/
 │   │   ├── domain.md       tells AI coding agents to read GLOSSARY.md and the ADRs before exploring,
 │   │   │                   and to use the glossary's terms
