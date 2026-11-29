@@ -98,6 +98,7 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
 | Variable | What it's for |
 | --- | --- |
 | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
+| `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
 | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `dev` for the real dev table in AWS, after `aws login`. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
 | `TODOS_TABLE` | The todos table's name. Locally, the code uses the dev environment's table name, `tdl-dev-todos`, for DynamoDB Local and for AWS alike. |
 

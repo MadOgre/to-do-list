@@ -316,3 +316,11 @@ On WSL 1, Chromium crashes pages or crosses response bodies between its processe
 ## The port check before the e2e run (ruling 02, during `/implement`)
 
 A `pnpm test:e2e` started while `pnpm dev` was still starting got a 502, started a second `pnpm dev` on the same ports (WSL 1 allows it), and emptied `tdl-dev-todos`. So the `webServer` command now runs `e2e/check-ports-free.ts` first. The check stops the run while any server answers on 9000, 3000 or 8000, including a DynamoDB Local that runs alone. It can't stop a `pnpm dev` that starts after the check.
+
+## Quieter API logs (ruling 03, during `/implement`)
+
+The API's INFO log lines fill the console during e2e runs. The e2e runs set `POWERTOOLS_LOG_LEVEL` to `WARN`, so warnings and errors still show. `.env.example` names `POWERTOOLS_LOG_LEVEL=INFO`, and its comment says to switch it to `WARN` to hide the INFO lines in a developer's own `pnpm dev`.
+
+## Vite's ECONNREFUSED lines at start-up (during `/implement`)
+
+The lines stay. Hiding them would also hide a real API failure, and starting Vite after the API only removes the start-up lines, at the cost of a slower start.

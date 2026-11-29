@@ -24,6 +24,8 @@ export default defineConfig({
     env: {
       TODOS_TABLE: "tdl-e2e-todos",
       DATABASE: "local",
+      // The API logs each request at INFO, which floods the run's output.
+      POWERTOOLS_LOG_LEVEL: "WARN",
     },
     // A 200 here proves that Vite, the proxy, the API, DynamoDB Local and the table all work.
     url: `${APP_URL}/api/todos`,

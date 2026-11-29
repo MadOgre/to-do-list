@@ -336,6 +336,8 @@ to-do-list/
 │   │                       every Todo through the API, and it gives createTodo (Active or Completed)
 │   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
 │   └── tests/
+│       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
+│       │                                       reload) and deleting them (the dialogs, Clear Completed)
 │       └── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
 │                                  and the 500-character limit
 │
