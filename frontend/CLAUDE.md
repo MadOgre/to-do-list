@@ -1,6 +1,6 @@
 # frontend/: the React app (`@to-do-list/frontend`)
 
-A routing map for this package. Read a file only when this map points there. For the conventions, read `GUIDE.md`. For a one-line note on each file, read the `frontend/` part of `docs/structure.md`.
+A routing map for this package. Read a file only when this map points there. For the coding rules, read `CODING_STANDARDS.md` at the repo root. For a one-line note on each file, read the `frontend/` part of `docs/structure.md`.
 
 ## Data flow
 

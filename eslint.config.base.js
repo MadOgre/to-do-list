@@ -4,7 +4,7 @@ import perfectionist from "eslint-plugin-perfectionist";
 import { Alphabet } from "eslint-plugin-perfectionist/alphabet";
 import { defineConfig } from "eslint/config";
 
-// The import order from CLAUDE.md's Code conventions: lowercase both names, then compare them character by character
+// The import order from CODING_STANDARDS.md: lowercase both names, then compare them character by character
 // (by character code), so "eslint-plugin-x" sorts before "eslint/config".
 const characterCodeAlphabet = Alphabet.generateCompleteAlphabet().sortByCharCodeAt().getCharacters();
 

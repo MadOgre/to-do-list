@@ -39,7 +39,10 @@ to-do-list/
 ├── CLAUDE.md               instructions for AI coding agents: the code map (pointers to the CLAUDE.md
 │                           in frontend/, api/, common/, e2e/ and infra/), where issues, specs and domain docs live,
 │                           and the working rules for this repo (workflow, keep the build green, AWS
-│                           and Terraform, review until clean, code conventions, grilling sessions)
+│                           and Terraform, review until clean, grilling sessions)
+├── CODING_STANDARDS.md     the coding rules for the whole repo: readable code, comments, the principles
+│                           for evaluating code (The Pragmatic Programmer, Refactoring), TypeScript, and
+│                           the rules of each package; lint enforces some of them, review checks the rest
 ├── GLOSSARY.md             the project's terms and the synonyms to avoid, in five sections: the
 │                           source layout, data access, the API, the to-do list, and the operations
 │                           on Todos, one name for each through every layer
@@ -99,7 +102,8 @@ to-do-list/
 │   ├── package.json        its libraries (React, Mantine, React Router, React Query, axios, the shared schemas from common/), its tools
 │   │                       (Vite and its plugins, Sass, the React lint plugins, Vitest, jsdom and
 │   │                       Testing Library), and its scripts: dev, build, lint, preview, test
-│   ├── GUIDE.md            the frontend's conventions, and where the project came from
+│   ├── GUIDE.md            two of the frontend's designs (errors from the API, barrels and lazy-loaded
+│   │                       routes), and where the project came from
 │   ├── CLAUDE.md           for AI coding agents: the frontend's data flow and where to find each part
 │   ├── index.html          the HTML page Vite serves and builds from. Sets the favicon and the "Todo
 │   │                       app" title, loads Josefin Sans from Google Fonts, applies the stored or OS
