@@ -1,0 +1,125 @@
+diff --git a/docs/structure.md b/docs/structure.md
+index 754a9d0..2354fd9 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -343,8 +343,12 @@ to-do-list/
+ │       │                                       reload) and deleting them (the dialogs, Clear Completed)
+ │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
+ │       │                          and the 500-character limit
++│       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a
++│       │                      list that fails to load, with page.route
+ │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
+ │       │                          items left, and the filters' place on a phone and a desktop
++│       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
++│       │                           with two tabs against the real API
+ │       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
+ │                           lasts after a reload
+ │
+diff --git a/e2e/tests/failures.spec.ts b/e2e/tests/failures.spec.ts
+new file mode 100644
+index 0000000..3e7bc2e
+--- /dev/null
++++ b/e2e/tests/failures.spec.ts
+@@ -0,0 +1,44 @@
++import { expect, test } from "../fixtures.ts";
++
++test.describe("Failed changes and loads", () => {
++  test("tells the user when a server error stops a change, and keeps the Todo Active", async ({ createTodo, page }) => {
++    await createTodo("Buy milk");
++    // Only the change request to the Todo answers 500. The list still loads from the real API.
++    await page.route("**/api/todos/*", (route) => route.fulfill({ status: 500 }));
++    await page.goto("/");
++    const check = page.getByRole("checkbox", { name: "Buy milk" });
++
++    await check.click();
++
++    await expect(page.getByRole("alert")).toHaveText("Could not save your change.");
++    await expect(check).not.toBeChecked();
++  });
++
++  test("tells the user when a network failure stops a create, and keeps the typed text", async ({ page }) => {
++    // Only the create request fails, with no response. The list still loads from the real API.
++    await page.route("**/api/todos", async (route) => {
++      if (route.request().method() === "POST") {
++        await route.abort();
++      } else {
++        await route.continue();
++      }
++    });
++    await page.goto("/");
++    const input = page.getByLabel("Create a new todo");
++
++    await input.fill("Walk the dog");
++    await input.press("Enter");
++
++    await expect(page.getByRole("alert")).toHaveText("Could not save your change.");
++    await expect(input).toHaveValue("Walk the dog");
++  });
++
++  test("tells the user when the list fails to load", async ({ page }) => {
++    await page.route("**/api/todos", (route) => route.fulfill({ status: 500 }));
++
++    await page.goto("/");
++
++    // The list query tries 3 more times, 1, 2 and 4 seconds apart, before the page shows the error.
++    await expect(page.getByRole("alert")).toHaveText("Could not load your todos.", { timeout: 15_000 });
++  });
++});
+diff --git a/e2e/tests/stale-changes.spec.ts b/e2e/tests/stale-changes.spec.ts
+new file mode 100644
+index 0000000..90764a3
+--- /dev/null
++++ b/e2e/tests/stale-changes.spec.ts
+@@ -0,0 +1,52 @@
++import { expect, test } from "../fixtures.ts";
++
++test.describe("Changes to a Todo that another tab changed or deleted first", () => {
++  test("tells the user that another tab changed the Todo, and shows its latest state", async ({
++    context,
++    createTodo,
++    page: tabA,
++  }) => {
++    await createTodo("Buy milk");
++    const tabB = await context.newPage();
++    await tabA.goto("/");
++    await tabB.goto("/");
++    const tabBCheck = tabB.getByRole("checkbox", { name: "Buy milk" });
++    // Tab B has loaded "Buy milk" as Active before tab A changes it.
++    await expect(tabBCheck).not.toBeChecked();
++    const tabACheck = tabA.getByRole("checkbox", { name: "Buy milk" });
++    await tabACheck.click();
++    await expect(tabACheck).toBeChecked();
++
++    await tabBCheck.click();
++
++    await expect(tabB.getByRole("alert")).toHaveText(
++      "This todo changed in another tab or window. The list now shows its latest state.",
++    );
++    await expect(tabBCheck).toBeChecked();
++  });
++
++  test("tells the user that another tab deleted the Todo, and takes it off the list", async ({
++    context,
++    createTodo,
++    page: tabA,
++  }) => {
++    await createTodo("Buy milk");
++    const tabB = await context.newPage();
++    await tabA.goto("/");
++    await tabB.goto("/");
++    const tabBCheck = tabB.getByRole("checkbox", { name: "Buy milk" });
++    // Tab B has loaded "Buy milk" before tab A deletes it.
++    await expect(tabBCheck).toBeVisible();
++    await tabA.getByRole("button", { name: "Delete “Buy milk”" }).click();
++    const dialog = tabA.getByRole("dialog", { name: "Delete todo?" });
++    await dialog.getByRole("button", { name: "Delete" }).click();
++    await expect(tabA.getByRole("checkbox", { name: "Buy milk" })).toBeHidden();
++
++    await tabBCheck.click();
++
++    await expect(tabB.getByRole("alert")).toHaveText(
++      "This todo no longer exists. The list now shows your current todos.",
++    );
++    await expect(tabBCheck).toBeHidden();
++  });
++});

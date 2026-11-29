@@ -1,0 +1,3 @@
+docs/structure.md
+e2e/tests/failures.spec.ts
+e2e/tests/stale-changes.spec.ts

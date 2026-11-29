@@ -343,8 +343,12 @@ to-do-list/
 │       │                                       reload) and deleting them (the dialogs, Clear Completed)
 │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
 │       │                          and the 500-character limit
+│       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a
+│       │                      list that fails to load, with page.route
 │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
 │       │                          items left, and the filters' place on a phone and a desktop
+│       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
+│       │                           with two tabs against the real API
 │       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
 │                           lasts after a reload
 │
