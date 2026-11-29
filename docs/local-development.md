@@ -52,7 +52,7 @@ Ctrl+C stops all three. pnpm may then print `Failed` for a package, which only m
 
 ### The proxy
 
-The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api` in `frontend/.env`). Vite's dev server passes every request whose path starts with `/api` on to the API's dev server, with the path unchanged, because the API's routes start with `/api` too. So <http://localhost:9000/api/anything> reaches the API, and answers with the API's 404. The proxy is set in `frontend/vite.config.ts`, and it names port 3000: if you change `PORT` in `.env`, change the proxy too.
+The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api` in `frontend/.env`). Vite's dev server passes every request whose path starts with `/api` on to the API's dev server, with the path unchanged, because the API's routes start with `/api` too. So <http://localhost:9000/api/anything> reaches the API, and answers with the API's 404. The proxy is set in `frontend/vite.config.ts`, and it names port 3000. The API's dev server always listens on port 3000, so the proxy never changes.
 
 ## The API's dev server
 
@@ -82,11 +82,10 @@ The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials,
 
 ## Settings
 
-Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `PORT=3001 pnpm dev` overrides it for one run, and a terminal where you once ran `export PORT=…` keeps that value until you close it or `unset PORT`.
+Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=dev pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
 
 | Variable | What it's for |
 | --- | --- |
-| `PORT` | The API dev server's port on `localhost`. |
 | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
 | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `dev` for the real dev table in AWS, after `aws login`. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
 | `TODOS_TABLE` | The todos table's name. Locally, the code uses the dev environment's table name, `tdl-dev-todos`, for DynamoDB Local and for AWS alike. |

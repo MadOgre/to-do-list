@@ -1,0 +1,5 @@
+.env.example
+api/CLAUDE.md
+api/dev/server.ts
+docs/local-development.md
+frontend/vite.config.ts

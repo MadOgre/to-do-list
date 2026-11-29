@@ -1,6 +1,6 @@
 # 01 - Fix the API's port 3000 in code
 
-**Status:** todo
+**Status:** done
 **Blocked by:** None
 **Model:** sonnet
 **Skills:** `writing-for-agents` for the change to the API's `CLAUDE.md` routing map
@@ -34,9 +34,14 @@ None: the spec gives this change no scenario. The e2e tests of the later tickets
 
 ## Acceptance criteria
 
-- [ ] A short `pnpm dev` start serves the frontend on port 9000 and the API on port 3000, and prints "Local API on http://localhost:3000".
-- [ ] No code and no doc in the repo reads or names `PORT` for the API.
-- [ ] The project's checks pass: `pnpm install`, `pnpm lint`, `pnpm build`, `pnpm test` and a short `pnpm dev` start.
+- [x] A short `pnpm dev` start serves the frontend on port 9000 and the API on port 3000, and prints "Local API on http://localhost:3000".
+- [x] No code and no doc in the repo reads or names `PORT` for the API.
+- [x] The project's checks pass: `pnpm install`, `pnpm lint`, `pnpm build`, `pnpm test` and a short `pnpm dev` start.
 
 ## Notes
 
+Base: cae8709af297cbaf8c933447b70c63f1db7abc93
+Review: round 0. Standards found nothing, and Spec found nothing (`reviews/01/`). No blocking findings, no accepted findings, 0 deferred.
+- The builder changed the `PORT=3001 pnpm dev` example in `docs/local-development.md` to `DATABASE=dev pnpm dev`. The new example keeps the rule that a shell variable overrides `.env`. Spec review accepted the change.
+- `docs/code-audit/code-audit-2026-11-24.md` still names `PORT`. That file is a dated record, so the builder left it as it is.
+- For the next builder: port 3000 is the constant `API_PORT` in `api/dev/server.ts`. Vite's proxy in `frontend/vite.config.ts` names `http://localhost:3000` separately, so the two change together.
