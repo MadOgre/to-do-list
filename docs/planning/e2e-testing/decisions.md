@@ -332,3 +332,7 @@ Every failed test keeps a screenshot next to its trace. A video costs run time a
 ## A parent step from a role, label or text anchor (ruling 04, during `/implement`)
 
 The selectors rule said "`getByRole`, `getByLabel` and `getByText` only", to rule out CSS classes and test IDs. The word "only" also ruled out a parent step, which nobody had discussed. The footer and the filter card have no role or label, so the tests couldn't name them, and a fix with box positions was harder to read. A test may now go one step up with `.locator("..")` from a role, label or text anchor.
+
+## The theme test reads Mantine's color-scheme attribute (ruling 05, during `/implement`)
+
+"The page is dark" has no role, label or text. Mantine sets `data-mantine-color-scheme` on the `html` element, and its styles read that attribute, so the test checks it. A background color would tie the test to the theme's exact values. The toggle's label alone could say dark while the page stays light.

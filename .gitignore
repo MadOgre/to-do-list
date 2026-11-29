@@ -30,7 +30,7 @@ Thumbs.db
 api/.dynamodb-local/
 api/dynamodb-local-metadata.json
 
-# Playwright's output from pnpm test:e2e: the traces of failed tests, and the HTML report
+# Playwright's output from pnpm test:e2e: the screenshots, traces and videos of failed tests, and the HTML report
 e2e/test-results/
 e2e/playwright-report/
 

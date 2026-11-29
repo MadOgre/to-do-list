@@ -5,7 +5,7 @@
   "scripts": {
     "typecheck": "tsc",
     "lint": "eslint .",
-    "test:e2e": "playwright test"
+    "test:e2e": "node run-tests.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

@@ -8,3 +8,4 @@
 - 03: Vite keeps printing `ECONNREFUSED` while the API starts. Nothing hides the lines, and `pnpm dev` keeps its start order. Overrides: nothing.
 - 05: every failed e2e test keeps a screenshot, and `pnpm test:e2e --video` also keeps a video of each failed test. Both go to the Git-ignored `e2e/test-results/`. Ticket 05 builds it, because ticket 04 was already in progress. Overrides: SPEC "Config" (a trace kept only for a failed test).
 - 04: a test may use `.locator("..")` one step up from a `getByRole`, `getByLabel` or `getByText` anchor, to reach an area with no role or label. The position checks in `see-the-list.spec.ts` go away. `e2e/CLAUDE.md` changes to match. Overrides: SPEC "Selectors" (`getByRole`, `getByLabel` and `getByText` only).
+- 05: the theme test may read `data-mantine-color-scheme` on the `html` element with `page.locator("html")`, as the one named exception to the selectors rule. `e2e/CLAUDE.md` names the exception. Overrides: SPEC "Selectors".

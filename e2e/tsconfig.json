@@ -6,5 +6,5 @@
     "lib": ["esnext"],
     "types": ["node"]
   },
-  "include": ["tests", "check-ports-free.ts", "fixtures.ts", "playwright.config.ts"]
+  "include": ["tests", "check-ports-free.ts", "fixtures.ts", "playwright.config.ts", "run-tests.ts"]
 }

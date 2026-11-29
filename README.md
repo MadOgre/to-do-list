@@ -36,7 +36,7 @@ Run them from the repo root.
 | `pnpm lint` | Runs ESLint on the root's own files, then in each package |
 | `pnpm test` | Runs the unit tests (Vitest) of the API and the frontend, with no AWS and no browser |
 | `pnpm test:verbose` | Runs the same tests, and lists every test by name, with no output cut short |
-| `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
+| `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. A failed test leaves a screenshot in `e2e/test-results/`, and `pnpm test:e2e --video` also leaves a video of it. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
 | `pnpm deploy:dev` | Builds the API, then deploys the dev environment with `terraform apply` |
 
 Each package has its own scripts too, such as `pnpm preview` in `frontend/` and `pnpm invoke` in `api/`.

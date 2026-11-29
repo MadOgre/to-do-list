@@ -324,12 +324,15 @@ to-do-list/
 │   ├── package.json        its tool (Playwright), its lint tools, and its scripts (typecheck, lint,
 │   │                       test:e2e, which pnpm test leaves out)
 │   ├── tsconfig.json       extends tsconfig.base.json with Node types; covers tests/,
-│   │                       check-ports-free.ts, fixtures.ts and playwright.config.ts
+│   │                       check-ports-free.ts, fixtures.ts, playwright.config.ts and run-tests.ts
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules and Node globals
-│   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace for a failed test, and the
+│   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
+│   │                          test (and a video with --video), and the
 │   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
 │   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
+│   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
+│   │                       playwright test with the other arguments
 │   ├── check-ports-free.ts the webServer's first step: stops the run before the reset while a server
 │   │                       answers on port 9000, 3000 or 8000, also a pnpm dev that is still starting
 │   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
@@ -340,8 +343,10 @@ to-do-list/
 │       │                                       reload) and deleting them (the dialogs, Clear Completed)
 │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
 │       │                          and the 500-character limit
-│       └── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
-│                                  items left, and the filters' place on a phone and a desktop
+│       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
+│       │                          items left, and the filters' place on a phone and a desktop
+│       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
+│                           lasts after a reload
 │
 └── infra/                  Terraform, one folder per separate configuration.
     │                       Each has its own state and is planned and applied on its own.

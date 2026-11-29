@@ -12,6 +12,9 @@ export default defineConfig({
   use: {
     baseURL: APP_URL,
     trace: "retain-on-failure",
+    screenshot: "only-on-failure",
+    // pnpm test:e2e --video sets E2E_VIDEO (see run-tests.ts), because Playwright's command line has no --video option.
+    video: process.env.E2E_VIDEO ? "retain-on-failure" : "off",
   },
   // WebKit only: Chromium and Firefox crash on WSL 1, where WebKit runs with default launch options.
   projects: [{ name: "webkit", use: { ...devices["Desktop Safari"] } }],

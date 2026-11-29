@@ -89,6 +89,8 @@ Do these steps once, after the [First-time setup](#first-time-setup):
 1. **Download WebKit:** from `e2e/`, run `pnpm exec playwright install webkit`.
 2. **Install WebKit's system libraries.** On WSL and Linux, `bin/setup-local-deps.sh` installs them, with `sudo`, so it asks for your password. If you ran the script before `e2e/` existed, run it again. A second run changes nothing.
 
+A failed test leaves a screenshot, a trace and an error note in `e2e/test-results/`, which Git ignores. To also get a video of each failed test there, run `pnpm test:e2e --video`. Without `--video`, no video is recorded. Playwright's own command line has no `--video` option, so `e2e/run-tests.ts` turns the flag into the setting `video: "retain-on-failure"` and passes every other argument to `playwright test`. To run one test, use `pnpm test:e2e -g "<name>"`, without `--`.
+
 Stop `pnpm dev` before the run. If `pnpm dev` runs, the run stops at once with an error that `http://localhost:9000/api/todos` is already used. If `pnpm dev` is still starting, or another server answers on port 9000, 3000 or 8000, the run stops at once with an error that names the port. Either way, the run stops before the reset, so the tests never write to your Todos.
 
 ## Settings
