@@ -1,0 +1,38 @@
+diff --git a/docs/structure.md b/docs/structure.md
+index 2354fd9..cec53e7 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -345,6 +345,8 @@ to-do-list/
+ │       │                          and the 500-character limit
+ │       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a
+ │       │                      list that fails to load, with page.route
++│       ├── not-found.spec.ts   the NotFound Page: "Page not found" for an unknown URL, and the link
++│       │                       back to the list
+ │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
+ │       │                          items left, and the filters' place on a phone and a desktop
+ │       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
+diff --git a/e2e/tests/not-found.spec.ts b/e2e/tests/not-found.spec.ts
+new file mode 100644
+index 0000000..cef5c85
+--- /dev/null
++++ b/e2e/tests/not-found.spec.ts
+@@ -0,0 +1,19 @@
++import { expect, test } from "../fixtures.ts";
++
++test.describe("The NotFound Page", () => {
++  test("shows \"Page not found\" for an unknown URL", async ({ page }) => {
++    await page.goto("/no-such-page");
++
++    await expect(page.getByRole("heading", { name: "Page not found" })).toHaveText("Page not found");
++  });
++
++  test("leads the user from an unknown URL back to the list", async ({ createTodo, page }) => {
++    await createTodo("Buy milk");
++    await page.goto("/no-such-page");
++
++    await page.getByRole("link", { name: "Back to your todos" }).click();
++
++    await expect(page).toHaveURL("/");
++    await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++  });
++});

@@ -1,0 +1,1 @@
+c382f3a Test the theme end to end, and keep failure screenshots and videos

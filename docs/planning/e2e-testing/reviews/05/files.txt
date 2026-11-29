@@ -1,0 +1,10 @@
+.gitignore
+README.md
+docs/local-development.md
+docs/structure.md
+e2e/CLAUDE.md
+e2e/package.json
+e2e/playwright.config.ts
+e2e/run-tests.ts
+e2e/tests/theme.spec.ts
+e2e/tsconfig.json

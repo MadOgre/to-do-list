@@ -17,7 +17,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
    - **Check:** `pnpm --version` in the repo prints the pinned version.
 3. **Install the packages,** from the repo root: `pnpm install`. If it fails with `EACCES` errors on WSL, close VS Code and run it again: VS Code's file watching can block the install.
 4. **Install Java and DynamoDB Local.** `pnpm dev` starts DynamoDB Local, a local copy of DynamoDB that runs on Java. DynamoDB Local goes in `api/.dynamodb-local/`, which git ignores, and keeps its tables in the `data/` folder there. When DynamoDB Local runs, it writes `api/dynamodb-local-metadata.json`, which git also ignores.
-   - **WSL and Linux:** run `bin/setup-local-db.sh` from the repo root. If `java` isn't found, the script refreshes the package lists and installs Java with `sudo apt`, so it asks for your password. If DynamoDB Local isn't there, the script downloads and unpacks it. A second run changes nothing.
+   - **WSL and Linux:** run `bin/setup-local-deps.sh` from the repo root. If `java` isn't found, the script refreshes the package lists and installs Java with `sudo apt`, so it asks for your password. If DynamoDB Local isn't there, the script downloads and unpacks it. A second run changes nothing.
    - **Every other system:** install Java 17 or newer. Then, from the repo root, download and unpack DynamoDB Local:
 
      ```sh
@@ -52,7 +52,7 @@ Ctrl+C stops all three. pnpm may then print `Failed` for a package, which only m
 
 ### The proxy
 
-The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api` in `frontend/.env`). Vite's dev server passes every request whose path starts with `/api` on to the API's dev server, with the path unchanged, because the API's routes start with `/api` too. So <http://localhost:9000/api/anything> reaches the API, and answers with the API's 404. The proxy is set in `frontend/vite.config.ts`, and it names port 3000: if you change `PORT` in `.env`, change the proxy too.
+The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api` in `frontend/.env`). Vite's dev server passes every request whose path starts with `/api` on to the API's dev server, with the path unchanged, because the API's routes start with `/api` too. So <http://localhost:9000/api/anything> reaches the API, and answers with the API's 404. The proxy is set in `frontend/vite.config.ts`, and it names port 3000. The API's dev server always listens on port 3000, so the proxy never changes.
 
 ## The API's dev server
 
@@ -80,14 +80,27 @@ The reset works whether `pnpm dev` runs or not. If DynamoDB Local runs already, 
 
 The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials, whatever `DATABASE` says. So the reset never changes a table in AWS. It reads the table's name from `TODOS_TABLE` in `.env`.
 
+## End-to-end tests
+
+`pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local`. So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
+
+Do these steps once, after the [First-time setup](#first-time-setup):
+
+1. **Download WebKit:** from `e2e/`, run `pnpm exec playwright install webkit`.
+2. **Install WebKit's system libraries.** On WSL and Linux, `bin/setup-local-deps.sh` installs them, with `sudo`, so it asks for your password. If you ran the script before `e2e/` existed, run it again. A second run changes nothing.
+
+A failed test leaves a screenshot, a trace and an error note in `e2e/test-results/`, which Git ignores. To also get a video of each failed test there, run `pnpm test:e2e --video`. Without `--video`, no video is recorded. Playwright's own command line has no `--video` option, so `e2e/run-tests.ts` turns the flag into the setting `video: "retain-on-failure"` and passes every other argument to `playwright test`. To run one test, use `pnpm test:e2e -g "<name>"`, without `--`.
+
+Stop `pnpm dev` before the run. If `pnpm dev` runs, the run stops at once with an error that `http://localhost:9000/api/todos` is already used. If `pnpm dev` is still starting, or another server answers on port 9000, 3000 or 8000, the run stops at once with an error that names the port. Either way, the run stops before the reset, so the tests never write to your Todos.
+
 ## Settings
 
-Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `PORT=3001 pnpm dev` overrides it for one run, and a terminal where you once ran `export PORT=…` keeps that value until you close it or `unset PORT`.
+Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=dev pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
 
 | Variable | What it's for |
 | --- | --- |
-| `PORT` | The API dev server's port on `localhost`. |
 | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
+| `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
 | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `dev` for the real dev table in AWS, after `aws login`. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
 | `TODOS_TABLE` | The todos table's name. Locally, the code uses the dev environment's table name, `tdl-dev-todos`, for DynamoDB Local and for AWS alike. |
 
@@ -107,3 +120,5 @@ Try every change against the deployed dev environment too (`pnpm deploy:dev`) be
 ## On WSL 1
 
 A second server on a port that's already in use doesn't fail on WSL 1: both seem to listen. Stop the old one before starting another.
+
+The e2e tests run in WebKit because Chromium and Firefox crash on WSL 1: their processes lose or swap the data that they pass to each other. WebKit runs on WSL 1 with its default launch options.

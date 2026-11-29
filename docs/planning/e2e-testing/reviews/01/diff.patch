@@ -1,0 +1,95 @@
+diff --git a/.env.example b/.env.example
+index 2cf8b81..4b57afc 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,9 +1,6 @@
+ # Copy this file to .env, in this folder, and fill in your own values.
+ # Git ignores .env. The API reads it in pnpm dev, pnpm invoke and pnpm db:reset.
+ 
+-# The port the dev server listens on, on localhost.
+-PORT=3000
+-
+ # Powertools Logger prints each log line as indented JSON. Local only: Lambda never reads this file.
+ POWERTOOLS_DEV=true
+ 
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index 3fe5b99..1a9b45c 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -10,7 +10,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ 
+ - `routes.json` is the one route list. `src/router/router.ts` and `src/router/routes.ts` check it at startup, and Terraform makes one API Gateway route from each entry.
+ - `src/router/handler-registry.ts` exports each route handler under the name that `routes.json` uses. The route handlers are in `src/resources/<resource>/route-handlers/`, one file per route, named after the route handler.
+-- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It reads `PORT` and `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local` or `dev`.
++- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local` or `dev`.
+ - `src/database/dynamodb-client-config.ts` turns `DATABASE` into the DynamoDB client's settings: DynamoDB Local on port 8000 for `local`, the real DynamoDB for anything else, as in the deployed Lambda, which has no `DATABASE`.
+ - `pnpm build` writes `dist/index.mjs`. Terraform zips `dist/` and uploads it.
+ - `pnpm test` runs the unit tests in `tests/` (Vitest, `vitest.config.ts`). `tests/` has the same folders as `src/`. A route handler's test replaces the repository with `vi.mock` and builds its event with `makeEvent` from `tests/fixtures/events.ts`, so no test reaches DynamoDB.
+diff --git a/api/dev/server.ts b/api/dev/server.ts
+index 231e3c5..4c39951 100644
+--- a/api/dev/server.ts
++++ b/api/dev/server.ts
+@@ -10,10 +10,8 @@ import { handler } from "../src/index.ts";
+ import { type HttpMethod, routes } from "../src/router/routes.ts";
+ import { makeLocalContext } from "./local-context.ts";
+ 
+-const { PORT } = process.env;
+-if (!PORT) {
+-  throw new Error("PORT environment variable must be set (see .env.example)");
+-}
++// A fixed port, as Vite's 9000 and DynamoDB Local's 8000 are. Vite's proxy (frontend/vite.config.ts) names it too.
++const API_PORT = 3000;
+ 
+ // Every developer chooses the database: no default, so nobody reaches AWS without meaning to.
+ // The deployed Lambda never gets DATABASE, so only the dev server refuses a missing or unknown value.
+@@ -186,9 +184,9 @@ app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+ });
+ 
+ // Only this machine can reach the server: it runs with your AWS credentials, so others on your network mustn't.
+-app.listen(Number(PORT), "localhost", (error) => {
++app.listen(API_PORT, "localhost", (error) => {
+   if (error) {
+     throw error;
+   }
+-  console.log(`Local API on http://localhost:${PORT}`);
++  console.log(`Local API on http://localhost:${API_PORT}`);
+ });
+diff --git a/docs/local-development.md b/docs/local-development.md
+index b766d9a..45b10ef 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -52,7 +52,7 @@ Ctrl+C stops all three. pnpm may then print `Failed` for a package, which only m
+ 
+ ### The proxy
+ 
+-The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api` in `frontend/.env`). Vite's dev server passes every request whose path starts with `/api` on to the API's dev server, with the path unchanged, because the API's routes start with `/api` too. So <http://localhost:9000/api/anything> reaches the API, and answers with the API's 404. The proxy is set in `frontend/vite.config.ts`, and it names port 3000: if you change `PORT` in `.env`, change the proxy too.
++The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api` in `frontend/.env`). Vite's dev server passes every request whose path starts with `/api` on to the API's dev server, with the path unchanged, because the API's routes start with `/api` too. So <http://localhost:9000/api/anything> reaches the API, and answers with the API's 404. The proxy is set in `frontend/vite.config.ts`, and it names port 3000. The API's dev server always listens on port 3000, so the proxy never changes.
+ 
+ ## The API's dev server
+ 
+@@ -82,11 +82,10 @@ The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials,
+ 
+ ## Settings
+ 
+-Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `PORT=3001 pnpm dev` overrides it for one run, and a terminal where you once ran `export PORT=…` keeps that value until you close it or `unset PORT`.
++Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=dev pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
+ 
+ | Variable | What it's for |
+ | --- | --- |
+-| `PORT` | The API dev server's port on `localhost`. |
+ | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
+ | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `dev` for the real dev table in AWS, after `aws login`. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+ | `TODOS_TABLE` | The todos table's name. Locally, the code uses the dev environment's table name, `tdl-dev-todos`, for DynamoDB Local and for AWS alike. |
+diff --git a/frontend/vite.config.ts b/frontend/vite.config.ts
+index 19a6b6f..319ae3d 100644
+--- a/frontend/vite.config.ts
++++ b/frontend/vite.config.ts
+@@ -19,7 +19,7 @@ export default defineConfig({
+     // A fixed, memorable port. Fail instead of silently moving to another one if it's taken.
+     port: 9000,
+     strictPort: true,
+-    // Requests to /api go to the API's dev server (api/dev/server.ts, PORT in the root .env), so the app calls the API
++    // Requests to /api go to the API's dev server (api/dev/server.ts, which listens on the fixed port 3000), so the app calls the API
+     // on its own origin. The path isn't rewritten: the API's routes start with /api too.
+     proxy: {
+       "/api": "http://localhost:3000",

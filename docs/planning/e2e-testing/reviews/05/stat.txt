@@ -1,0 +1,11 @@
+ .gitignore                |  2 +-
+ README.md                 |  2 +-
+ docs/local-development.md |  2 ++
+ docs/structure.md         | 13 +++++++++----
+ e2e/CLAUDE.md             |  3 ++-
+ e2e/package.json          |  2 +-
+ e2e/playwright.config.ts  |  3 +++
+ e2e/run-tests.ts          | 18 ++++++++++++++++++
+ e2e/tests/theme.spec.ts   | 34 ++++++++++++++++++++++++++++++++++
+ e2e/tsconfig.json         |  2 +-
+ 10 files changed, 72 insertions(+), 9 deletions(-)

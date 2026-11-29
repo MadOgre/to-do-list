@@ -1,0 +1,5 @@
+.env.example
+docs/local-development.md
+docs/structure.md
+e2e/playwright.config.ts
+e2e/tests/complete-and-delete-todos.spec.ts

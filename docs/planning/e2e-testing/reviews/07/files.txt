@@ -1,0 +1,2 @@
+docs/structure.md
+e2e/tests/not-found.spec.ts
