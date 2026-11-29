@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs what pnpm dev and pnpm test:e2e need, if it is missing: Java, DynamoDB Local, and WebKit's
-# system libraries. WSL and Ubuntu only, because it uses apt. Run pnpm install first: the last step uses
-# the e2e package's Playwright.
+# Installs what pnpm dev and pnpm test:e2e need, if it is missing: Java, DynamoDB Local, WebKit's
+# system libraries and the WebKit browser. WSL and Ubuntu only, because it uses apt. Run pnpm install
+# first: the last two steps use the e2e package's Playwright.
 # Usage, from any folder: bin/setup-local-deps.sh
 set -euo pipefail
 
@@ -35,3 +35,7 @@ if ! pnpm --dir "$repo_dir/e2e" exec playwright install-deps webkit --dry-run; t
   echo "Installing WebKit's system libraries..."
   pnpm --dir "$repo_dir/e2e" exec playwright install-deps webkit
 fi
+
+# Playwright skips the download when this Playwright version's WebKit is already there.
+echo "Checking the WebKit browser..."
+pnpm --dir "$repo_dir/e2e" exec playwright install webkit

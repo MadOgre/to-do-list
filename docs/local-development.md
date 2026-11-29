@@ -84,10 +84,10 @@ The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials,
 
 `pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local`. So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
 
-Do these steps once, after the [First-time setup](#first-time-setup):
+Do this once, after the [First-time setup](#first-time-setup):
 
-1. **Download WebKit:** from `e2e/`, run `pnpm exec playwright install webkit`.
-2. **Install WebKit's system libraries.** On WSL and Linux, `bin/setup-local-deps.sh` installs them, with `sudo`, so it asks for your password. If you ran the script before `e2e/` existed, run it again. A second run changes nothing.
+- **WSL and Linux:** run `bin/setup-local-deps.sh` from the repo root. The script installs WebKit's system libraries, with `sudo`, so it asks for your password. Then it downloads the WebKit browser. If you ran the script before `e2e/` existed, or before it downloaded WebKit, run it again. A second run changes nothing.
+- **Every other system:** from `e2e/`, run `pnpm exec playwright install webkit`.
 
 A failed test leaves a screenshot, a trace and an error note in `e2e/test-results/`, which Git ignores. To also get a video of each failed test there, run `pnpm test:e2e --video`. Without `--video`, no video is recorded. Playwright's own command line has no `--video` option, so `e2e/run-tests.ts` turns the flag into the setting `video: "retain-on-failure"` and passes every other argument to `playwright test`. To run one test, use `pnpm test:e2e -g "<name>"`, without `--`.
 

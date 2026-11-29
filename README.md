@@ -6,7 +6,7 @@ A to-do list web app: a React + TypeScript frontend on Vite, with Mantine, React
 
 - **Node 26.** It's pinned in `.nvmrc`, so [fnm](https://github.com/Schniz/fnm) or nvm picks it up.
 - **pnpm through corepack.** Run `corepack enable` once. On Windows, remove any global pnpm first (`npm rm -g pnpm`), then run `corepack enable` in an admin prompt.
-- **Java 17 or newer,** for DynamoDB Local, which `pnpm dev` starts. On WSL and Linux, `bin/setup-local-deps.sh` installs Java and DynamoDB Local.
+- **Java 17 or newer,** for DynamoDB Local, which `pnpm dev` starts. On WSL and Linux, `bin/setup-local-deps.sh` installs Java and DynamoDB Local, and WebKit for `pnpm test:e2e`.
 - **For the API's AWS parts:** the AWS CLI and Terraform 1.16.
 
 ## Quick start

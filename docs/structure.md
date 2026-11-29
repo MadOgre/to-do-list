@@ -55,9 +55,10 @@ to-do-list/
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
 │                           instead of a formatter, and the workspace's own TypeScript version
 ├── bin/
-│   └── setup-local-deps.sh   installs Java (with apt), DynamoDB Local (into api/.dynamodb-local/) and
-│                             WebKit's system libraries for pnpm test:e2e (with Playwright's
-│                             install-deps), if they are missing; WSL and Ubuntu only. Run it after
+│   └── setup-local-deps.sh   installs Java (with apt), DynamoDB Local (into api/.dynamodb-local/),
+│                             WebKit's system libraries (with Playwright's install-deps) and the
+│                             WebKit browser for pnpm test:e2e, if they are missing; WSL and
+│                             Ubuntu only. Run it after
 │                             pnpm install. No package.json script runs it
 │
 ├── docs/

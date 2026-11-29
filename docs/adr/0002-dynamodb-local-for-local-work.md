@@ -10,7 +10,7 @@ Until now, `pnpm dev` ran the API against the real `tdl-dev-todos` table in AWS,
 ## Consequences
 
 - Each machine needs Java and a DynamoDB Local download in `api/.dynamodb-local/`. `bin/setup-local-db.sh` installs both on WSL and Linux, and `docs/local-development.md` gives the manual steps for other systems.
-  - Note: the script is now `bin/setup-local-deps.sh`. It also installs WebKit's system libraries for `pnpm test:e2e`.
+  - Note: the script is now `bin/setup-local-deps.sh`. It also installs WebKit's system libraries and the WebKit browser for `pnpm test:e2e`.
 - `pnpm dev` always starts DynamoDB Local, with `-sharedDb`, so the API and the reset see the same tables.
 - A fresh DynamoDB Local has no tables. `pnpm db:reset` creates the todos table and writes the Demo Todos from `api/dev/seeds/todos.ts`.
 - The deployed Lambda never gets `DATABASE`, and uses the real DynamoDB. Only the dev server refuses to start without `DATABASE`.
