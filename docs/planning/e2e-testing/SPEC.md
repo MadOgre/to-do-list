@@ -4,7 +4,7 @@
 
 From the repo root, `pnpm test:e2e` runs Playwright tests in a real browser against the real frontend, the real API and DynamoDB Local. The tests prove that every behavior a user can see on the Home Page and the NotFound Page works from end to end.
 
-The smallest useful version: one root script, `pnpm test:e2e`, which runs headless Chromium. The tests cover each user-visible behavior of the Home Page and the NotFound Page once, with one test for each user goal. The e2e data never clashes with the developer's own local Todos. In the same feature, the API's port 3000 becomes fixed in code, as the other two ports are.
+The smallest useful version: one root script, `pnpm test:e2e`, which runs headless WebKit (ruling 02: Chromium and Firefox crash on WSL 1). The tests cover each user-visible behavior of the Home Page and the NotFound Page once, with one test for each user goal. The e2e data never clashes with the developer's own local Todos. In the same feature, the API's port 3000 becomes fixed in code, as the other two ports are.
 
 Out of scope:
 
@@ -163,11 +163,11 @@ Also checked, nothing to decide: a deeper path such as `/todos/123` (the same `*
 
 **A new workspace package, `e2e/` (`@to-do-list/e2e`).** The package holds Playwright, its config and the tests. The package lints and type-checks like the other packages, so `pnpm lint` and `pnpm typecheck` cover it. Its script is `test:e2e`, not `test`, so that `pnpm test` doesn't run it. The root's `test:e2e` runs the package's script. The design rejects a `frontend/e2e/` folder, because the tests drive the API and DynamoDB Local too.
 
-**`@playwright/test` `^1.65.1`, with Chromium only.** The package goes in `e2e/`, and the developer approved it. The builder downloads only Chromium, with `pnpm exec playwright install chromium`. The builder still asks the developer to stop `pnpm dev` before the install.
+**`@playwright/test` `^1.65.1`, with WebKit only.** The package goes in `e2e/`, and the developer approved it. Each developer downloads only WebKit, with `pnpm exec playwright install webkit`. On Linux and WSL, WebKit also needs system libraries: `bin/setup-local-deps.sh` installs them with `playwright install-deps webkit`, as it installs Java (ruling 02). The builder still asks the developer to stop `pnpm dev` before the install.
 
 **A separate local table, `tdl-e2e-todos`, with the Demo Owner.** The e2e run starts the API and the reset with `TODOS_TABLE=tdl-e2e-todos`, because a shell variable wins over `.env`. The developer's local `tdl-dev-todos` table stays as it is, and the API's code doesn't change for the tests. See ADR-0003.
 
-**The e2e run starts its own `pnpm dev`, after the reset.** Playwright's `webServer` command is `pnpm db:reset && pnpm dev`, with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local` in its `env`. A shell variable wins over `.env`, so a developer's `DATABASE=dev` can't send the e2e run to AWS (invariant 2). The reset always uses DynamoDB Local, whatever `DATABASE` says. The run needs the root `.env`, as `pnpm dev` does, because both scripts start Node with `--env-file`. Playwright stops the command after the tests. Playwright waits until `http://localhost:9000/api/todos` answers. A 200 from that URL proves that Vite, the proxy, the API, DynamoDB Local and the table all work. The design rejects the reset in Playwright's `globalSetup`, because the docs don't give its order against the `webServer`. Playwright checks the URL before it starts the command. With `reuseExistingServer: false`, the run fails at once when the developer's `pnpm dev` runs, before the reset. Tests against the developer's servers would write to `tdl-dev-todos`.
+**The e2e run starts its own `pnpm dev`, after the reset.** Playwright's `webServer` command is `node e2e/check-ports-free.ts && pnpm db:reset && pnpm dev` (ruling 02), with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local` in its `env`. A shell variable wins over `.env`, so a developer's `DATABASE=dev` can't send the e2e run to AWS (invariant 2). The reset always uses DynamoDB Local, whatever `DATABASE` says. The run needs the root `.env`, as `pnpm dev` does, because both scripts start Node with `--env-file`. Playwright stops the command after the tests. Playwright waits until `http://localhost:9000/api/todos` answers. A 200 from that URL proves that Vite, the proxy, the API, DynamoDB Local and the table all work. The design rejects the reset in Playwright's `globalSetup`, because the docs don't give its order against the `webServer`. Playwright checks the URL before it starts the command. With `reuseExistingServer: false`, the run fails at once when the developer's `pnpm dev` runs, before the reset. Tests against the developer's servers would write to `tdl-dev-todos`.
 
 **A server that never answers ends the run after 60 seconds.** Playwright's own timeout error ends the run, and the `pnpm dev` output shows the cause above the error. Sixty seconds is Playwright's default `webServer` timeout. If the reset fails, `&&` keeps `pnpm dev` from starting. The command then exits, and Playwright ends the run at once with "Process from config.webServer was not able to start". The "End-to-end tests" section in `docs/local-development.md` points to the first-time setup.
 
@@ -209,7 +209,7 @@ Starting points: verify before trusting.
 - **Seam 1, the app in the browser at `http://localhost:9000`.** The Home Page is at `/`, and the NotFound Page is at any other URL. Playwright drives both. The tests check every scenario of rules 1 to 16 at this seam, because each "Then" is something that the user sees on the page. The tests use the API only to set up each test's Todos, and never check anything in the API.
 - **Seam 2, the `pnpm test:e2e` command.** Rules 17 and 18 show only at the command, so a manual check covers them (see "Verified another way").
 - **The fixed port 3000 needs no seam of its own.** Every e2e test reaches the API through Vite's proxy on port 3000. A green run proves the fix, and the `pnpm dev` start before each commit checks it too.
-- **How much testing:** one run in headless Chromium. No other browser, because nobody expects a browser issue.
+- **How much testing:** one run in headless WebKit (ruling 02). No other browser, because nobody expects a browser issue, and Chromium and Firefox crash on WSL 1.
 - **A good test** drives a scenario's Given through the API and the page. The test checks its Then as literal values: the exact texts, the pressed filter and the checked state.
 - **Similar existing tests:** the frontend's component tests (`TodoRow`, `NewTodoInput`, `TodoFilters`, `TodoFooter`) query by role and accessible name, as the e2e tests will.
 
@@ -220,15 +220,15 @@ Starting points: verify before trusting.
 - **The set-up of Todos:** one Playwright fixture in `e2e/fixtures.ts`. Before each test, the fixture deletes every Todo through the API. The fixture gives tests one function that creates a Todo, Active or Completed, through the API.
 - **No page objects:** the tests use Playwright's locators directly. A small helper function appears only when the same steps repeat in three or more tests.
 - **Selectors:** `getByRole`, `getByLabel` and `getByText` only. No CSS classes and no test IDs.
-- **Config:** Chromium only, headless, one worker, no retries, a trace kept only for a failed test, the `list` reporter, and `baseURL` `http://localhost:9000`. The phone-width test sets its own viewport with `test.use`, not with a second Playwright project.
+- **Config:** WebKit only, with default launch options, headless, one worker, no retries, a trace kept only for a failed test, the `list` reporter, and `baseURL` `http://localhost:9000`. The phone-width test sets its own viewport with `test.use`, not with a second Playwright project.
 - **Ignored output:** Playwright's `test-results/` and `playwright-report/` folders go in `.gitignore`.
-- **Docs:** a row for `pnpm test:e2e` in the README's "Scripts", an "End-to-end tests" section in `docs/local-development.md` (with the one-time Chromium download), the new files in `docs/structure.md`, and an `e2e/CLAUDE.md` routing map, as the other packages have.
+- **Docs:** a row for `pnpm test:e2e` in the README's "Scripts", an "End-to-end tests" section in `docs/local-development.md` (with the one-time WebKit download and the one-time install of WebKit's system libraries by `bin/setup-local-deps.sh`), the new files in `docs/structure.md`, and an `e2e/CLAUDE.md` routing map, as the other packages have.
 
 Everything else, the builder decides alone.
 
 ## Deferred
 
-- **The e2e run in GitHub Actions**: deferred because the developer plans to add it later. Adding it later costs one workflow file, plus Java, DynamoDB Local and Chromium on the runner.
+- **The e2e run in GitHub Actions**: deferred because the developer plans to add it later. Adding it later costs one workflow file, plus Java, DynamoDB Local and WebKit on the runner.
 
 ## Rejected Alternatives
 

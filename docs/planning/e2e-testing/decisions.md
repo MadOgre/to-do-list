@@ -300,3 +300,19 @@ Also checked, nothing to decide: a deeper path such as `/todos/123` (the same `*
 - **Docs:** a row for `pnpm test:e2e` in the README's "Scripts", an "End-to-end tests" section in `docs/local-development.md` (with the one-time Chromium download), the new files in `docs/structure.md`, and an `e2e/CLAUDE.md` routing map, as the other packages have.
 
 Everything else, the builder decides alone.
+
+## Chromium's system libraries (ruling 02, during `/implement`)
+
+Headless Chromium needs 9 system libraries that Ubuntu on WSL doesn't have. `bin/setup-local-deps.sh` installs them with `playwright install-deps chromium`, as it already installs Java. The "End-to-end tests" section in `docs/local-development.md` names the step as one-time setup.
+
+## The setup script's new name (ruling 02, during `/implement`)
+
+`bin/setup-local-db.sh` becomes `bin/setup-local-deps.sh` in ticket 02, because the script installs more than the database. ADR 0002 gets a short note on the new name. The `dynamodb-local` planning docs keep the old name.
+
+## WebKit in place of Chromium (ruling 02, during `/implement`)
+
+On WSL 1, Chromium crashes pages or crosses response bodies between its processes, and `--single-process` allows only one page per browser. Firefox crashes every page from a broken IPC channel. WebKit passed 3 of 3 full runs with default launch options. So the e2e tests run in headless WebKit only. The earlier entries that name Chromium stay as a dated record.
+
+## The port check before the e2e run (ruling 02, during `/implement`)
+
+A `pnpm test:e2e` started while `pnpm dev` was still starting got a 502, started a second `pnpm dev` on the same ports (WSL 1 allows it), and emptied `tdl-dev-todos`. So the `webServer` command now runs `e2e/check-ports-free.ts` first. The check stops the run while any server answers on 9000, 3000 or 8000, including a DynamoDB Local that runs alone. It can't stop a `pnpm dev` that starts after the check.

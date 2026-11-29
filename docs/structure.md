@@ -2,7 +2,7 @@
 
 A map of this repo: what each folder and file is for. It shows what exists today, not plans. Update it whenever a file or folder is added, moved or removed. Files that repeat (one per component, one per planning round) are described by their pattern instead of listed one by one. Terms such as Page, Shared Component, API Function and API Hook are defined in `GLOSSARY.md`.
 
-Generated files aren't listed: `node_modules/` (installed packages), `dist/` (build output, including the zip Terraform uploads), Terraform's `.terraform/` folders (downloaded providers) and the local state file in `infra/bootstrap/`. All are gitignored.
+Generated files aren't listed: `node_modules/` (installed packages), `dist/` (build output, including the zip Terraform uploads), Playwright's `e2e/test-results/` and `e2e/playwright-report/` (test output), Terraform's `.terraform/` folders (downloaded providers) and the local state file in `infra/bootstrap/`. All are gitignored.
 
 ```
 to-do-list/
@@ -20,7 +20,8 @@ to-do-list/
 ├── package.json            the workspace's root: pinned Node (engines) and pnpm (packageManager), the
 │                           scripts that run in each package that has them (pnpm dev, build,
 │                           typecheck, lint, test, and test:verbose, which lists every test by
-│                           name), pnpm db:reset (the API's Reset Local Database), pnpm
+│                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm
+│                           db:reset (the API's Reset Local Database), pnpm
 │                           deploy:dev (build the API, then terraform apply in infra/envs/dev),
 │                           and the tools every package shares (TypeScript, ESLint and its plugins)
 ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
@@ -36,7 +37,7 @@ to-do-list/
 │                           each package has its own eslint.config.js
 ├── README.md               the quick start: prerequisites, install and run, the scripts, the docs
 ├── CLAUDE.md               instructions for AI coding agents: the code map (pointers to the CLAUDE.md
-│                           in frontend/, api/, common/ and infra/), where issues, specs and domain docs live,
+│                           in frontend/, api/, common/, e2e/ and infra/), where issues, specs and domain docs live,
 │                           and the working rules for this repo (workflow, keep the build green, AWS
 │                           and Terraform, review until clean, code conventions, grilling sessions)
 ├── GLOSSARY.md             the project's terms and the synonyms to avoid, in five sections: the
@@ -51,8 +52,10 @@ to-do-list/
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
 │                           instead of a formatter, and the workspace's own TypeScript version
 ├── bin/
-│   └── setup-local-db.sh   installs Java (with apt) and DynamoDB Local (into api/.dynamodb-local/), if
-│                           they are missing; WSL and Ubuntu only. No package.json script runs it
+│   └── setup-local-deps.sh   installs Java (with apt), DynamoDB Local (into api/.dynamodb-local/) and
+│                             WebKit's system libraries for pnpm test:e2e (with Playwright's
+│                             install-deps), if they are missing; WSL and Ubuntu only. Run it after
+│                             pnpm install. No package.json script runs it
 │
 ├── docs/
 │   ├── structure.md        this file
@@ -219,7 +222,7 @@ to-do-list/
 │   │                       each test
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules and Node globals
-│   ├── .dynamodb-local/    DynamoDB Local, from bin/setup-local-db.sh, and its tables in data/;
+│   ├── .dynamodb-local/    DynamoDB Local, from bin/setup-local-deps.sh, and its tables in data/;
 │   │                       gitignored
 │   ├── dynamodb-local-metadata.json  DynamoDB Local's installation ID and telemetry flag, which
 │   │                       DynamoDB Local writes when it runs; gitignored
@@ -314,6 +317,27 @@ to-do-list/
 │       ├── index.ts        the package's one entry point: re-exports every schema and type
 │       ├── error-body.ts   the body of every API error ({ outcome, message }) and its outcome codes
 │       └── todos.ts        the Todo, and the bodies of POST /api/todos and PATCH /api/todos/{todo_id}
+│
+├── e2e/                    the end-to-end tests, as the package @to-do-list/e2e: Playwright drives the
+│   │                       real frontend, API and DynamoDB Local in headless WebKit, in the table
+│   │                       tdl-e2e-todos
+│   ├── package.json        its tool (Playwright), its lint tools, and its scripts (typecheck, lint,
+│   │                       test:e2e, which pnpm test leaves out)
+│   ├── tsconfig.json       extends tsconfig.base.json with Node types; covers tests/,
+│   │                       check-ports-free.ts, fixtures.ts and playwright.config.ts
+│   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+│   │                       rules and Node globals
+│   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace for a failed test, and the
+│   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
+│   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
+│   ├── check-ports-free.ts the webServer's first step: stops the run before the reset while a server
+│   │                       answers on port 9000, 3000 or 8000, also a pnpm dev that is still starting
+│   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
+│   │                       every Todo through the API, and it gives createTodo (Active or Completed)
+│   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
+│   └── tests/
+│       └── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
+│                                  and the 500-character limit
 │
 └── infra/                  Terraform, one folder per separate configuration.
     │                       Each has its own state and is planned and applied on its own.

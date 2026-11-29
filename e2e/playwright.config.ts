@@ -1,0 +1,36 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const APP_URL = "http://localhost:9000";
+
+export default defineConfig({
+  testDir: "tests",
+  // Every test uses the Demo Owner's Todos, so the tests run one at a time.
+  workers: 1,
+  fullyParallel: false,
+  retries: 0,
+  reporter: "list",
+  use: {
+    baseURL: APP_URL,
+    trace: "retain-on-failure",
+  },
+  // WebKit only: Chromium and Firefox crash on WSL 1, where WebKit runs with default launch options.
+  projects: [{ name: "webkit", use: { ...devices["Desktop Safari"] } }],
+  webServer: {
+    // From the repo root: the port check stops the run while another server answers on pnpm dev's ports, the reset creates
+    // the e2e table, then pnpm dev starts the frontend, the API and DynamoDB Local.
+    command: "node e2e/check-ports-free.ts && pnpm db:reset && pnpm dev",
+    cwd: "..",
+    // A shell variable wins over the root .env: the run uses its own local table, never the developer's or AWS's.
+    env: {
+      TODOS_TABLE: "tdl-e2e-todos",
+      DATABASE: "local",
+    },
+    // A 200 here proves that Vite, the proxy, the API, DynamoDB Local and the table all work.
+    url: `${APP_URL}/api/todos`,
+    // A running pnpm dev fails the run before the reset: the tests would write to the developer's Todos. A pnpm dev that is
+    // still starting answers 502 and gets past this check, so the port check in the command stops that one.
+    reuseExistingServer: false,
+    // Shows the pnpm dev output, so a server that fails to start shows its cause.
+    stdout: "pipe",
+  },
+});

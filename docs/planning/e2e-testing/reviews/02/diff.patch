@@ -1,0 +1,684 @@
+diff --git a/.gitignore b/.gitignore
+index 69d4f0b..d8f0b51 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -25,11 +25,15 @@ Thumbs.db
+ # in them. The leading / ignores only the root .env: frontend/.env is committed
+ /.env
+ 
+-# DynamoDB Local's download and its data, from bin/setup-local-db.sh, and the metadata file
++# DynamoDB Local's download and its data, from bin/setup-local-deps.sh, and the metadata file
+ # (installation ID, telemetry flag) that DynamoDB Local writes into api/ when it runs
+ api/.dynamodb-local/
+ api/dynamodb-local-metadata.json
+ 
++# Playwright's output from pnpm test:e2e: the traces of failed tests, and the HTML report
++e2e/test-results/
++e2e/playwright-report/
++
+ # Terraform's working folder: downloaded providers (hundreds of MB), caches
+ .terraform/
+ 
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c5205c5..8b1e0a6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -5,6 +5,7 @@ Each subsystem has its own `CLAUDE.md`: a short routing map of its data flow, it
+ - `frontend/CLAUDE.md`: the React app, from Pages through API Hooks and API Functions to the API.
+ - `api/CLAUDE.md`: the Lambda router, `routes.json`, the dev server and the logs.
+ - `common/CLAUDE.md`: the zod schemas and types that `api/` and `frontend/` share.
++- `e2e/CLAUDE.md`: the Playwright tests, which drive the whole app in a browser, and how a run starts its servers.
+ - `infra/CLAUDE.md`: the Terraform configurations, and which resource holds which setting.
+ 
+ For a one-line note on every file, read `docs/structure.md`. For the project's terms, read `GLOSSARY.md`.
+@@ -38,7 +39,7 @@ Before every commit, run these from the repo root, with the same `pnpm`, Node an
+ - A check that passes only through a workaround (another binary, an env var, a manual step) has failed. Report it and agree the fix with the developer before committing. Version bumps to dependencies or tooling must run with the developer's existing tools.
+ - A dependency that two or more packages list takes its version from the catalog in `pnpm-workspace.yaml`: write `catalog:` in each `package.json`.
+ - Every failure seen while verifying is real, including a one-off that looks environmental. Resolve it with the developer before calling the work done.
+-- Ask the developer to stop their `pnpm dev` before installing or removing dependencies. Start a test dev server only while theirs is stopped: every Vite server shares `frontend/node_modules/.vite/deps`, and the API's ports are fixed. Start it as `env -u CLAUDECODE -u AI_AGENT pnpm dev`, which runs Vite as the developer's own `pnpm dev` does (not a workaround): Vite changes its config when it detects an agent, and the deps would be rebuilt each time the two servers alternate. Stop it by its process IDs, never with `pkill -f`.
++- Ask the developer to stop their `pnpm dev` before installing or removing dependencies. Start a test dev server only while theirs is stopped: every Vite server shares `frontend/node_modules/.vite/deps`, and the API's ports are fixed. Start it as `env -u CLAUDECODE -u AI_AGENT pnpm dev`, which runs Vite as the developer's own `pnpm dev` does (not a workaround): Vite changes its config when it detects an agent, and the deps would be rebuilt each time the two servers alternate. `pnpm test:e2e` starts its own `pnpm dev`, so start it the same way: `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`. Stop it by its process IDs, never with `pkill -f`.
+ 
+ ### AWS and Terraform
+ 
+diff --git a/README.md b/README.md
+index fd4945e..a6c1353 100644
+--- a/README.md
++++ b/README.md
+@@ -6,7 +6,7 @@ A to-do list web app: a React + TypeScript frontend on Vite, with Mantine, React
+ 
+ - **Node 26.** It's pinned in `.nvmrc`, so [fnm](https://github.com/Schniz/fnm) or nvm picks it up.
+ - **pnpm through corepack.** Run `corepack enable` once. On Windows, remove any global pnpm first (`npm rm -g pnpm`), then run `corepack enable` in an admin prompt.
+-- **Java 17 or newer,** for DynamoDB Local, which `pnpm dev` starts. On WSL and Linux, `bin/setup-local-db.sh` installs Java and DynamoDB Local.
++- **Java 17 or newer,** for DynamoDB Local, which `pnpm dev` starts. On WSL and Linux, `bin/setup-local-deps.sh` installs Java and DynamoDB Local.
+ - **For the API's AWS parts:** the AWS CLI and Terraform 1.16.
+ 
+ ## Quick start
+@@ -15,7 +15,7 @@ A to-do list web app: a React + TypeScript frontend on Vite, with Mantine, React
+ git clone <repo-url> to-do-list
+ cd to-do-list
+ pnpm install
+-bin/setup-local-db.sh          # WSL and Linux; other systems: see docs/local-development.md
++bin/setup-local-deps.sh        # WSL and Linux; other systems: see docs/local-development.md
+ cp .env.example .env   # in Windows cmd: copy .env.example .env
+ pnpm db:reset                  # once
+ pnpm dev
+@@ -36,6 +36,7 @@ Run them from the repo root.
+ | `pnpm lint` | Runs ESLint on the root's own files, then in each package |
+ | `pnpm test` | Runs the unit tests (Vitest) of the API and the frontend, with no AWS and no browser |
+ | `pnpm test:verbose` | Runs the same tests, and lists every test by name, with no output cut short |
++| `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
+ | `pnpm deploy:dev` | Builds the API, then deploys the dev environment with `terraform apply` |
+ 
+ Each package has its own scripts too, such as `pnpm preview` in `frontend/` and `pnpm invoke` in `api/`.
+diff --git a/api/dev/reset-local-db.ts b/api/dev/reset-local-db.ts
+index cd3263f..be1e163 100644
+--- a/api/dev/reset-local-db.ts
++++ b/api/dev/reset-local-db.ts
+@@ -143,7 +143,7 @@ if (await isPortAnswering()) {
+     console.log("Stopped DynamoDB Local.");
+   } else {
+     console.error(
+-      "DynamoDB Local didn't answer within 10 seconds. Did you run bin/setup-local-db.sh? See docs/local-development.md.",
++      "DynamoDB Local didn't answer within 10 seconds. Did you run bin/setup-local-deps.sh? See docs/local-development.md.",
+     );
+     process.exitCode = 1;
+   }
+diff --git a/bin/setup-local-db.sh b/bin/setup-local-db.sh
+deleted file mode 100755
+index 97b37a7..0000000
+--- a/bin/setup-local-db.sh
++++ /dev/null
+@@ -1,28 +0,0 @@
+-#!/usr/bin/env bash
+-# Installs Java and DynamoDB Local for pnpm dev, if they are missing. WSL and Ubuntu only, because it uses apt.
+-# Usage, from any folder: bin/setup-local-db.sh
+-set -euo pipefail
+-
+-db_dir="$(dirname "$0")/../api/.dynamodb-local"
+-db_jar="$db_dir/DynamoDBLocal.jar"
+-download_url="https://d1ni2b6xgvw0s0.cloudfront.net/v2.x/dynamodb_local_latest.tar.gz"
+-
+-if command -v java > /dev/null && [ -f "$db_jar" ]; then
+-  echo "Java and DynamoDB Local are installed."
+-  exit 0
+-fi
+-
+-if ! command -v java > /dev/null; then
+-  echo "Installing Java..."
+-  # A fresh WSL often has empty or stale package lists, and then apt install fails.
+-  sudo apt update
+-  sudo apt install -y openjdk-21-jre-headless
+-fi
+-
+-if [ ! -f "$db_jar" ]; then
+-  # data/ holds the tables: the dev:db script in api/package.json points -dbPath at it.
+-  echo "Downloading DynamoDB Local..."
+-  mkdir -p "$db_dir/data"
+-  curl -fsSL "$download_url" | tar -xz -C "$db_dir"
+-  echo "DynamoDB Local is installed in api/.dynamodb-local/."
+-fi
+diff --git a/bin/setup-local-deps.sh b/bin/setup-local-deps.sh
+new file mode 100755
+index 0000000..76eb315
+--- /dev/null
++++ b/bin/setup-local-deps.sh
+@@ -0,0 +1,37 @@
++#!/usr/bin/env bash
++# Installs what pnpm dev and pnpm test:e2e need, if it is missing: Java, DynamoDB Local, and WebKit's
++# system libraries. WSL and Ubuntu only, because it uses apt. Run pnpm install first: the last step uses
++# the e2e package's Playwright.
++# Usage, from any folder: bin/setup-local-deps.sh
++set -euo pipefail
++
++repo_dir="$(dirname "$0")/.."
++db_dir="$repo_dir/api/.dynamodb-local"
++db_jar="$db_dir/DynamoDBLocal.jar"
++download_url="https://d1ni2b6xgvw0s0.cloudfront.net/v2.x/dynamodb_local_latest.tar.gz"
++
++if command -v java > /dev/null; then
++  echo "Java is installed."
++else
++  echo "Installing Java..."
++  # A fresh WSL often has empty or stale package lists, and then apt install fails.
++  sudo apt update
++  sudo apt install -y openjdk-21-jre-headless
++fi
++
++if [ -f "$db_jar" ]; then
++  echo "DynamoDB Local is installed."
++else
++  # data/ holds the tables: the dev:db script in api/package.json points -dbPath at it.
++  echo "Downloading DynamoDB Local..."
++  mkdir -p "$db_dir/data"
++  curl -fsSL "$download_url" | tar -xz -C "$db_dir"
++  echo "DynamoDB Local is installed in api/.dynamodb-local/."
++fi
++
++# The dry run needs no sudo, prints what is missing, and fails if any library is missing.
++# Without --dry-run, Playwright runs apt-get with sudo itself.
++if ! pnpm --dir "$repo_dir/e2e" exec playwright install-deps webkit --dry-run; then
++  echo "Installing WebKit's system libraries..."
++  pnpm --dir "$repo_dir/e2e" exec playwright install-deps webkit
++fi
+diff --git a/docs/adr/0002-dynamodb-local-for-local-work.md b/docs/adr/0002-dynamodb-local-for-local-work.md
+index c6179df..08c6a1e 100644
+--- a/docs/adr/0002-dynamodb-local-for-local-work.md
++++ b/docs/adr/0002-dynamodb-local-for-local-work.md
+@@ -10,6 +10,7 @@ Until now, `pnpm dev` ran the API against the real `tdl-dev-todos` table in AWS,
+ ## Consequences
+ 
+ - Each machine needs Java and a DynamoDB Local download in `api/.dynamodb-local/`. `bin/setup-local-db.sh` installs both on WSL and Linux, and `docs/local-development.md` gives the manual steps for other systems.
++  - Note: the script is now `bin/setup-local-deps.sh`. It also installs WebKit's system libraries for `pnpm test:e2e`.
+ - `pnpm dev` always starts DynamoDB Local, with `-sharedDb`, so the API and the reset see the same tables.
+ - A fresh DynamoDB Local has no tables. `pnpm db:reset` creates the todos table and writes the Demo Todos from `api/dev/seeds/todos.ts`.
+ - The deployed Lambda never gets `DATABASE`, and uses the real DynamoDB. Only the dev server refuses to start without `DATABASE`.
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 45b10ef..ca85dde 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -17,7 +17,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
+    - **Check:** `pnpm --version` in the repo prints the pinned version.
+ 3. **Install the packages,** from the repo root: `pnpm install`. If it fails with `EACCES` errors on WSL, close VS Code and run it again: VS Code's file watching can block the install.
+ 4. **Install Java and DynamoDB Local.** `pnpm dev` starts DynamoDB Local, a local copy of DynamoDB that runs on Java. DynamoDB Local goes in `api/.dynamodb-local/`, which git ignores, and keeps its tables in the `data/` folder there. When DynamoDB Local runs, it writes `api/dynamodb-local-metadata.json`, which git also ignores.
+-   - **WSL and Linux:** run `bin/setup-local-db.sh` from the repo root. If `java` isn't found, the script refreshes the package lists and installs Java with `sudo apt`, so it asks for your password. If DynamoDB Local isn't there, the script downloads and unpacks it. A second run changes nothing.
++   - **WSL and Linux:** run `bin/setup-local-deps.sh` from the repo root. If `java` isn't found, the script refreshes the package lists and installs Java with `sudo apt`, so it asks for your password. If DynamoDB Local isn't there, the script downloads and unpacks it. A second run changes nothing.
+    - **Every other system:** install Java 17 or newer. Then, from the repo root, download and unpack DynamoDB Local:
+ 
+      ```sh
+@@ -80,6 +80,17 @@ The reset works whether `pnpm dev` runs or not. If DynamoDB Local runs already,
+ 
+ The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials, whatever `DATABASE` says. So the reset never changes a table in AWS. It reads the table's name from `TODOS_TABLE` in `.env`.
+ 
++## End-to-end tests
++
++`pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it runs `pnpm db:reset && pnpm dev` with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local`. So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
++
++Do these steps once, after the [First-time setup](#first-time-setup):
++
++1. **Download WebKit:** from `e2e/`, run `pnpm exec playwright install webkit`.
++2. **Install WebKit's system libraries.** On WSL and Linux, `bin/setup-local-deps.sh` installs them, with `sudo`, so it asks for your password. If you ran the script before `e2e/` existed, run it again. A second run changes nothing.
++
++Stop `pnpm dev` before the run. If `pnpm dev` runs, the run stops at once with an error that `http://localhost:9000/api/todos` is already used, so the tests never write to your Todos.
++
+ ## Settings
+ 
+ Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=dev pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
+@@ -106,3 +117,5 @@ Try every change against the deployed dev environment too (`pnpm deploy:dev`) be
+ ## On WSL 1
+ 
+ A second server on a port that's already in use doesn't fail on WSL 1: both seem to listen. Stop the old one before starting another.
++
++The e2e tests run in WebKit because Chromium and Firefox crash on WSL 1: their processes lose or swap the data that they pass to each other. WebKit runs on WSL 1 with its default launch options.
+diff --git a/docs/structure.md b/docs/structure.md
+index 07852f0..734241b 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -2,7 +2,7 @@
+ 
+ A map of this repo: what each folder and file is for. It shows what exists today, not plans. Update it whenever a file or folder is added, moved or removed. Files that repeat (one per component, one per planning round) are described by their pattern instead of listed one by one. Terms such as Page, Shared Component, API Function and API Hook are defined in `GLOSSARY.md`.
+ 
+-Generated files aren't listed: `node_modules/` (installed packages), `dist/` (build output, including the zip Terraform uploads), Terraform's `.terraform/` folders (downloaded providers) and the local state file in `infra/bootstrap/`. All are gitignored.
++Generated files aren't listed: `node_modules/` (installed packages), `dist/` (build output, including the zip Terraform uploads), Playwright's `e2e/test-results/` and `e2e/playwright-report/` (test output), Terraform's `.terraform/` folders (downloaded providers) and the local state file in `infra/bootstrap/`. All are gitignored.
+ 
+ ```
+ to-do-list/
+@@ -20,7 +20,8 @@ to-do-list/
+ ├── package.json            the workspace's root: pinned Node (engines) and pnpm (packageManager), the
+ │                           scripts that run in each package that has them (pnpm dev, build,
+ │                           typecheck, lint, test, and test:verbose, which lists every test by
+-│                           name), pnpm db:reset (the API's Reset Local Database), pnpm
++│                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm
++│                           db:reset (the API's Reset Local Database), pnpm
+ │                           deploy:dev (build the API, then terraform apply in infra/envs/dev),
+ │                           and the tools every package shares (TypeScript, ESLint and its plugins)
+ ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
+@@ -36,7 +37,7 @@ to-do-list/
+ │                           each package has its own eslint.config.js
+ ├── README.md               the quick start: prerequisites, install and run, the scripts, the docs
+ ├── CLAUDE.md               instructions for AI coding agents: the code map (pointers to the CLAUDE.md
+-│                           in frontend/, api/, common/ and infra/), where issues, specs and domain docs live,
++│                           in frontend/, api/, common/, e2e/ and infra/), where issues, specs and domain docs live,
+ │                           and the working rules for this repo (workflow, keep the build green, AWS
+ │                           and Terraform, review until clean, code conventions, grilling sessions)
+ ├── GLOSSARY.md             the project's terms and the synonyms to avoid, in five sections: the
+@@ -51,8 +52,10 @@ to-do-list/
+ │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
+ │                           instead of a formatter, and the workspace's own TypeScript version
+ ├── bin/
+-│   └── setup-local-db.sh   installs Java (with apt) and DynamoDB Local (into api/.dynamodb-local/), if
+-│                           they are missing; WSL and Ubuntu only. No package.json script runs it
++│   └── setup-local-deps.sh   installs Java (with apt), DynamoDB Local (into api/.dynamodb-local/) and
++│                             WebKit's system libraries for pnpm test:e2e (with Playwright's
++│                             install-deps), if they are missing; WSL and Ubuntu only. Run it after
++│                             pnpm install. No package.json script runs it
+ │
+ ├── docs/
+ │   ├── structure.md        this file
+@@ -219,7 +222,7 @@ to-do-list/
+ │   │                       each test
+ │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+ │   │                       rules and Node globals
+-│   ├── .dynamodb-local/    DynamoDB Local, from bin/setup-local-db.sh, and its tables in data/;
++│   ├── .dynamodb-local/    DynamoDB Local, from bin/setup-local-deps.sh, and its tables in data/;
+ │   │                       gitignored
+ │   ├── dynamodb-local-metadata.json  DynamoDB Local's installation ID and telemetry flag, which
+ │   │                       DynamoDB Local writes when it runs; gitignored
+@@ -315,6 +318,25 @@ to-do-list/
+ │       ├── error-body.ts   the body of every API error ({ outcome, message }) and its outcome codes
+ │       └── todos.ts        the Todo, and the bodies of POST /api/todos and PATCH /api/todos/{todo_id}
+ │
++├── e2e/                    the end-to-end tests, as the package @to-do-list/e2e: Playwright drives the
++│   │                       real frontend, API and DynamoDB Local in headless WebKit, in the table
++│   │                       tdl-e2e-todos
++│   ├── package.json        its tool (Playwright), its lint tools, and its scripts (typecheck, lint,
++│   │                       test:e2e, which pnpm test leaves out)
++│   ├── tsconfig.json       extends tsconfig.base.json with Node types; covers tests/, fixtures.ts and
++│   │                       playwright.config.ts
++│   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
++│   │                       rules and Node globals
++│   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace for a failed test, and the
++│   │                          webServer: pnpm db:reset && pnpm dev on tdl-e2e-todos, which fails at
++│   │                          once if pnpm dev already runs
++│   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
++│   │                       every Todo through the API, and it gives createTodo (Active or Completed)
++│   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
++│   └── tests/
++│       └── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
++│                                  and the 500-character limit
++│
+ └── infra/                  Terraform, one folder per separate configuration.
+     │                       Each has its own state and is planned and applied on its own.
+     │
+diff --git a/e2e/CLAUDE.md b/e2e/CLAUDE.md
+new file mode 100644
+index 0000000..809f602
+--- /dev/null
++++ b/e2e/CLAUDE.md
+@@ -0,0 +1,27 @@
++# e2e/: the end-to-end tests (`@to-do-list/e2e`)
++
++A routing map for this package. For a one-line note on each file, read the `e2e/` part of `docs/structure.md`.
++
++Playwright tests that drive the real app in headless WebKit at `http://localhost:9000`: the frontend, the API and DynamoDB Local, in their own table, `tdl-e2e-todos` (ADR 0003). The tests use the API only to set up each test's Todos, and check only what the page shows.
++
++## Run path
++
++`pnpm test:e2e` (repo root) → the package's `test:e2e` → `playwright test` → the `webServer` in `playwright.config.ts` runs `pnpm db:reset && pnpm dev` from the repo root, with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local` → Playwright waits for `/api/todos` → the tests run one at a time → Playwright stops the servers.
++
++- `reuseExistingServer: false`: a running `pnpm dev` stops the run before the reset, so the tests never write to the developer's Todos.
++- The automatic fixture in `fixtures.ts` deletes every Todo through the API before each test. `createTodo` creates a Todo through the API, Active or Completed.
++
++## Where to find
++
++| Task | Go to |
++| --- | --- |
++| The servers, the browser, the worker count, the trace | `playwright.config.ts` |
++| Set up a test's Todos | `fixtures.ts` (`createTodo`) |
++| Add a test | `tests/<group>.spec.ts`, one `test.describe` per file, with `test` and `expect` from `../fixtures.ts` |
++| The one-time WebKit setup | `docs/local-development.md`, "End-to-end tests" |
++
++## Gotchas
++
++- Import `test` and `expect` from `../fixtures.ts`, never from `@playwright/test`: the fixture that empties the table runs only through that `test`.
++- Find elements with `getByRole`, `getByLabel` and `getByText` only. The app's code in `frontend/src/` doesn't change for the tests.
++- Start a run only while the developer's `pnpm dev` is stopped, and in the way that "Keep the build green" in the project's `CLAUDE.md` gives.
+diff --git a/e2e/eslint.config.js b/e2e/eslint.config.js
+new file mode 100644
+index 0000000..f69e6a6
+--- /dev/null
++++ b/e2e/eslint.config.js
+@@ -0,0 +1,26 @@
++import { defineConfig, globalIgnores } from "eslint/config";
++import globals from "globals";
++import tseslint from "typescript-eslint";
++
++import { baseConfig } from "../eslint.config.base.js";
++
++export default defineConfig([
++  globalIgnores(["test-results", "playwright-report"]),
++  baseConfig,
++  {
++    files: ["**/*.{js,mjs,cjs,ts}"],
++    extends: [tseslint.configs.recommendedTypeChecked],
++    languageOptions: {
++      globals: globals.node,
++      parserOptions: {
++        projectService: true,
++        tsconfigRootDir: import.meta.dirname,
++      },
++    },
++  },
++  {
++    // Plain JS files (this config) aren't in any tsconfig, so skip type-aware rules for them.
++    files: ["**/*.{js,mjs,cjs}"],
++    extends: [tseslint.configs.disableTypeChecked],
++  },
++]);
+diff --git a/e2e/fixtures.ts b/e2e/fixtures.ts
+new file mode 100644
+index 0000000..777f2fe
+--- /dev/null
++++ b/e2e/fixtures.ts
+@@ -0,0 +1,52 @@
++import { type APIRequestContext, test as base } from "@playwright/test";
++
++// The fields of the API's Todo that the set-up needs.
++interface CreatedTodo {
++  todo_id: string;
++  version: number;
++}
++
++interface CreateTodoOptions {
++  completed?: boolean;
++}
++
++// Creates one Todo through the API: Active, or Completed with { completed: true }.
++export type CreateTodo = (title: string, options?: CreateTodoOptions) => Promise<void>;
++
++interface TodoFixtures {
++  createTodo: CreateTodo;
++}
++
++const deleteEveryTodo = async (request: APIRequestContext) => {
++  const listResponse = await request.get("/api/todos", { failOnStatusCode: true });
++  const todos = (await listResponse.json()) as CreatedTodo[];
++  for (const todo of todos) {
++    await request.delete(`/api/todos/${todo.todo_id}`, { failOnStatusCode: true });
++  }
++};
++
++const makeCreateTodo =
++  (request: APIRequestContext): CreateTodo =>
++    async (title, { completed = false } = {}) => {
++      const createResponse = await request.post("/api/todos", { data: { title }, failOnStatusCode: true });
++      const todo = (await createResponse.json()) as CreatedTodo;
++      if (completed) {
++        await request.patch(`/api/todos/${todo.todo_id}`, {
++          data: { completed: true, version: todo.version },
++          failOnStatusCode: true,
++        });
++      }
++    };
++
++// Every test starts from an empty list, also a test that doesn't create a Todo, so the fixture is automatic.
++export const test = base.extend<TodoFixtures>({
++  createTodo: [
++    async ({ request }, use) => {
++      await deleteEveryTodo(request);
++      await use(makeCreateTodo(request));
++    },
++    { auto: true },
++  ],
++});
++
++export { expect } from "@playwright/test";
+diff --git a/e2e/package.json b/e2e/package.json
+new file mode 100644
+index 0000000..1eeaa14
+--- /dev/null
++++ b/e2e/package.json
+@@ -0,0 +1,18 @@
++{
++  "name": "@to-do-list/e2e",
++  "private": true,
++  "type": "module",
++  "scripts": {
++    "typecheck": "tsc",
++    "lint": "eslint .",
++    "test:e2e": "playwright test"
++  },
++  "devDependencies": {
++    "@playwright/test": "^1.65.1",
++    "@types/node": "catalog:",
++    "eslint": "catalog:",
++    "globals": "catalog:",
++    "typescript": "catalog:",
++    "typescript-eslint": "catalog:"
++  }
++}
+diff --git a/e2e/playwright.config.ts b/e2e/playwright.config.ts
+new file mode 100644
+index 0000000..30367c5
+--- /dev/null
++++ b/e2e/playwright.config.ts
+@@ -0,0 +1,34 @@
++import { defineConfig, devices } from "@playwright/test";
++
++const APP_URL = "http://localhost:9000";
++
++export default defineConfig({
++  testDir: "tests",
++  // Every test uses the Demo Owner's Todos, so the tests run one at a time.
++  workers: 1,
++  fullyParallel: false,
++  retries: 0,
++  reporter: "list",
++  use: {
++    baseURL: APP_URL,
++    trace: "retain-on-failure",
++  },
++  // WebKit only: Chromium and Firefox crash on WSL 1, where WebKit runs with default launch options.
++  projects: [{ name: "webkit", use: { ...devices["Desktop Safari"] } }],
++  webServer: {
++    // From the repo root: the reset creates the e2e table, then pnpm dev starts the frontend, the API and DynamoDB Local.
++    command: "pnpm db:reset && pnpm dev",
++    cwd: "..",
++    // A shell variable wins over the root .env: the run uses its own local table, never the developer's or AWS's.
++    env: {
++      TODOS_TABLE: "tdl-e2e-todos",
++      DATABASE: "local",
++    },
++    // A 200 here proves that Vite, the proxy, the API, DynamoDB Local and the table all work.
++    url: `${APP_URL}/api/todos`,
++    // A running pnpm dev fails the run before the reset: the tests would write to the developer's Todos.
++    reuseExistingServer: false,
++    // Shows the pnpm dev output, so a server that fails to start shows its cause.
++    stdout: "pipe",
++  },
++});
+diff --git a/e2e/tests/create-todos.spec.ts b/e2e/tests/create-todos.spec.ts
+new file mode 100644
+index 0000000..4ddaf2d
+--- /dev/null
++++ b/e2e/tests/create-todos.spec.ts
+@@ -0,0 +1,65 @@
++import { expect, test } from "../fixtures.ts";
++
++test.describe("Creating Todos", () => {
++  test("creates a Todo at the top of the list", async ({ createTodo, page }) => {
++    await createTodo("Buy milk");
++    await page.goto("/");
++    const input = page.getByLabel("Create a new todo");
++
++    await input.fill("Walk the dog");
++    await input.press("Enter");
++
++    const checks = page.getByRole("checkbox");
++    await expect(checks).toHaveCount(2);
++    await expect(checks.nth(0)).toHaveAccessibleName("Walk the dog");
++    await expect(checks.nth(1)).toHaveAccessibleName("Buy milk");
++    await expect(page.getByRole("checkbox", { name: "Walk the dog" })).not.toBeChecked();
++    await expect(input).toHaveValue("");
++  });
++
++  test("cuts off the spaces around a new Todo's title", async ({ page }) => {
++    await page.goto("/");
++    const input = page.getByLabel("Create a new todo");
++
++    await input.fill("   Call mom   ");
++    await input.press("Enter");
++
++    await expect(page.getByRole("checkbox")).toHaveCount(1);
++    // Playwright's text checks ignore the spaces at both ends, so compare the exact text.
++    await expect(page.getByText("Call mom")).toHaveJSProperty("textContent", "Call mom");
++  });
++
++  test("creates nothing from a title of only spaces", async ({ page }) => {
++    await page.goto("/");
++    const input = page.getByLabel("Create a new todo");
++
++    await input.fill("   ");
++    await input.press("Enter");
++
++    await expect(page.getByText("Nothing to do. Add a todo above.")).toBeVisible();
++  });
++
++  test("creates a Todo with a title of 500 characters", async ({ page }) => {
++    const longestTitle = "a".repeat(500);
++    await page.goto("/");
++    const input = page.getByLabel("Create a new todo");
++
++    await input.fill(longestTitle);
++    await input.press("Enter");
++
++    await expect(page.getByRole("checkbox", { name: longestTitle })).toBeVisible();
++  });
++
++  test("refuses a title of 501 characters and keeps the typed text", async ({ page }) => {
++    const tooLongTitle = "a".repeat(501);
++    await page.goto("/");
++    const input = page.getByLabel("Create a new todo");
++
++    await input.fill(tooLongTitle);
++    await input.press("Enter");
++
++    await expect(page.getByRole("alert")).toHaveText("A todo's title must be 1 to 500 characters.");
++    await expect(input).toHaveValue(tooLongTitle);
++    await expect(page.getByText("Nothing to do. Add a todo above.")).toBeVisible();
++  });
++});
+diff --git a/e2e/tsconfig.json b/e2e/tsconfig.json
+new file mode 100644
+index 0000000..ee21a2e
+--- /dev/null
++++ b/e2e/tsconfig.json
+@@ -0,0 +1,10 @@
++{
++  "extends": "../tsconfig.base.json",
++  "compilerOptions": {
++    "module": "nodenext",
++    "target": "esnext",
++    "lib": ["esnext"],
++    "types": ["node"]
++  },
++  "include": ["tests", "fixtures.ts", "playwright.config.ts"]
++}
+diff --git a/eslint.config.js b/eslint.config.js
+index 23a1f8e..45a032e 100644
+--- a/eslint.config.js
++++ b/eslint.config.js
+@@ -3,4 +3,4 @@ import { defineConfig, globalIgnores } from "eslint/config";
+ import { baseConfig } from "./eslint.config.base.js";
+ 
+ // The root's own files, such as eslint.config.base.js. Each package has its own eslint.config.js.
+-export default defineConfig([globalIgnores(["api", "common", "frontend"]), baseConfig]);
++export default defineConfig([globalIgnores(["api", "common", "e2e", "frontend"]), baseConfig]);
+diff --git a/package.json b/package.json
+index 53a0d54..c5c44e4 100644
+--- a/package.json
++++ b/package.json
+@@ -13,6 +13,7 @@
+     "lint": "eslint . && pnpm -r lint",
+     "test": "pnpm -r test",
+     "test:verbose": "pnpm -r --reporter=append-only test --reporter=verbose",
++    "test:e2e": "pnpm --filter @to-do-list/e2e test:e2e",
+     "db:reset": "pnpm --filter @to-do-list/api db:reset",
+     "deploy:dev": "pnpm --filter @to-do-list/api build && terraform -chdir=infra/envs/dev apply"
+   },
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index e340c5f..aec1a8d 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -119,6 +119,27 @@ importers:
+         specifier: 'catalog:'
+         version: 8.70.1(eslint@10.11.0)(typescript@6.0.3)
+ 
++  e2e:
++    devDependencies:
++      '@playwright/test':
++        specifier: ^1.65.1
++        version: 1.65.1
++      '@types/node':
++        specifier: 'catalog:'
++        version: 26.6.6
++      eslint:
++        specifier: 'catalog:'
++        version: 10.11.0
++      globals:
++        specifier: 'catalog:'
++        version: 17.12.0
++      typescript:
++        specifier: 'catalog:'
++        version: 6.0.3
++      typescript-eslint:
++        specifier: 'catalog:'
++        version: 8.70.1(eslint@10.11.0)(typescript@6.0.3)
++
+   frontend:
+     dependencies:
+       '@mantine/core':
+@@ -806,6 +827,11 @@ packages:
+     resolution: {integrity: sha512-7FNeNl8NCE7aINx7WXiKQrPYZWC/hvrTsmk6zmxbI7LTXE7hVek/n8AfVgpe2y82zl3w0HvCHN0bVKMBoJcC0w==}
+     engines: {node: '>= 10.0.0'}
+ 
++  '@playwright/test@1.65.1':
++    resolution: {integrity: sha512-y+NCIRm2LvY4slUVWvGh1nujJ8RF/hEisIsq2mtUPgdQC4L701bq5hZGMhrpeXjACvwvO9tj5dJqhvM6TP9lbw==}
++    engines: {node: '>=20'}
++    hasBin: true
++
+   '@remix-run/route-pattern@0.22.1':
+     resolution: {integrity: sha512-czdGJWh09Lapvcqt7Vb09KlrU2PhRJ8xQaI+AItTuD9aDJ5MAgxnS38lnys6Ll+6RJEqPiaUqTwIQhVLwFvv+w==}
+ 
+@@ -2075,6 +2101,16 @@ packages:
+     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
+     engines: {node: '>=12'}
+ 
++  playwright-core@1.65.1:
++    resolution: {integrity: sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==}
++    engines: {node: '>=20'}
++    hasBin: true
++
++  playwright@1.65.1:
++    resolution: {integrity: sha512-vJ1FuoOrNwOKHUIVEvSt3jT1L+wjjDpwhwIstKtfvTh8XIG4FG4bIFuvNdMxi81LGfAhUgUZleVFaOLY4RIUUw==}
++    engines: {node: '>=20'}
++    hasBin: true
++
+   postcss@8.5.28:
+     resolution: {integrity: sha512-RRuzqDtt5Y9h3quz5hWhK+TPnsmVs6WwSU6LkJMeY4HstUEDuYTG8UJSdawMRzmzAtV+KEoG8N3Qg2qLy5vM/A==}
+     engines: {node: ^10 || ^12 || >=14}
+@@ -3394,6 +3430,10 @@ snapshots:
+       '@parcel/watcher-win32-x64': 2.6.0
+     optional: true
+ 
++  '@playwright/test@1.65.1':
++    dependencies:
++      playwright: 1.65.1
++
+   '@remix-run/route-pattern@0.22.1': {}
+ 
+   '@rolldown/binding-android-arm-eabi@1.2.11':
+@@ -4655,6 +4695,12 @@ snapshots:
+ 
+   picomatch@4.0.7: {}
+ 
++  playwright-core@1.65.1: {}
++
++  playwright@1.65.1:
++    dependencies:
++      playwright-core: 1.65.1
++
+   postcss@8.5.28:
+     dependencies:
+       nanoid: 3.3.19
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 2c3125f..6cbce17 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -2,6 +2,7 @@
+ packages:
+   - api
+   - common
++  - e2e
+   - frontend
+ 
+ # One version for each dependency that two or more packages list. Each package lists it as "catalog:".

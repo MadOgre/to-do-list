@@ -5,6 +5,7 @@ Each subsystem has its own `CLAUDE.md`: a short routing map of its data flow, it
 - `frontend/CLAUDE.md`: the React app, from Pages through API Hooks and API Functions to the API.
 - `api/CLAUDE.md`: the Lambda router, `routes.json`, the dev server and the logs.
 - `common/CLAUDE.md`: the zod schemas and types that `api/` and `frontend/` share.
+- `e2e/CLAUDE.md`: the Playwright tests, which drive the whole app in a browser, and how a run starts its servers.
 - `infra/CLAUDE.md`: the Terraform configurations, and which resource holds which setting.
 
 For a one-line note on every file, read `docs/structure.md`. For the project's terms, read `GLOSSARY.md`.
@@ -38,7 +39,7 @@ Before every commit, run these from the repo root, with the same `pnpm`, Node an
 - A check that passes only through a workaround (another binary, an env var, a manual step) has failed. Report it and agree the fix with the developer before committing. Version bumps to dependencies or tooling must run with the developer's existing tools.
 - A dependency that two or more packages list takes its version from the catalog in `pnpm-workspace.yaml`: write `catalog:` in each `package.json`.
 - Every failure seen while verifying is real, including a one-off that looks environmental. Resolve it with the developer before calling the work done.
-- Ask the developer to stop their `pnpm dev` before installing or removing dependencies. Start a test dev server only while theirs is stopped: every Vite server shares `frontend/node_modules/.vite/deps`, and the API's ports are fixed. Start it as `env -u CLAUDECODE -u AI_AGENT pnpm dev`, which runs Vite as the developer's own `pnpm dev` does (not a workaround): Vite changes its config when it detects an agent, and the deps would be rebuilt each time the two servers alternate. Stop it by its process IDs, never with `pkill -f`.
+- Ask the developer to stop their `pnpm dev` before installing or removing dependencies. Start a test dev server only while theirs is stopped: every Vite server shares `frontend/node_modules/.vite/deps`, and the API's ports are fixed. Start it as `env -u CLAUDECODE -u AI_AGENT pnpm dev`, which runs Vite as the developer's own `pnpm dev` does (not a workaround): Vite changes its config when it detects an agent, and the deps would be rebuilt each time the two servers alternate. `pnpm test:e2e` starts its own `pnpm dev`, so start it the same way: `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`. Stop it by its process IDs, never with `pkill -f`.
 
 ### AWS and Terraform
 

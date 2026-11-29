@@ -6,7 +6,7 @@ A to-do list web app: a React + TypeScript frontend on Vite, with Mantine, React
 
 - **Node 26.** It's pinned in `.nvmrc`, so [fnm](https://github.com/Schniz/fnm) or nvm picks it up.
 - **pnpm through corepack.** Run `corepack enable` once. On Windows, remove any global pnpm first (`npm rm -g pnpm`), then run `corepack enable` in an admin prompt.
-- **Java 17 or newer,** for DynamoDB Local, which `pnpm dev` starts. On WSL and Linux, `bin/setup-local-db.sh` installs Java and DynamoDB Local.
+- **Java 17 or newer,** for DynamoDB Local, which `pnpm dev` starts. On WSL and Linux, `bin/setup-local-deps.sh` installs Java and DynamoDB Local.
 - **For the API's AWS parts:** the AWS CLI and Terraform 1.16.
 
 ## Quick start
@@ -15,7 +15,7 @@ A to-do list web app: a React + TypeScript frontend on Vite, with Mantine, React
 git clone <repo-url> to-do-list
 cd to-do-list
 pnpm install
-bin/setup-local-db.sh          # WSL and Linux; other systems: see docs/local-development.md
+bin/setup-local-deps.sh        # WSL and Linux; other systems: see docs/local-development.md
 cp .env.example .env   # in Windows cmd: copy .env.example .env
 pnpm db:reset                  # once
 pnpm dev
@@ -36,6 +36,7 @@ Run them from the repo root.
 | `pnpm lint` | Runs ESLint on the root's own files, then in each package |
 | `pnpm test` | Runs the unit tests (Vitest) of the API and the frontend, with no AWS and no browser |
 | `pnpm test:verbose` | Runs the same tests, and lists every test by name, with no output cut short |
+| `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
 | `pnpm deploy:dev` | Builds the API, then deploys the dev environment with `terraform apply` |
 
 Each package has its own scripts too, such as `pnpm preview` in `frontend/` and `pnpm invoke` in `api/`.
