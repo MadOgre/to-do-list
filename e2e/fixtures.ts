@@ -11,7 +11,7 @@ interface CreateTodoOptions {
 }
 
 // Creates one Todo through the API: Active, or Completed with { completed: true }.
-export type CreateTodo = (title: string, options?: CreateTodoOptions) => Promise<void>;
+type CreateTodo = (title: string, options?: CreateTodoOptions) => Promise<void>;
 
 interface TodoFixtures {
   createTodo: CreateTodo;

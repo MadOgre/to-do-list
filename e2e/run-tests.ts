@@ -12,11 +12,11 @@ const playwrightArgs = args.filter((arg) => arg !== VIDEO_FLAG);
 const env = wantsVideo ? { ...process.env, E2E_VIDEO: "1" } : process.env;
 const playwright = spawn("playwright", ["test", ...playwrightArgs], { env, stdio: "inherit" });
 
-playwright.on("exit", (code, signal) => {
+playwright.on("exit", (code) => {
   // A run that a signal stopped has no exit code, so it counts as a failure.
   if (code !== null) {
     process.exitCode = code;
-  } else if (signal) {
+  } else {
     process.exitCode = 1;
   }
 });

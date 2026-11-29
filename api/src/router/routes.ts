@@ -3,7 +3,6 @@ import * as z from "zod";
 
 import routesJson from "../../routes.json" with { type: "json" };
 
-// The HTTP methods a route can use.
 const httpMethodSchema = z.enum(["GET", "PUT", "POST", "DELETE", "PATCH"]);
 
 export type HttpMethod = z.infer<typeof httpMethodSchema>;

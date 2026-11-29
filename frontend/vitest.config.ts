@@ -7,7 +7,6 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
-      // The test files: every *.test.ts and *.test.tsx in tests/, which has the same folders as src/.
       include: ["tests/**/*.test.{ts,tsx}"],
       // jsdom gives Node a browser's document and window, so components can render with no browser.
       environment: "jsdom",

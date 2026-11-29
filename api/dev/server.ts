@@ -44,7 +44,6 @@ const isCredentialsError = (error: unknown) => error instanceof Error && CREDENT
 
 type ExpressMethod = "get" | "put" | "post" | "delete" | "patch";
 
-// The name of Express's method for each HTTP method, such as app.get for GET.
 const EXPRESS_METHODS: Record<HttpMethod, ExpressMethod> = {
   GET: "get",
   PUT: "put",
