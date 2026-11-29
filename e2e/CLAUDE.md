@@ -25,5 +25,5 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
 ## Gotchas
 
 - Import `test` and `expect` from `../fixtures.ts`, never from `@playwright/test`: the fixture that empties the table runs only through that `test`.
-- Find elements with `getByRole`, `getByLabel` and `getByText` only. The app's code in `frontend/src/` doesn't change for the tests.
+- Find elements with `getByRole`, `getByLabel` and `getByText`. A test may go one step up from such an anchor with `.locator("..")`, to reach an area that has no role or label, such as the footer. No CSS classes and no test IDs. The app's code in `frontend/src/` doesn't change for the tests.
 - Start a run only while the developer's `pnpm dev` is stopped, and in the way that "Keep the build green" in the project's `CLAUDE.md` gives.

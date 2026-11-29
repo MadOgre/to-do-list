@@ -1,6 +1,6 @@
 # 04 - Tests for seeing the list
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 03
 **Model:** sonnet
 **Skills:** None
@@ -33,20 +33,35 @@ Seam 1, the app in the browser at `http://localhost:9000`. The test sets up each
 
 ### Seeing the list: the filters, the empty messages, the count and the phone layout
 
-- [ ] **Each filter**: given the Active Todo "Buy milk" and the Completed Todo "Walk the dog"; the user clicks Active, then Completed, then All; then Active shows only "Buy milk". Completed shows only "Walk the dog". All shows both. Each time, only the clicked filter is pressed.
-- [ ] **Empty list**: given no Todos; then the list says "Nothing to do. Add a todo above.", and the footer says "0 items left".
-- [ ] **Empty Active filter**: given the Completed Todo "Buy milk"; the user clicks Active; then the list says "No active todos.".
-- [ ] **Empty Completed filter**: given the Active Todo "Buy milk"; the user clicks Completed; then the list says "No completed todos.".
-- [ ] **Count of one**: given the Active Todo "Buy milk" and the Completed Todo "Walk the dog"; then the footer says "1 item left".
-- [ ] **Count of two**: given the Active Todos "Buy milk" and "Call mom", and the Completed Todo "Walk the dog"; then the footer says "2 items left".
-- [ ] **Phone width**: given a window 375 px wide; the Active Todo "Buy milk" and the Completed Todo "Walk the dog"; the user clicks Completed in the card under the list; then the footer shows no filters. The card under the list shows them. After the click, only "Walk the dog" shows.
-- [ ] **Desktop width**: given a window 1280 px wide; then the footer shows the filters, and no filter card shows under the list.
+- [x] **Each filter**: given the Active Todo "Buy milk" and the Completed Todo "Walk the dog"; the user clicks Active, then Completed, then All; then Active shows only "Buy milk". Completed shows only "Walk the dog". All shows both. Each time, only the clicked filter is pressed.
+- [x] **Empty list**: given no Todos; then the list says "Nothing to do. Add a todo above.", and the footer says "0 items left".
+- [x] **Empty Active filter**: given the Completed Todo "Buy milk"; the user clicks Active; then the list says "No active todos.".
+- [x] **Empty Completed filter**: given the Active Todo "Buy milk"; the user clicks Completed; then the list says "No completed todos.".
+- [x] **Count of one**: given the Active Todo "Buy milk" and the Completed Todo "Walk the dog"; then the footer says "1 item left".
+- [x] **Count of two**: given the Active Todos "Buy milk" and "Call mom", and the Completed Todo "Walk the dog"; then the footer says "2 items left".
+- [x] **Phone width**: given a window 375 px wide; the Active Todo "Buy milk" and the Completed Todo "Walk the dog"; the user clicks Completed in the card under the list; then the footer shows no filters. The card under the list shows them. After the click, only "Walk the dog" shows.
+- [x] **Desktop width**: given a window 1280 px wide; then the footer shows the filters, and no filter card shows under the list.
 
 ## Acceptance criteria
 
-- [ ] `pnpm test:e2e` passes, with the earlier tests still green.
-- [ ] The new spec file is in the structure doc.
-- [ ] The project's checks pass: `pnpm install`, `pnpm lint`, `pnpm build`, `pnpm test` and a short `pnpm dev` start.
+- [x] `pnpm test:e2e` passes, with the earlier tests still green.
+- [x] The new spec file is in the structure doc.
+- [x] The project's checks pass: `pnpm install`, `pnpm lint`, `pnpm build`, `pnpm test` and a short `pnpm dev` start.
 
 ## Notes
 
+Base: 40f3572f446e3a642927c5bfc786d59fb33f6827
+Review sort (`reviews/04/`):
+- Blocking: Standards S1 (`hard`, `new`): `.locator("..")` breaks the `e2e/CLAUDE.md` rule to find elements only with `getByRole`, `getByLabel` and `getByText`.
+- Blocking: Spec S1, weak scenario test: the All step counts 2 rows, and doesn't check the titles "Buy milk" and "Walk the dog".
+- Blocking: Spec S2, weak scenario test: the phone test doesn't scope the Completed click to the card under the list. Declined part: the reviewer also asks for All and Active on the phone, but the scenario names only Completed.
+- Non-blocking: Standards S2 (nested `test.describe`, needed for `test.use` viewports) and S3 (repeated filter locators). Both `judgment`.
+Fix round 1: sonnet, for Standards S1 and Spec S1 and S2.
+Fix round 1 result (`1c373cd`): Standards S1 and Spec S1 and S2 fixed. The builder replaced `.locator("..")` with box-position checks against "Clear Completed", which nobody showed can fail.
+Resolution: the developer allowed `.locator("..")` one step up from a role, label or text anchor (14A, ruling 04). Fix round 2 (opus) brings back the parent step and drops the position checks.
+Fix round 2 result (`ab2dc63`): the footer and the filter card are one `.locator("..")` step up from a text or role anchor, and the box-position checks are gone. `e2e/CLAUDE.md` line 28 matches ruling 04. Six deliberate breaks in `frontend/src/` each failed the intended check, and `frontend/` was restored clean.
+Review result: Standards S1 and Spec S1 and S2 fixed over two rounds. Accepted: nothing. Declined: the Spec S2 request for All and Active on the phone, because the scenario names only Completed. Standards S2 and S3 stay open as non-blocking `judgment` findings. 0 deferred.
+For the next builder:
+- To run one test, use `pnpm test:e2e -g "<name>"` from the repo root, without `--`. With `--`, Playwright reads the rest as a file filter and runs the whole suite. This corrects ticket 02's note.
+- The app renders the filters twice, in the footer and in the card under the list. The hidden copy is `display: none`, so `getByRole` finds only the visible one. Use `exact: true` for "Active".
+- Where a test clicks right after `goto`, wait for a checkbox to show first.

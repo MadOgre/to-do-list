@@ -33,6 +33,7 @@ Seam 1, the app in the browser at `http://localhost:9000`. The test sets up each
 
 ## Acceptance criteria
 
+- [ ] Ruling 05: every failed test leaves a screenshot in `e2e/test-results/`. `pnpm test:e2e --video`, run from the repo root, also leaves a video of each failed test there. Without `--video`, no video is recorded. `e2e/test-results/` stays ignored by Git. The README's `test:e2e` row and the "End-to-end tests" section in `docs/local-development.md` name `--video` and say where the files go.
 - [ ] `pnpm test:e2e` passes, with the earlier tests still green.
 - [ ] The new spec file is in the structure doc.
 - [ ] The project's checks pass: `pnpm install`, `pnpm lint`, `pnpm build`, `pnpm test` and a short `pnpm dev` start.

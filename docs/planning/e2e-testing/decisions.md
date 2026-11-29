@@ -324,3 +324,11 @@ The API's INFO log lines fill the console during e2e runs. The e2e runs set `POW
 ## Vite's ECONNREFUSED lines at start-up (during `/implement`)
 
 The lines stay. Hiding them would also hide a real API failure, and starting Vite after the API only removes the start-up lines, at the cost of a slower start.
+
+## Screenshots and videos of failed tests (ruling 05, during `/implement`)
+
+Every failed test keeps a screenshot next to its trace. A video costs run time and disk space, so it is recorded only when the developer passes `--video` to `pnpm test:e2e`. Both go to the Git-ignored `e2e/test-results/`.
+
+## A parent step from a role, label or text anchor (ruling 04, during `/implement`)
+
+The selectors rule said "`getByRole`, `getByLabel` and `getByText` only", to rule out CSS classes and test IDs. The word "only" also ruled out a parent step, which nobody had discussed. The footer and the filter card have no role or label, so the tests couldn't name them, and a fix with box positions was harder to read. A test may now go one step up with `.locator("..")` from a role, label or text anchor.

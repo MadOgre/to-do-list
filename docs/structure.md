@@ -338,8 +338,10 @@ to-do-list/
 │   └── tests/
 │       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
 │       │                                       reload) and deleting them (the dialogs, Clear Completed)
-│       └── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
-│                                  and the 500-character limit
+│       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
+│       │                          and the 500-character limit
+│       └── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
+│                                  items left, and the filters' place on a phone and a desktop
 │
 └── infra/                  Terraform, one folder per separate configuration.
     │                       Each has its own state and is planned and applied on its own.

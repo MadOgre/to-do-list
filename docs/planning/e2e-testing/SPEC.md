@@ -221,8 +221,8 @@ Starting points: verify before trusting.
 - **Test names:** one `test.describe` for each file. Each `test` names the user's goal in plain English, for example `"creates a Todo at the top of the list"`.
 - **The set-up of Todos:** one Playwright fixture in `e2e/fixtures.ts`. Before each test, the fixture deletes every Todo through the API. The fixture gives tests one function that creates a Todo, Active or Completed, through the API.
 - **No page objects:** the tests use Playwright's locators directly. A small helper function appears only when the same steps repeat in three or more tests.
-- **Selectors:** `getByRole`, `getByLabel` and `getByText` only. No CSS classes and no test IDs.
-- **Config:** WebKit only, with default launch options, headless, one worker, no retries, a trace kept only for a failed test, the `list` reporter, and `baseURL` `http://localhost:9000`. The phone-width test sets its own viewport with `test.use`, not with a second Playwright project.
+- **Selectors:** `getByRole`, `getByLabel` and `getByText`. A test may go one step up from such an anchor with `.locator("..")`, to reach an area that has no role or label, such as the footer (ruling 04). No CSS classes and no test IDs.
+- **Config:** WebKit only, with default launch options, headless, one worker, no retries, a trace and a screenshot kept only for a failed test, a video of a failed test only when the run gets `--video` (ruling 05), the `list` reporter, and `baseURL` `http://localhost:9000`. The phone-width test sets its own viewport with `test.use`, not with a second Playwright project.
 - **Ignored output:** Playwright's `test-results/` and `playwright-report/` folders go in `.gitignore`.
 - **Docs:** a row for `pnpm test:e2e` in the README's "Scripts", an "End-to-end tests" section in `docs/local-development.md` (with the one-time WebKit download and the one-time install of WebKit's system libraries by `bin/setup-local-deps.sh`), the new files in `docs/structure.md`, and an `e2e/CLAUDE.md` routing map, as the other packages have.
 
