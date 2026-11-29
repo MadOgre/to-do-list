@@ -1,6 +1,6 @@
 # 07 - Tests for the NotFound Page
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 06
 **Model:** sonnet
 **Skills:** None
@@ -26,14 +26,16 @@ Seam 1, the app in the browser at `http://localhost:9000`. The test sets up each
 
 ### Any unknown URL shows "Page not found", with a link back to the list
 
-- [ ] **Unknown URL**: given the user opens `/no-such-page`; then the page shows "Page not found".
-- [ ] **Back to the list**: given the Active Todo "Buy milk"; the user opens `/no-such-page` and clicks "Back to your todos"; then the URL is `/`, and the list shows "Buy milk".
+- [x] **Unknown URL**: given the user opens `/no-such-page`; then the page shows "Page not found".
+- [x] **Back to the list**: given the Active Todo "Buy milk"; the user opens `/no-such-page` and clicks "Back to your todos"; then the URL is `/`, and the list shows "Buy milk".
 
 ## Acceptance criteria
 
-- [ ] `pnpm test:e2e` passes, with the earlier tests still green.
-- [ ] The new spec file is in the structure doc.
-- [ ] The project's checks pass: `pnpm install`, `pnpm lint`, `pnpm build`, `pnpm test` and a short `pnpm dev` start.
+- [x] `pnpm test:e2e` passes, with the earlier tests still green.
+- [x] The new spec file is in the structure doc.
+- [x] The project's checks pass: `pnpm install`, `pnpm lint`, `pnpm build`, `pnpm test` and a short `pnpm dev` start.
 
 ## Notes
 
+Base: 4d31e04f2591e7dd2cb367a80893676ac17e05eb
+Review: round 0. Spec found nothing. Standards found S1 (`judgment`): the heading's name repeats in `getByRole` and `toHaveText`. The repeat is deliberate, because `toHaveText` checks the whole text and `getByRole` matches part of a name, so S1 stays as it is. No blocking findings, 0 deferred.

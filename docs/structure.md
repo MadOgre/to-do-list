@@ -345,6 +345,8 @@ to-do-list/
 │       │                          and the 500-character limit
 │       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a
 │       │                      list that fails to load, with page.route
+│       ├── not-found.spec.ts   the NotFound Page: "Page not found" for an unknown URL, and the link
+│       │                       back to the list
 │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
 │       │                          items left, and the filters' place on a phone and a desktop
 │       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
