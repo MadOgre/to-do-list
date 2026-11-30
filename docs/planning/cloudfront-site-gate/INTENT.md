@@ -1,0 +1,1 @@
+User provided description: Do the move from the observation "The CloudFront Function lives in `api/` and has a name that says when it runs" in `docs/planning/observations.md`. It's a simple task, so let's just get it over with.
