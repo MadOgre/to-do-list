@@ -45,7 +45,7 @@ const storeThatFails: KeyValueStore = {
   get: () => Promise.reject(new Error("The KeyValueStore can't be read")),
 };
 
-const functionSource = readFileSync(new URL("../../cloudfront-function/viewer-request.js", import.meta.url), "utf8");
+const functionSource = readFileSync(new URL("../modules/app/cloudfront-site-gate.js", import.meta.url), "utf8");
 
 // Fills the template as Terraform's templatefile() does: "$${" and "%%{" become "${" and "%{", and "${name}" becomes the
 // variable's value. templatefile() fails on any other "${" or "%{", so this function throws on one too.

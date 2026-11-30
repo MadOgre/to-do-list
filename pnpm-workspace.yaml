@@ -4,6 +4,7 @@ packages:
   - common
   - e2e
   - frontend
+  - infra
 
 # One version for each dependency that two or more packages list. Each package lists it as "catalog:".
 # TypeScript is locked to one version, because its minor releases can bring new type errors.

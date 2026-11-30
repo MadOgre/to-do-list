@@ -66,7 +66,7 @@ resource "aws_cloudfront_function" "viewer_request" {
   runtime = "cloudfront-js-2.0"
   publish = true
   # The function's test fills the same placeholder the same way.
-  code = templatefile("${path.module}/../../../api/cloudfront-function/viewer-request.js", {
+  code = templatefile("${path.module}/cloudfront-site-gate.js", {
     basic_auth_enabled = var.basic_auth_enabled
   })
   # The function calls cf.kvs() with no ID, so it reads the one store associated here, if any.
