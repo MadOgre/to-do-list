@@ -1,6 +1,6 @@
 # 04 - `/api/*` reaches the API through CloudFront
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 03
 **Model:** sonnet
 **Skills:** `signing-in-to-aws` for an expired AWS session during `terraform plan -lock=false`
@@ -36,21 +36,32 @@ Seam 1: a manual check on real AWS. Each step that changes AWS waits for the dev
 
 ### Rule 4: a password change takes effect within seconds
 
-- [ ] **A change while a tab is open**: given the password changes from `orange-cat` to `green-cat`, and you then complete a Todo in an open tab; then the browser shows the sign-in box. After you type `green-cat`, the change goes through.
+- [x] **A change while a tab is open**: given the password changes from `orange-cat` to `green-cat`, and you then complete a Todo in an open tab; then the browser shows the sign-in box. After you type `green-cat`, the change goes through.
 
 ### Rules 5 to 8: the paths
 
-- [ ] **A query string**: given `DELETE <site>/api/todos?completed=true`; then 204, and the Completed Todos are gone.
-- [ ] **No query string**: given `DELETE <site>/api/todos`; then 400, with the outcome `invalid_query`, the same as from the API Gateway URL.
-- [ ] **An unknown ID**: given `PATCH <site>/api/todos/019ac000-9999-7000-8000-000000000000`, with the body `{"completed":true,"version":1}`; then 404, with the outcome `not_found`.
-- [ ] **An unknown route**: given `GET <site>/api/nope`; then 404, with API Gateway's own body `{"message":"Not Found"}`, not `index.html`.
+- [x] **A query string**: given `DELETE <site>/api/todos?completed=true`; then 204, and the Completed Todos are gone.
+- [x] **No query string**: given `DELETE <site>/api/todos`; then 400, with the outcome `invalid_query`, the same as from the API Gateway URL.
+- [x] **An unknown ID**: given `PATCH <site>/api/todos/019ac000-9999-7000-8000-000000000000`, with the body `{"completed":true,"version":1}`; then 404, with the outcome `not_found`.
+- [x] **An unknown route**: given `GET <site>/api/nope`; then 404, with API Gateway's own body `{"message":"Not Found"}`, not `index.html`.
 
 ## Acceptance criteria
 
-- [ ] `terraform plan -lock=false` in the staging folder shows only the change to the distribution.
-- [ ] The manual check passes, with steps 2, 5, 6, 9, 10 and 12 of the spec's closing check. The builder writes the steps out with the project's real values. Add the query-string and unknown-ID scenarios, with `curl -u me:<password>`.
-- [ ] The full checks of `docs/agents/verification.md` pass, because this ticket changes `infra/`.
+- [x] `terraform plan -lock=false` in the staging folder shows only the change to the distribution.
+- [x] The manual check passes, with steps 2, 5, 6, 9, 10 and 12 of the spec's closing check. The builder writes the steps out with the project's real values. Add the query-string and unknown-ID scenarios, with `curl -u me:<password>`.
+- [x] The full checks of `docs/agents/verification.md` pass, because this ticket changes `infra/`.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: e338e07b558df1e02246cb8f0baaf2e1ee80e048
+
+Review (no fix round needed; reports in `reviews/04/`):
+- Settled at the close: Spec F1. The manual-check boxes and the plan box were unticked before the check. The developer passed the manual check, and the plan after the deploy shows "No changes".
+- Out of scope: Standards S1, the origin id `"api"` as a repeated literal, like `"site-bucket"`. Added to `docs/planning/observations.md`.
+- Deferred: 1 (Standards S1).
+- Checks: the plan before the deploy showed only the distribution change (0 to add, 1 to change, 0 to destroy). `pnpm verify` and `pnpm check:dev-start` passed.
+
+Handoff for later tickets:
+- The whole app works at `https://d214kmg6sg3gm9.cloudfront.net`, and `/api/*` asks for the Staging Password too.
+- The `/api/*` origin is the API Gateway domain `ury7b0ilbi.execute-api.us-east-1.amazonaws.com`, with `CachingDisabled` and `AllViewerExceptHostHeader`.
+- The developer chose the Staging Password, and may have changed it in step 12. Don't assume `orange-cat`.

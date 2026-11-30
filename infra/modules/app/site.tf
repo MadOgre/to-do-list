@@ -72,6 +72,16 @@ data "aws_cloudfront_cache_policy" "caching_optimized" {
   name = "Managed-CachingOptimized"
 }
 
+# The two managed policies of the /api/* behavior: no caching, and every viewer header except Host, so that API Gateway
+# gets its own host name. Both forward the query string.
+data "aws_cloudfront_cache_policy" "caching_disabled" {
+  name = "Managed-CachingDisabled"
+}
+
+data "aws_cloudfront_origin_request_policy" "all_viewer_except_host_header" {
+  name = "Managed-AllViewerExceptHostHeader"
+}
+
 # The distribution has no custom error response: one would turn the API's own 404 into index.html.
 resource "aws_cloudfront_distribution" "site" {
   enabled             = true
@@ -85,6 +95,20 @@ resource "aws_cloudfront_distribution" "site" {
     origin_access_control_id = aws_cloudfront_origin_access_control.site.id
   }
 
+  # The API's own domain, without the https:// of api_endpoint. The origin has no path, because the API uses the
+  # $default stage.
+  origin {
+    origin_id   = "api"
+    domain_name = replace(aws_apigatewayv2_api.api.api_endpoint, "https://", "")
+
+    custom_origin_config {
+      http_port              = 80
+      https_port             = 443
+      origin_protocol_policy = "https-only"
+      origin_ssl_protocols   = ["TLSv1.2"]
+    }
+  }
+
   default_cache_behavior {
     target_origin_id = "site-bucket"
     allowed_methods  = ["GET", "HEAD"]
@@ -93,6 +117,22 @@ resource "aws_cloudfront_distribution" "site" {
     # CloudFront answers http:// with a 301 before the function runs, so the browser sends the Staging Password only
     # over HTTPS.
     viewer_protocol_policy = "redirect-to-https"
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+  }
+
+  # Every method, no caching. The same function runs here, so /api/* asks for the Staging Password too.
+  ordered_cache_behavior {
+    path_pattern             = "/api/*"
+    target_origin_id         = "api"
+    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods           = ["GET", "HEAD"]
+    cache_policy_id          = data.aws_cloudfront_cache_policy.caching_disabled.id
+    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.all_viewer_except_host_header.id
+    viewer_protocol_policy   = "redirect-to-https"
 
     function_association {
       event_type   = "viewer-request"

@@ -4,3 +4,8 @@
 Found: 05-tests-for-the-theme @ c382f3a
 Axis: spec
 Why deferred: the port check stops a second `pnpm test:e2e`, but Playwright may empty `e2e/test-results/` first, which deleted the running suite's trace files once. It needs the developer to start two runs at once, and it loses only failure files.
+
+## The CloudFront origin ids are repeated literals
+Found: 04-api-through-cloudfront @ 35c2171
+Axis: standards
+Why deferred: the origin ids `"site-bucket"` and `"api"` each appear twice in `infra/modules/app/site.tf`; the pattern follows the existing code, and no behavior depends on it.
