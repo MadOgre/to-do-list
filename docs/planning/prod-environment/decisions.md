@@ -212,7 +212,7 @@
 - **The upload script with a wrong argument:** it prints `Usage: bin/upload-frontend.sh staging|prod`, uploads nothing and exits with code 1.
 - **Where `/version.json` comes from:** the upload script writes `frontend/dist/version.json` before the sync, so the sync's `--delete` keeps the file. The file gets `Cache-Control: no-cache`, as `index.html` does.
 - **The dev server's error for a wrong `DATABASE`:** `DATABASE must be local, staging or prod (see .env.example)`.
-- **`.env.example`:** the `DATABASE` comment lists `prod`, and says that `prod` changes Production's real data. The `TODOS_TABLE` comment says "TODOS_TABLE is ignored for anything that isn't local".
+- **`.env.example`:** the `DATABASE` comment has three lines, one for each value (`local`, `staging` and `prod`), with the AWS table names. The `TODOS_TABLE` comment says "TODOS_TABLE is ignored for anything that isn't local".
 - **The module's new variables:** `deletion_protection_enabled` and `point_in_time_recovery_enabled`, both `bool` with the default `false`. Production sets both to `true`.
 - **The new ADR:** `docs/adr/0007-staging-and-production-are-the-cloud-environments.md`. ADR 0006 gets a line at the top: "Superseded by ADR 0007."
 
