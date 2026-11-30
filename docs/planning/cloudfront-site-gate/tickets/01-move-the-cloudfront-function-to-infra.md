@@ -1,6 +1,6 @@
 # 01 - Move the CloudFront Function and its test to `infra/`
 
-**Status:** todo
+**Status:** done
 **Blocked by:** None
 **Model:** sonnet
 **Skills:** None
@@ -33,19 +33,31 @@ Do all eight steps of the spec's "Smallest useful version", in the two commits t
 
 The spec has no scenario tables. This ticket proves both of the spec's rules:
 
-- [ ] **The function behaves as before, for every request.** Every test case of today's test passes from the new package, with the same `describe` and `it` names.
-- [ ] **The root test run includes the function's test.** The root `pnpm test` runs the moved test cases from `@to-do-list/infra`.
+- [x] **The function behaves as before, for every request.** Every test case of today's test passes from the new package, with the same `describe` and `it` names.
+  Test: `infra/tests/cloudfront-site-gate.test.ts` (all 29 cases, run by `pnpm --filter @to-do-list/infra test`)
+- [x] **The root test run includes the function's test.** The root `pnpm test` runs the moved test cases from `@to-do-list/infra`.
+  Test: `infra/tests/cloudfront-site-gate.test.ts::the CloudFront Function on the viewer request` (root `pnpm test` runs it from `@to-do-list/infra`)
 
 ## Acceptance criteria
 
-- [ ] No file outside `docs/planning/` names `cloudfront-function/`.
-- [ ] The root ESLint config ignores `infra`, and the package's own lint covers the function file.
-- [ ] The file map lists the new package's files, and no longer has the "and cloudfront-function/" exception.
-- [ ] The verification guide lists `infra` among the packages that the per-commit type check names. The guide lists the packages by name today, and the new package's tests are TypeScript.
-- [ ] The commit checks in the verification guide pass before each commit.
-- [ ] `pnpm verify` and `pnpm check:dev-start` pass. Ask the developer to stop `pnpm dev` first, because `pnpm install` and the dev-server check need the developer's server stopped.
+- [x] No file outside `docs/planning/` names `cloudfront-function/`.
+- [x] The root ESLint config ignores `infra`, and the package's own lint covers the function file.
+- [x] The file map lists the new package's files, and no longer has the "and cloudfront-function/" exception.
+- [x] The verification guide lists `infra` among the packages that the per-commit type check names. The guide lists the packages by name today, and the new package's tests are TypeScript.
+- [x] The commit checks in the verification guide pass before each commit.
+- [x] `pnpm verify` and `pnpm check:dev-start` pass. Ask the developer to stop `pnpm dev` first, because `pnpm install` and the dev-server check need the developer's server stopped.
 - [ ] **Verified another way:** the developer runs `terraform plan -lock=false` in Staging and in Production. Each plan shows no change.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: eafad67d0680c83fbeb3afeb35b01ccc5d38300f
+
+Review (round 0): Standards and Spec both reported no findings. No blocking finding, no accepted finding, 0 deferred. Spec report: `reviews/01/spec.md`. Standards wrote no report, because it had nothing to report.
+
+Builder deviation: `infra/eslint.config.js` ignores `**/.terraform`, not the bare `.terraform` of `decisions.md`. The `.terraform/` folders sit under `modules/` and `envs/`, and the bare pattern matches only at the config root. The reviewers accepted the deviation.
+
+Checks: the commit checks passed. `pnpm verify` and `pnpm check:dev-start` passed on 2026-11-30, with the developer's `pnpm dev` stopped.
+
+Close: the ticket keeps two commits, `e870b5a` and the docs commit, and isn't squashed. The developer ruled this (see `rulings.md`).
+
+Open: the developer still runs `terraform plan -lock=false` in Staging and in Production. Each plan must show no change. The last criterion stays unticked until then.

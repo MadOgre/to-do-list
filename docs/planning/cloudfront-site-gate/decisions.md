@@ -106,3 +106,7 @@
 Source: questions-round-02.md, Q1. The developer accepted every value. The developer also chose to write no ADR (questions-round-02.md, Q3).
 
 Everything else, the builder decides alone.
+
+## Ruling during implementation
+
+- **Ticket 01 keeps two commits.** `/forge:implement` squashes each ticket to one commit by default. The developer chose to keep the two commits of the "Commits" decision above (2026-11-30). Source: `rulings.md`.

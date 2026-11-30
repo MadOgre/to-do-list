@@ -1,0 +1,16 @@
+ docs/agents/verification.md                        |  2 +-
+ .../01-move-the-cloudfront-function-to-infra.md    | 10 +++---
+ docs/planning/observations.md                      |  5 ---
+ docs/structure.md                                  | 39 ++++++++++++++--------
+ eslint.config.js                                   |  2 +-
+ infra/CLAUDE.md                                    |  5 ++-
+ infra/eslint.config.js                             | 26 +++++++++++++++
+ .../modules/app/cloudfront-site-gate.js            |  0
+ infra/modules/app/site.tf                          |  2 +-
+ infra/package.json                                 | 18 ++++++++++
+ .../tests/cloudfront-site-gate.test.ts             |  2 +-
+ infra/tsconfig.json                                | 10 ++++++
+ infra/vitest.config.ts                             | 11 ++++++
+ pnpm-lock.yaml                                     | 21 ++++++++++++
+ pnpm-workspace.yaml                                |  1 +
+ 15 files changed, 126 insertions(+), 28 deletions(-)
