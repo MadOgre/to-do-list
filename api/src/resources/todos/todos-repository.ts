@@ -15,11 +15,9 @@ import { QueryCommand } from "dynamodb-toolbox/table/actions/query";
 import type { Todo } from "@to-do-list/common";
 
 import { dynamoDbClientConfig } from "../../database/dynamodb-client-config.ts";
+import { todosTableName } from "../../database/todos-table-name.ts";
 
 const { DATABASE, TODOS_TABLE } = process.env;
-if (!TODOS_TABLE) {
-  throw new Error("TODOS_TABLE environment variable must be set");
-}
 
 // The one owner of every Todo until the app has logins. Then each request brings its own owner.
 export const DEMO_OWNER_ID = "demo-owner";
@@ -27,7 +25,7 @@ export const DEMO_OWNER_ID = "demo-owner";
 const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient(dynamoDbClientConfig(DATABASE)));
 
 const todosTable = new Table({
-  name: TODOS_TABLE,
+  name: todosTableName(DATABASE, TODOS_TABLE),
   partitionKey: { name: "owner_id", type: "string" },
   sortKey: { name: "todo_id", type: "string" },
   documentClient,

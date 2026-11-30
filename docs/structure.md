@@ -271,10 +271,14 @@ to-do-list/
 │   │   │   ├── handler-registry.ts   re-exports every route handler, under the name routes.json uses
 │   │   │   └── logger.ts             the one Powertools Logger the whole function writes with
 │   │   ├── database/
-│   │   │   └── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
-│   │   │                             DATABASE value; DynamoDB Local on port 8000, with fake
-│   │   │                             credentials, for local, the real DynamoDB in us-east-1 for
-│   │   │                             staging, and the SDK's defaults otherwise
+│   │   │   ├── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
+│   │   │   │                         DATABASE value; DynamoDB Local on port 8000, with fake
+│   │   │   │                         credentials, for local, the real DynamoDB in us-east-1 for
+│   │   │   │                         staging and prod, and the SDK's defaults otherwise
+│   │   │   └── todos-table-name.ts   todosTableName: the todos table for DATABASE and TODOS_TABLE;
+│   │   │                             tdl-staging-todos for staging and tdl-prod-todos for prod, whatever
+│   │   │                             TODOS_TABLE says; otherwise TODOS_TABLE, or throws "TODOS_TABLE
+│   │   │                             environment variable must be set"
 │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
 │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
 │   │   │   │                         route handler returns)
@@ -289,7 +293,7 @@ to-do-list/
 │   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
 │   │           │                         DEMO_OWNER_ID, the one owner until the login: creates, lists,
 │   │           │                         changes and deletes one owner's Todos; the table name comes from
-│   │           │                         TODOS_TABLE, and the client's settings from DATABASE
+│   │           │                         todosTableName, and the client's settings from DATABASE
 │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
 │   │           └── route-handlers/       one file per route
 │   │               ├── list-todos.ts             GET /api/todos: the owner's Todos, newest first
@@ -310,15 +314,18 @@ to-do-list/
 │   │                       fills ${basic_auth_enabled} with templatefile()
 │   ├── dev/                the tools that run only on your machine, never in Lambda
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
-│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or staging,
-│   │   │                   and with staging warns when you're not logged in to AWS
+│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, staging
+│   │   │                   or prod, with staging or prod warns when you're not logged in to AWS, and
+│   │   │                   with prod warns at each startup that it changes Production's real data
 │   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
 │   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
 │   │   │                   "Not logged in to AWS" message
-│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local or staging, or
-│   │   │                   throws "DATABASE must be local or staging (see .env.example)"
+│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local, staging or
+│   │   │                   prod, or throws "DATABASE must be local, staging or prod (see
+│   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
+│   │   │                   throws for invoke.ts unless DATABASE is local
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
-│   │   │                   stand-in Lambda context
+│   │   │                   stand-in Lambda context; stops unless DATABASE is local
 │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
 │   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
@@ -348,10 +355,16 @@ to-do-list/
 │       ├── database/
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
-│       │   ├── dev-database.test.ts   the DATABASE check: local and staging pass, anything else throws
-│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
-│       │   └── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
-│       │                     yes continues, anything else prints "Stopped. Nothing changed."
+│       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
+│       │   │                 server, anything else throws; staging and prod need an AWS login;
+│       │   │                 pnpm invoke accepts only local
+│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
+│       │   │                 DATABASE
+│       │   ├── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
+│       │   │                 yes continues, anything else prints "Stopped. Nothing changed."
+│       │   └── todos-table-name.test.ts   the todos table: fixed for staging and prod, whatever
+│       │                     TODOS_TABLE says; TODOS_TABLE, and its error when missing, for local and
+│       │                     no DATABASE
 │       ├── router/
 │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
 │       └── resources/

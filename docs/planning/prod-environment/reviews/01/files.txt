@@ -1,0 +1,16 @@
+.env.example
+api/CLAUDE.md
+api/dev/dev-database.ts
+api/dev/invoke.ts
+api/dev/server.ts
+api/src/database/dynamodb-client-config.ts
+api/src/database/todos-table-name.ts
+api/src/resources/todos/todos-repository.ts
+api/tests/database/dev-database.test.ts
+api/tests/database/dynamodb-client-config.test.ts
+api/tests/database/todos-table-name.test.ts
+docs/adding-and-removing-resources.md
+docs/adr/0008-database-chooses-the-aws-table.md
+docs/local-development.md
+docs/planning/prod-environment/tickets/01-local-tools-accept-database-prod.md
+docs/structure.md

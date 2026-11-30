@@ -1,6 +1,6 @@
 # For AWS, `DATABASE` chooses the table, and the local tools can reach Production
 
-The local tools that read the root `.env` (`pnpm dev` and `pnpm invoke`) take the AWS table from `DATABASE`: `staging` uses `tdl-staging-todos`, and `prod` uses `tdl-prod-todos`. `TODOS_TABLE` applies only to `DATABASE=local`, where one DynamoDB Local holds more than one table (`tdl-dev-todos`, and `tdl-e2e-todos` for the end-to-end tests). Before, `DATABASE` set only the AWS region, and `TODOS_TABLE` alone decided whose data changed. So `DATABASE=staging` with `TODOS_TABLE=tdl-prod-todos` changed Production's real data with no Production warning. `DATABASE=prod` exists for emergency debugging, and the dev server prints a warning at each startup with it.
+The dev server (`pnpm dev`) takes the AWS table from `DATABASE`: `staging` uses `tdl-staging-todos`, and `prod` uses `tdl-prod-todos`. `TODOS_TABLE` applies only to `DATABASE=local`, where one DynamoDB Local holds more than one table (`tdl-dev-todos`, and `tdl-e2e-todos` for the end-to-end tests). Before, `DATABASE` set only the AWS region, and `TODOS_TABLE` alone decided whose data changed. So `DATABASE=staging` with `TODOS_TABLE=tdl-prod-todos` changed Production's real data with no Production warning. `DATABASE=prod` exists for emergency debugging, and the dev server prints a warning at each startup with it. `pnpm invoke` never reaches AWS: it accepts only `DATABASE=local`, because it runs the built bundle before a deploy, and DynamoDB Local is enough for that.
 
 ## Considered Options
 
@@ -10,6 +10,7 @@ The local tools that read the root `.env` (`pnpm dev` and `pnpm invoke`) take th
 
 ## Consequences
 
-- With `DATABASE=staging` or `DATABASE=prod`, the local tools ignore `TODOS_TABLE`, and `.env.example` says so.
+- With `DATABASE=staging` or `DATABASE=prod`, the dev server ignores `TODOS_TABLE`, and `.env.example` says so.
+- `pnpm invoke` stops with an error for any `DATABASE` other than `local`, and for no `DATABASE`.
 - The deployed Lambda doesn't change: it gets `TODOS_TABLE` from Terraform, and no `DATABASE`.
 - A developer with an AWS login can change Production's data from the local dev server. Only the startup warning stands in the way.

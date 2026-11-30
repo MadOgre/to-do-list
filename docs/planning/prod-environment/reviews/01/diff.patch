@@ -1,0 +1,535 @@
+diff --git a/.env.example b/.env.example
+index c088c49..94d3f23 100644
+--- a/.env.example
++++ b/.env.example
+@@ -8,10 +8,12 @@ POWERTOOLS_DEV=true
+ POWERTOOLS_LOG_LEVEL=INFO
+ 
+ # The database that the todos routes use: local for DynamoDB Local, which pnpm dev starts on
+-# port 8000, or staging for the real Staging table in AWS, after aws login. With staging, the
+-# server changes Staging's real data. The dev server refuses any other value.
++# port 8000, staging for the real Staging table in AWS (tdl-staging-todos), or prod for the real
++# Production table in AWS (tdl-prod-todos), after aws login. With staging, the server changes
++# Staging's real data. With prod, the server changes Production's real data, and warns at each
++# startup. The dev server refuses any other value. pnpm invoke runs only with local.
+ DATABASE=local
+ 
+-# The todos table, named in infra/modules/app/dynamodb.tf. It is a separate setting from DATABASE,
+-# and the dev server doesn't check that the two fit. For DATABASE=staging, use tdl-staging-todos.
++# The todos table in DynamoDB Local, named in infra/modules/app/dynamodb.tf.
++# TODOS_TABLE is ignored for anything that isn't local.
+ TODOS_TABLE=tdl-dev-todos
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index 6e0039b..539e57f 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -10,8 +10,9 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ 
+ - `routes.json` is the one route list. `src/router/router.ts` and `src/router/routes.ts` check it at startup, and Terraform makes one API Gateway route from each entry.
+ - `src/router/handler-registry.ts` exports each route handler under the name that `routes.json` uses. The route handlers are in `src/resources/<resource>/route-handlers/`, one file per route, named after the route handler.
+-- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local` or `staging` (the check is `devDatabase` in `dev/dev-database.ts`).
+-- `src/database/dynamodb-client-config.ts` turns `DATABASE` into the DynamoDB client's settings: DynamoDB Local on port 8000 for `local`, the real DynamoDB in `us-east-1` for `staging`, and the SDK's defaults for anything else, as in the deployed Lambda, which has no `DATABASE`.
++- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local`, `staging` or `prod` (the check is `devDatabase` in `dev/dev-database.ts`). With `prod`, it warns at each startup that the todos routes change Production's real data.
++- `src/database/dynamodb-client-config.ts` turns `DATABASE` into the DynamoDB client's settings: DynamoDB Local on port 8000 for `local`, the real DynamoDB in `us-east-1` for `staging` and `prod`, and the SDK's defaults for anything else, as in the deployed Lambda, which has no `DATABASE`.
++- `src/database/todos-table-name.ts` chooses the todos table: `tdl-staging-todos` for `staging` and `tdl-prod-todos` for `prod`, whatever `TODOS_TABLE` says (ADR 0008), and `TODOS_TABLE` otherwise, as for `local` and the deployed Lambda.
+ - `pnpm build` writes `dist/index.mjs`. Terraform zips `dist/` and uploads it.
+ - `pnpm test` runs the unit tests in `tests/` (Vitest, `vitest.config.ts`). `tests/` has the same folders as `src/`. A route handler's test replaces the repository with `vi.mock` and builds its event with `makeEvent` from `tests/fixtures/events.ts`, so no test reaches DynamoDB.
+ 
+@@ -27,7 +28,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ | Outcome codes and the log format | `src/route-handler-tools/outcome-codes.ts` (its error codes come from `common/src/error-body.ts`), `docs/logging.md` |
+ | The shapes of the request, response and error bodies | `common/src/` (the package `@to-do-list/common`) |
+ | How the dev server differs from Lambda | `docs/local-development.md` |
+-| Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`), `dev/sample-events/` |
++| Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`), `dev/sample-events/` |
+ | Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
+ | Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
+ | Recognize a missing or rejected AWS login in the dev tools | `dev/aws-credentials-error.ts` (`isCredentialsError`) |
+diff --git a/api/dev/dev-database.ts b/api/dev/dev-database.ts
+index af29879..31c05f4 100644
+--- a/api/dev/dev-database.ts
++++ b/api/dev/dev-database.ts
+@@ -1,10 +1,21 @@
+-export type DevDatabase = "local" | "staging";
++export type DevDatabase = "local" | "staging" | "prod";
+ 
+ // The dev server's check of DATABASE from the root .env. There is no default, so nobody reaches AWS without meaning to.
+ // The deployed Lambda never gets DATABASE, so only the dev server refuses a missing or unknown value.
+ export const devDatabase = (database: string | undefined): DevDatabase => {
+-  if (database !== "local" && database !== "staging") {
+-    throw new Error("DATABASE must be local or staging (see .env.example)");
++  if (database !== "local" && database !== "staging" && database !== "prod") {
++    throw new Error("DATABASE must be local, staging or prod (see .env.example)");
+   }
+   return database;
+ };
++
++// Only DynamoDB Local takes fake credentials: every other database needs an AWS login.
++export const usesAws = (database: DevDatabase) => database !== "local";
++
++// pnpm invoke runs the built bundle before a deploy, and DynamoDB Local is enough for that.
++// Debugging with real data is the dev server's job, which warns at startup for prod.
++export const checkInvokeDatabase = (database: string | undefined) => {
++  if (database !== "local") {
++    throw new Error("pnpm invoke runs only with DATABASE=local (see .env.example)");
++  }
++};
+diff --git a/api/dev/invoke.ts b/api/dev/invoke.ts
+index 43dc2da..062cd89 100644
+--- a/api/dev/invoke.ts
++++ b/api/dev/invoke.ts
+@@ -4,6 +4,7 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
+ import { readFile } from "node:fs/promises";
+ 
+ import type { handler as sourceHandler } from "../src/index.ts";
++import { checkInvokeDatabase } from "./dev-database.ts";
+ import { makeLocalContext } from "./local-context.ts";
+ 
+ // What the bundle exports. TypeScript can't read the bundle's types, so this says it:
+@@ -12,6 +13,8 @@ interface Bundle {
+   handler: typeof sourceHandler;
+ }
+ 
++checkInvokeDatabase(process.env.DATABASE);
++
+ const eventFile = process.argv[2];
+ if (eventFile === undefined) {
+   throw new Error("usage, in api/: pnpm invoke dev/sample-events/<resource>/<name>.json");
+diff --git a/api/dev/server.ts b/api/dev/server.ts
+index a0758f3..150fb6b 100644
+--- a/api/dev/server.ts
++++ b/api/dev/server.ts
+@@ -9,23 +9,26 @@ import { randomUUID } from "node:crypto";
+ import { handler } from "../src/index.ts";
+ import { type HttpMethod, routes } from "../src/router/routes.ts";
+ import { isCredentialsError } from "./aws-credentials-error.ts";
+-import { devDatabase } from "./dev-database.ts";
++import { devDatabase, usesAws } from "./dev-database.ts";
+ import { makeLocalContext } from "./local-context.ts";
+ 
+ // A fixed port, as Vite's 9000 and DynamoDB Local's 8000 are. Vite's proxy (frontend/vite.config.ts) names it too.
+ const API_PORT = 3000;
+ 
+ const DATABASE = devDatabase(process.env.DATABASE);
++const NEEDS_AWS_LOGIN = usesAws(DATABASE);
+ 
+-// Only the staging database needs an AWS login: DynamoDB Local takes fake credentials.
+-const usesAws = DATABASE === "staging";
++// A warning, not a typed yes: a prompt would block pnpm dev, which runs this server next to Vite and DynamoDB Local.
++if (DATABASE === "prod") {
++  console.warn("DATABASE=prod: the todos routes read and change Production's real data.");
++}
+ 
+ const NOT_LOGGED_IN_MESSAGE =
+   "Not logged in to AWS. Run `aws login` in another terminal, then try your request again. If it still fails, restart the server.";
+ 
+ // Warn at startup when AWS credentials can't be loaded, and keep running: logging in usually fixes it without a restart.
+ // This only loads them: no request goes to AWS.
+-if (usesAws) {
++if (NEEDS_AWS_LOGIN) {
+   try {
+     await new DynamoDBClient().config.credentials();
+   } catch {
+@@ -166,7 +169,7 @@ app.use((req: Request, res: Response) => {
+ // A login can also end while the server runs: isCredentialsError recognizes the errors that say so.
+ // eslint-disable-next-line @typescript-eslint/no-unused-vars
+ app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
+-  if (usesAws && isCredentialsError(error)) {
++  if (NEEDS_AWS_LOGIN && isCredentialsError(error)) {
+     console.error(NOT_LOGGED_IN_MESSAGE);
+   } else {
+     console.error(error);
+diff --git a/api/src/database/dynamodb-client-config.ts b/api/src/database/dynamodb-client-config.ts
+index ca3d52b..ebf969f 100644
+--- a/api/src/database/dynamodb-client-config.ts
++++ b/api/src/database/dynamodb-client-config.ts
+@@ -5,9 +5,9 @@ const LOCAL_ENDPOINT = "http://localhost:8000";
+ 
+ // The DynamoDB client's settings for a DATABASE value, from the root .env.
+ // "local" sends the client to DynamoDB Local, which accepts any credentials and region, so fake ones
+-// mean that no AWS login is needed. "staging" names the region of the real DynamoDB in AWS, because
+-// a developer's machine has no region of its own. Every other value, and no value, as in the deployed
+-// Lambda, gives the SDK's defaults. Only the dev server refuses an unknown value.
++// mean that no AWS login is needed. "staging" and "prod" name the region of the real DynamoDB in AWS,
++// because a developer's machine has no region of its own. Every other value, and no value, as in the
++// deployed Lambda, gives the SDK's defaults. Only the dev server refuses an unknown value.
+ export const dynamoDbClientConfig = (database: string | undefined): DynamoDBClientConfig => {
+   if (database === "local") {
+     return {
+@@ -16,7 +16,7 @@ export const dynamoDbClientConfig = (database: string | undefined): DynamoDBClie
+       credentials: { accessKeyId: "local", secretAccessKey: "local" },
+     };
+   }
+-  if (database === "staging") {
++  if (database === "staging" || database === "prod") {
+     return { region: "us-east-1" };
+   }
+   return {};
+diff --git a/api/src/database/todos-table-name.ts b/api/src/database/todos-table-name.ts
+new file mode 100644
+index 0000000..6b9a895
+--- /dev/null
++++ b/api/src/database/todos-table-name.ts
+@@ -0,0 +1,16 @@
++// The todos table for a DATABASE value and a TODOS_TABLE value, both from the environment.
++// For AWS, DATABASE alone chooses the table (ADR 0008), so a TODOS_TABLE left over from other work
++// can't send staging to Production's data. TODOS_TABLE chooses only among DynamoDB Local's tables, and
++// it is the deployed Lambda's table: Terraform sets TODOS_TABLE there, and no DATABASE.
++export const todosTableName = (database: string | undefined, todosTable: string | undefined) => {
++  if (database === "staging") {
++    return "tdl-staging-todos";
++  }
++  if (database === "prod") {
++    return "tdl-prod-todos";
++  }
++  if (!todosTable) {
++    throw new Error("TODOS_TABLE environment variable must be set");
++  }
++  return todosTable;
++};
+diff --git a/api/src/resources/todos/todos-repository.ts b/api/src/resources/todos/todos-repository.ts
+index 5e4d826..50fb35b 100644
+--- a/api/src/resources/todos/todos-repository.ts
++++ b/api/src/resources/todos/todos-repository.ts
+@@ -15,11 +15,9 @@ import { QueryCommand } from "dynamodb-toolbox/table/actions/query";
+ import type { Todo } from "@to-do-list/common";
+ 
+ import { dynamoDbClientConfig } from "../../database/dynamodb-client-config.ts";
++import { todosTableName } from "../../database/todos-table-name.ts";
+ 
+ const { DATABASE, TODOS_TABLE } = process.env;
+-if (!TODOS_TABLE) {
+-  throw new Error("TODOS_TABLE environment variable must be set");
+-}
+ 
+ // The one owner of every Todo until the app has logins. Then each request brings its own owner.
+ export const DEMO_OWNER_ID = "demo-owner";
+@@ -27,7 +25,7 @@ export const DEMO_OWNER_ID = "demo-owner";
+ const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient(dynamoDbClientConfig(DATABASE)));
+ 
+ const todosTable = new Table({
+-  name: TODOS_TABLE,
++  name: todosTableName(DATABASE, TODOS_TABLE),
+   partitionKey: { name: "owner_id", type: "string" },
+   sortKey: { name: "todo_id", type: "string" },
+   documentClient,
+diff --git a/api/tests/database/dev-database.test.ts b/api/tests/database/dev-database.test.ts
+index 2c2eb2a..fd2042c 100644
+--- a/api/tests/database/dev-database.test.ts
++++ b/api/tests/database/dev-database.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from "vitest";
+ 
+-import { devDatabase } from "../../dev/dev-database.ts";
++import { checkInvokeDatabase, devDatabase, usesAws } from "../../dev/dev-database.ts";
+ 
+ describe("devDatabase", () => {
+   it("accepts local", () => {
+@@ -11,15 +11,51 @@ describe("devDatabase", () => {
+     expect(devDatabase("staging")).toBe("staging");
+   });
+ 
++  it("accepts prod", () => {
++    expect(devDatabase("prod")).toBe("prod");
++  });
++
+   it("refuses the old value dev", () => {
+-    expect(() => devDatabase("dev")).toThrow("DATABASE must be local or staging (see .env.example)");
++    expect(() => devDatabase("dev")).toThrow("DATABASE must be local, staging or prod (see .env.example)");
+   });
+ 
+   it("refuses an unknown value", () => {
+-    expect(() => devDatabase("production")).toThrow("DATABASE must be local or staging (see .env.example)");
++    expect(() => devDatabase("production")).toThrow("DATABASE must be local, staging or prod (see .env.example)");
++  });
++
++  it("refuses no value", () => {
++    expect(() => devDatabase(undefined)).toThrow("DATABASE must be local, staging or prod (see .env.example)");
++  });
++});
++
++describe("usesAws", () => {
++  it("needs an AWS login for prod", () => {
++    expect(usesAws("prod")).toBe(true);
++  });
++
++  it("needs an AWS login for staging", () => {
++    expect(usesAws("staging")).toBe(true);
++  });
++
++  it("needs no AWS login for local", () => {
++    expect(usesAws("local")).toBe(false);
++  });
++});
++
++describe("checkInvokeDatabase", () => {
++  it("accepts local", () => {
++    expect(() => checkInvokeDatabase("local")).not.toThrow();
++  });
++
++  it("refuses prod", () => {
++    expect(() => checkInvokeDatabase("prod")).toThrow("pnpm invoke runs only with DATABASE=local (see .env.example)");
++  });
++
++  it("refuses staging", () => {
++    expect(() => checkInvokeDatabase("staging")).toThrow("pnpm invoke runs only with DATABASE=local (see .env.example)");
+   });
+ 
+   it("refuses no value", () => {
+-    expect(() => devDatabase(undefined)).toThrow("DATABASE must be local or staging (see .env.example)");
++    expect(() => checkInvokeDatabase(undefined)).toThrow("pnpm invoke runs only with DATABASE=local (see .env.example)");
+   });
+ });
+diff --git a/api/tests/database/dynamodb-client-config.test.ts b/api/tests/database/dynamodb-client-config.test.ts
+index 76de0d2..94e7ccc 100644
+--- a/api/tests/database/dynamodb-client-config.test.ts
++++ b/api/tests/database/dynamodb-client-config.test.ts
+@@ -15,6 +15,10 @@ describe("dynamoDbClientConfig", () => {
+     expect(dynamoDbClientConfig("staging")).toEqual({ region: "us-east-1" });
+   });
+ 
++  it("sends the client to the real DynamoDB in us-east-1 for prod", () => {
++    expect(dynamoDbClientConfig("prod")).toEqual({ region: "us-east-1" });
++  });
++
+   it("leaves the client on the real DynamoDB in AWS when no database is set, as in the deployed Lambda", () => {
+     expect(dynamoDbClientConfig(undefined)).toEqual({});
+   });
+diff --git a/api/tests/database/todos-table-name.test.ts b/api/tests/database/todos-table-name.test.ts
+new file mode 100644
+index 0000000..2e1d498
+--- /dev/null
++++ b/api/tests/database/todos-table-name.test.ts
+@@ -0,0 +1,37 @@
++import { describe, expect, it } from "vitest";
++
++import { todosTableName } from "../../src/database/todos-table-name.ts";
++
++describe("todosTableName", () => {
++  it("always uses tdl-staging-todos for staging, whatever TODOS_TABLE says", () => {
++    expect(todosTableName("staging", "tdl-prod-todos")).toBe("tdl-staging-todos");
++  });
++
++  it("always uses tdl-prod-todos for prod, whatever TODOS_TABLE says", () => {
++    expect(todosTableName("prod", "tdl-staging-todos")).toBe("tdl-prod-todos");
++  });
++
++  it("needs no TODOS_TABLE for prod", () => {
++    expect(todosTableName("prod", undefined)).toBe("tdl-prod-todos");
++  });
++
++  it("needs no TODOS_TABLE for staging", () => {
++    expect(todosTableName("staging", undefined)).toBe("tdl-staging-todos");
++  });
++
++  it("uses TODOS_TABLE for local", () => {
++    expect(todosTableName("local", "tdl-e2e-todos")).toBe("tdl-e2e-todos");
++  });
++
++  it("uses TODOS_TABLE when no database is set, as in the deployed Lambda", () => {
++    expect(todosTableName(undefined, "tdl-staging-todos")).toBe("tdl-staging-todos");
++  });
++
++  it("refuses a missing TODOS_TABLE for local", () => {
++    expect(() => todosTableName("local", undefined)).toThrow("TODOS_TABLE environment variable must be set");
++  });
++
++  it("refuses a missing TODOS_TABLE when no database is set, as in the deployed Lambda", () => {
++    expect(() => todosTableName(undefined, undefined)).toThrow("TODOS_TABLE environment variable must be set");
++  });
++});
+diff --git a/docs/adding-and-removing-resources.md b/docs/adding-and-removing-resources.md
+index a4c5e34..b13d8e2 100644
+--- a/docs/adding-and-removing-resources.md
++++ b/docs/adding-and-removing-resources.md
+@@ -280,9 +280,9 @@ Add one sample event per route to `api/dev/sample-events/articles/`, such as `ge
+ }
+ ```
+ 
+-Try it from `api/`, after a build: `pnpm invoke dev/sample-events/articles/get-article.json`. `pnpm invoke` uses the real table: an event that writes or deletes changes real data.
++Try it from `api/`, after a build: `pnpm invoke dev/sample-events/articles/get-article.json`. `pnpm invoke` runs only with `DATABASE=local`, so it uses the table in DynamoDB Local, and an event that writes or deletes changes only local data.
+ 
+-You can also run `pnpm dev` from the repo root and send requests with curl: the local server reads `routes.json`, so the new routes work there with no other change. Both run with your credentials, so a missing permission works locally and fails only in AWS.
++You can also run `pnpm dev` from the repo root and send requests with curl: the local server reads `routes.json`, so the new routes work there with no other change. With `DATABASE=staging`, the dev server runs with your credentials, so a missing permission works locally and fails only in AWS.
+ 
+ ### 10. The docs
+ 
+diff --git a/docs/adr/0008-database-chooses-the-aws-table.md b/docs/adr/0008-database-chooses-the-aws-table.md
+index 0e6eb81..205471a 100644
+--- a/docs/adr/0008-database-chooses-the-aws-table.md
++++ b/docs/adr/0008-database-chooses-the-aws-table.md
+@@ -1,6 +1,6 @@
+ # For AWS, `DATABASE` chooses the table, and the local tools can reach Production
+ 
+-The local tools that read the root `.env` (`pnpm dev` and `pnpm invoke`) take the AWS table from `DATABASE`: `staging` uses `tdl-staging-todos`, and `prod` uses `tdl-prod-todos`. `TODOS_TABLE` applies only to `DATABASE=local`, where one DynamoDB Local holds more than one table (`tdl-dev-todos`, and `tdl-e2e-todos` for the end-to-end tests). Before, `DATABASE` set only the AWS region, and `TODOS_TABLE` alone decided whose data changed. So `DATABASE=staging` with `TODOS_TABLE=tdl-prod-todos` changed Production's real data with no Production warning. `DATABASE=prod` exists for emergency debugging, and the dev server prints a warning at each startup with it.
++The dev server (`pnpm dev`) takes the AWS table from `DATABASE`: `staging` uses `tdl-staging-todos`, and `prod` uses `tdl-prod-todos`. `TODOS_TABLE` applies only to `DATABASE=local`, where one DynamoDB Local holds more than one table (`tdl-dev-todos`, and `tdl-e2e-todos` for the end-to-end tests). Before, `DATABASE` set only the AWS region, and `TODOS_TABLE` alone decided whose data changed. So `DATABASE=staging` with `TODOS_TABLE=tdl-prod-todos` changed Production's real data with no Production warning. `DATABASE=prod` exists for emergency debugging, and the dev server prints a warning at each startup with it. `pnpm invoke` never reaches AWS: it accepts only `DATABASE=local`, because it runs the built bundle before a deploy, and DynamoDB Local is enough for that.
+ 
+ ## Considered Options
+ 
+@@ -10,6 +10,7 @@ The local tools that read the root `.env` (`pnpm dev` and `pnpm invoke`) take th
+ 
+ ## Consequences
+ 
+-- With `DATABASE=staging` or `DATABASE=prod`, the local tools ignore `TODOS_TABLE`, and `.env.example` says so.
++- With `DATABASE=staging` or `DATABASE=prod`, the dev server ignores `TODOS_TABLE`, and `.env.example` says so.
++- `pnpm invoke` stops with an error for any `DATABASE` other than `local`, and for no `DATABASE`.
+ - The deployed Lambda doesn't change: it gets `TODOS_TABLE` from Terraform, and no `DATABASE`.
+ - A developer with an AWS login can change Production's data from the local dev server. Only the startup warning stands in the way.
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 20500eb..4218fce 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -30,7 +30,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
+    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
+ 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
+ 6. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
+-7. **Only for `DATABASE=staging`: sign in to AWS** with `aws login`. With `staging`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table in DynamoDB (`tdl-staging-todos`, set in `TODOS_TABLE`). If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
++7. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
+ 
+ ## Running it
+ 
+@@ -58,7 +58,7 @@ The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api`
+ 
+ `api/dev/server.ts` plays API Gateway's part: it matches each request against `api/routes.json`, builds the event API Gateway would send, calls the function's own router (`api/src/router/router.ts`), and turns the result into an HTTP response. A request that matches no route gets API Gateway's own answer: a 404 and `{"message":"Not Found"}`.
+ 
+-`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `staging`, they use the real Staging table in AWS, and change Staging's real data, with your own credentials: if you're not signed in, the server says so when it starts and when a request fails for that reason. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local or staging (see .env.example)`, and waits until you save `.env` with a valid value.
++`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `staging`, they use the real Staging table in AWS, `tdl-staging-todos`, and change Staging's real data, with your own credentials. With `prod`, they use the real Production table in AWS, `tdl-prod-todos`, and change Production's real data: the server prints `DATABASE=prod: the todos routes read and change Production's real data.` at each startup, and keeps running. Use `prod` only to debug Production in an emergency. With `staging` or `prod`, the server ignores `TODOS_TABLE`, and needs none. If you're not signed in, the server says so when it starts and when a request fails for that reason. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local, staging or prod (see .env.example)`, and waits until you save `.env` with a valid value.
+ 
+ Send requests from another terminal:
+ 
+@@ -70,7 +70,7 @@ Saving a `.ts` or `.json` file in `api/src/` or `api/dev/` (except the sample ev
+ 
+ The function's log lines print in the terminal, indented (`POWERTOOLS_DEV=true` in `.env`), with the same keys as in CloudWatch. Each response's `apigw-requestid` header is the `correlation_id` of its lines, as in AWS (see [logging.md](logging.md)).
+ 
+-`pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`.
++`pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`. `pnpm invoke` runs only with `DATABASE=local`, so it reads and writes only DynamoDB Local, in the table that `TODOS_TABLE` names. With any other `DATABASE`, or none, it stops with `pnpm invoke runs only with DATABASE=local (see .env.example)` before it runs the function. To debug with real data, use the dev server.
+ 
+ ## Reset Local Database
+ 
+@@ -120,8 +120,8 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
+ | --- | --- |
+ | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
+ | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
+-| `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `staging` for the real Staging table in AWS, after `aws login`. `TODOS_TABLE` is a separate setting: for `staging`, use `tdl-staging-todos`. The server doesn't check that the two fit. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+-| `TODOS_TABLE` | The todos table's name. For `DATABASE=local`, use `tdl-dev-todos`, the table that `pnpm db:reset` fills in DynamoDB Local. For `DATABASE=staging`, use `tdl-staging-todos`, the real Staging table in AWS. |
++| `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
++| `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
+ 
+ When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
+ 
+diff --git a/docs/planning/prod-environment/tickets/01-local-tools-accept-database-prod.md b/docs/planning/prod-environment/tickets/01-local-tools-accept-database-prod.md
+index 92a545a..fc15021 100644
+--- a/docs/planning/prod-environment/tickets/01-local-tools-accept-database-prod.md
++++ b/docs/planning/prod-environment/tickets/01-local-tools-accept-database-prod.md
+@@ -1,6 +1,6 @@
+ # 01 - Local tools accept `DATABASE=prod`
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** None
+ **Model:** opus
+ **Skills:** `tdd` for the unit tests at seam 1, written first. `domain-modeling` for the change to ADR 0008.
+@@ -37,11 +37,16 @@ Seam 1: the dev tools' database choice. A test gives a `DATABASE` value, and a `
+ 
+ ### Behavior
+ 
+-- [ ] **Rule 9**: `DATABASE=prod` in the root `.env` sends the local tools to the real Production table in `us-east-1`. The dev server warns at startup when the developer isn't signed in to AWS, as it does for `staging`.
+-- [ ] **Rule 11**: The dev server refuses any `DATABASE` value other than `local`, `staging` or `prod`. The error is `DATABASE must be local, staging or prod (see .env.example)`.
+-- [ ] **Rule 12**: For AWS, `DATABASE` chooses the table. `DATABASE=staging` always uses `tdl-staging-todos`, and `DATABASE=prod` always uses `tdl-prod-todos`. `TODOS_TABLE` applies only to `DATABASE=local`, as today. With `DATABASE=staging` or `DATABASE=prod`, `pnpm dev` ignores `TODOS_TABLE`. A missing `TODOS_TABLE` then causes no error.
+-- [ ] **Rule 13**: The deployed Lambda doesn't change. The Lambda gets `TODOS_TABLE` from Terraform, and no `DATABASE`. With no `DATABASE`, the table is `TODOS_TABLE`, as today. With no `DATABASE`, or with `DATABASE=local`, a missing `TODOS_TABLE` still stops the API with the error `TODOS_TABLE environment variable must be set`, as `api/src/resources/todos/todos-repository.ts` does today.
+-- [ ] **Rule 17**: `pnpm invoke` accepts only `DATABASE=local`. With any other value, or with no value, `pnpm invoke` stops with an error before it runs the function.
++- [x] **Rule 9**: `DATABASE=prod` in the root `.env` sends the local tools to the real Production table in `us-east-1`. The dev server warns at startup when the developer isn't signed in to AWS, as it does for `staging`.
++  Test: `api/tests/database/dynamodb-client-config.test.ts::dynamoDbClientConfig > sends the client to the real DynamoDB in us-east-1 for prod`, `api/tests/database/dev-database.test.ts::usesAws > needs an AWS login for prod`
++- [x] **Rule 11**: The dev server refuses any `DATABASE` value other than `local`, `staging` or `prod`. The error is `DATABASE must be local, staging or prod (see .env.example)`.
++  Test: `api/tests/database/dev-database.test.ts::devDatabase > accepts prod`, `api/tests/database/dev-database.test.ts::devDatabase > refuses an unknown value`
++- [x] **Rule 12**: For AWS, `DATABASE` chooses the table. `DATABASE=staging` always uses `tdl-staging-todos`, and `DATABASE=prod` always uses `tdl-prod-todos`. `TODOS_TABLE` applies only to `DATABASE=local`, as today. With `DATABASE=staging` or `DATABASE=prod`, `pnpm dev` ignores `TODOS_TABLE`. A missing `TODOS_TABLE` then causes no error.
++  Test: `api/tests/database/todos-table-name.test.ts::todosTableName > always uses tdl-prod-todos for prod, whatever TODOS_TABLE says`, `api/tests/database/todos-table-name.test.ts::todosTableName > needs no TODOS_TABLE for prod`
++- [x] **Rule 13**: The deployed Lambda doesn't change. The Lambda gets `TODOS_TABLE` from Terraform, and no `DATABASE`. With no `DATABASE`, the table is `TODOS_TABLE`, as today. With no `DATABASE`, or with `DATABASE=local`, a missing `TODOS_TABLE` still stops the API with the error `TODOS_TABLE environment variable must be set`, as `api/src/resources/todos/todos-repository.ts` does today.
++  Test: `api/tests/database/todos-table-name.test.ts::todosTableName > uses TODOS_TABLE when no database is set, as in the deployed Lambda`, `api/tests/database/todos-table-name.test.ts::todosTableName > refuses a missing TODOS_TABLE when no database is set, as in the deployed Lambda`
++- [x] **Rule 17**: `pnpm invoke` accepts only `DATABASE=local`. With any other value, or with no value, `pnpm invoke` stops with an error before it runs the function.
++  Test: `api/tests/database/dev-database.test.ts::checkInvokeDatabase > refuses prod`, `api/tests/database/dev-database.test.ts::checkInvokeDatabase > refuses no value`
+ 
+ ## Acceptance criteria
+ 
+@@ -51,4 +56,4 @@ Seam 1: the dev tools' database choice. A test gives a `DATABASE` value, and a `
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++Base: 1e7e27326cd96bef8a62bb25ab77b9ef70962d7d
+diff --git a/docs/structure.md b/docs/structure.md
+index 520ac05..64e7ac0 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -271,10 +271,14 @@ to-do-list/
+ │   │   │   ├── handler-registry.ts   re-exports every route handler, under the name routes.json uses
+ │   │   │   └── logger.ts             the one Powertools Logger the whole function writes with
+ │   │   ├── database/
+-│   │   │   └── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
+-│   │   │                             DATABASE value; DynamoDB Local on port 8000, with fake
+-│   │   │                             credentials, for local, the real DynamoDB in us-east-1 for
+-│   │   │                             staging, and the SDK's defaults otherwise
++│   │   │   ├── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
++│   │   │   │                         DATABASE value; DynamoDB Local on port 8000, with fake
++│   │   │   │                         credentials, for local, the real DynamoDB in us-east-1 for
++│   │   │   │                         staging and prod, and the SDK's defaults otherwise
++│   │   │   └── todos-table-name.ts   todosTableName: the todos table for DATABASE and TODOS_TABLE;
++│   │   │                             tdl-staging-todos for staging and tdl-prod-todos for prod, whatever
++│   │   │                             TODOS_TABLE says; otherwise TODOS_TABLE, or throws "TODOS_TABLE
++│   │   │                             environment variable must be set"
+ │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
+ │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
+ │   │   │   │                         route handler returns)
+@@ -289,7 +293,7 @@ to-do-list/
+ │   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
+ │   │           │                         DEMO_OWNER_ID, the one owner until the login: creates, lists,
+ │   │           │                         changes and deletes one owner's Todos; the table name comes from
+-│   │           │                         TODOS_TABLE, and the client's settings from DATABASE
++│   │           │                         todosTableName, and the client's settings from DATABASE
+ │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
+ │   │           └── route-handlers/       one file per route
+ │   │               ├── list-todos.ts             GET /api/todos: the owner's Todos, newest first
+@@ -310,15 +314,18 @@ to-do-list/
+ │   │                       fills ${basic_auth_enabled} with templatefile()
+ │   ├── dev/                the tools that run only on your machine, never in Lambda
+ │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
+-│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or staging,
+-│   │   │                   and with staging warns when you're not logged in to AWS
++│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, staging
++│   │   │                   or prod, with staging or prod warns when you're not logged in to AWS, and
++│   │   │                   with prod warns at each startup that it changes Production's real data
+ │   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
+ │   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
+ │   │   │                   "Not logged in to AWS" message
+-│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local or staging, or
+-│   │   │                   throws "DATABASE must be local or staging (see .env.example)"
++│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local, staging or
++│   │   │                   prod, or throws "DATABASE must be local, staging or prod (see
++│   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
++│   │   │                   throws for invoke.ts unless DATABASE is local
+ │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
+-│   │   │                   stand-in Lambda context
++│   │   │                   stand-in Lambda context; stops unless DATABASE is local
+ │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
+ │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
+ │   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
+@@ -348,10 +355,16 @@ to-do-list/
+ │       ├── database/
+ │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
+ │       │   │                 AWS rejects count as not logged in, other AWS errors don't
+-│       │   ├── dev-database.test.ts   the DATABASE check: local and staging pass, anything else throws
+-│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
+-│       │   └── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
+-│       │                     yes continues, anything else prints "Stopped. Nothing changed."
++│       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
++│       │   │                 server, anything else throws; staging and prod need an AWS login;
++│       │   │                 pnpm invoke accepts only local
++│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
++│       │   │                 DATABASE
++│       │   ├── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
++│       │   │                 yes continues, anything else prints "Stopped. Nothing changed."
++│       │   └── todos-table-name.test.ts   the todos table: fixed for staging and prod, whatever
++│       │                     TODOS_TABLE says; TODOS_TABLE, and its error when missing, for local and
++│       │                     no DATABASE
+ │       ├── router/
+ │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
+ │       └── resources/

@@ -280,9 +280,9 @@ Add one sample event per route to `api/dev/sample-events/articles/`, such as `ge
 }
 ```
 
-Try it from `api/`, after a build: `pnpm invoke dev/sample-events/articles/get-article.json`. `pnpm invoke` uses the real table: an event that writes or deletes changes real data.
+Try it from `api/`, after a build: `pnpm invoke dev/sample-events/articles/get-article.json`. `pnpm invoke` runs only with `DATABASE=local`, so it uses the table in DynamoDB Local, and an event that writes or deletes changes only local data.
 
-You can also run `pnpm dev` from the repo root and send requests with curl: the local server reads `routes.json`, so the new routes work there with no other change. Both run with your credentials, so a missing permission works locally and fails only in AWS.
+You can also run `pnpm dev` from the repo root and send requests with curl: the local server reads `routes.json`, so the new routes work there with no other change. With `DATABASE=staging` or `DATABASE=prod`, the dev server runs with your credentials, so a missing permission works locally and fails only in AWS.
 
 ### 10. The docs
 

@@ -1,0 +1,1 @@
+526489e Let the dev server use DATABASE=prod, and choose the AWS table from DATABASE
