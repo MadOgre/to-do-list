@@ -1,6 +1,6 @@
 # The site: a private bucket with the built frontend, and one CloudFront distribution in front of it. A CloudFront
 # Function on every request checks the Staging Password from a KeyValueStore, and sends page paths to index.html.
-# pnpm deploy:staging uploads the frontend with bin/upload-staging-site.sh, not with Terraform.
+# pnpm deploy:staging uploads the frontend with bin/upload-frontend.sh, not with Terraform.
 
 # AWS adds a random suffix after the prefix, because bucket names are global across every AWS account.
 resource "aws_s3_bucket" "site" {

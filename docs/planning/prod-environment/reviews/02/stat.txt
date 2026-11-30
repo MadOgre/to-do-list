@@ -1,0 +1,9 @@
+ GLOSSARY.md                                        |  1 +
+ bin/{upload-staging-site.sh => upload-frontend.sh} | 38 ++++++++++++++++++----
+ docs/local-development.md                          |  2 +-
+ docs/structure.md                                  | 16 +++++----
+ infra/CLAUDE.md                                    |  2 +-
+ infra/envs/staging/main.tf                         |  2 +-
+ infra/modules/app/site.tf                          |  2 +-
+ package.json                                       |  2 +-
+ 8 files changed, 46 insertions(+), 19 deletions(-)

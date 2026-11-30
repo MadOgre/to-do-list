@@ -26,7 +26,7 @@ to-do-list/
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
 │                           API's Seed Staging), pnpm deploy:staging
 │                           (build every package, terraform apply in infra/envs/staging, then
-│                           bin/upload-staging-site.sh), and the tools every package shares
+│                           bin/upload-frontend.sh staging), and the tools every package shares
 │                           (TypeScript, ESLint and its plugins)
 ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
 │                           skips (esbuild's and @parcel/watcher's), with why each is safe to skip,
@@ -64,11 +64,13 @@ to-do-list/
 │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
 │   │                         Ubuntu only. Run it after
 │   │                         pnpm install. No package.json script runs it
-│   └── upload-staging-site.sh   the last step of pnpm deploy:staging: uploads frontend/dist/ to the
-│                             staging site bucket with aws s3 sync --delete (assets/ cached for a
-│                             year, index.html no-cache), invalidates /* on the distribution and
-│                             prints the staging URL; reads the bucket, the distribution and the URL
-│                             from infra/envs/staging's outputs
+│   └── upload-frontend.sh   the last step of pnpm deploy:staging; takes staging or prod: writes
+│                             frontend/dist/version.json with the git describe value, uploads
+│                             frontend/dist/ to the Environment's site bucket with aws s3 sync --delete
+│                             (assets/ cached for a year, index.html and version.json no-cache),
+│                             invalidates /* on the distribution and prints the site's URL; reads
+│                             the bucket, the distribution and the URL from infra/envs/<environment>'s
+│                             outputs
 ├── scripts/                the root's check scripts, plain JavaScript that Node runs on every OS
 │   ├── check-dev-start.js  pnpm check:dev-start: starts pnpm dev without the agent variables, waits
 │   │                       for ports 9000 and 3000, then stops every process it started by process ID
@@ -474,6 +476,6 @@ to-do-list/
             │                       project = to-do-list and environment = staging on every resource;
             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
             │                       zone msemko.com; outputs the site's and the API's URLs,
-            │                       and what bin/upload-staging-site.sh and the password commands read
+            │                       and what bin/upload-frontend.sh and the password commands read
             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
 ```

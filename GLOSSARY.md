@@ -67,6 +67,7 @@ A person who uses the app. Once the app has logins, a User signs in, and is the 
 
 **Version**:
 A number on each Todo that grows by one with each change. A change that names an older Version fails, so two tabs can't overwrite each other's changes.
+The `version` in `/version.json` isn't a Todo's Version. It is the `git describe` value of the deployed code.
 _Avoid_: revision, etag
 
 **Demo Todos**:
