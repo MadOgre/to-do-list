@@ -43,9 +43,9 @@ Seam 2: the deployed Environments, seen over HTTPS and through `terraform plan`.
 
 ### Behavior
 
-- [ ] **Rule 1**: `pnpm deploy:prod` builds every package, runs `terraform -chdir=infra/envs/prod apply`, and then runs `bin/upload-frontend.sh prod`. Each step runs only when the step before it succeeds, as in `pnpm deploy:staging`. Its last line is `Production: https://todos.msemko.com`.
-- [ ] **Rule 2**: `pnpm deploy:prod` asks no extra question and has no guard. When the Terraform plan has no changes, Terraform doesn't ask for `yes`, and the deploy puts the new frontend live with no question.
-- [ ] **Rule 3**: Production asks for no password, on the pages and on `/api/*`.
+- [x] **Rule 1**: `pnpm deploy:prod` builds every package, runs `terraform -chdir=infra/envs/prod apply`, and then runs `bin/upload-frontend.sh prod`. Each step runs only when the step before it succeeds, as in `pnpm deploy:staging`. Its last line is `Production: https://todos.msemko.com`.
+- [x] **Rule 2**: `pnpm deploy:prod` asks no extra question and has no guard. When the Terraform plan has no changes, Terraform doesn't ask for `yes`, and the deploy puts the new frontend live with no question.
+- [x] **Rule 3**: Production asks for no password, on the pages and on `/api/*`.
 - [x] **Rule 4**: Production has its own resources, with names that start with `tdl-prod-`, and its own Terraform state.
 - [x] **Rule 5**: Nothing writes the Demo Todos, or any other prepared data, to the Production table. Production has no seed script.
 - [x] **Rule 14**: The Production table has deletion protection and point-in-time recovery. The Staging table has neither.
@@ -54,9 +54,9 @@ Seam 2: the deployed Environments, seen over HTTPS and through `terraform plan`.
 
 ## Acceptance criteria
 
-- [ ] Seam 2, step 1: `pnpm deploy:prod` ends with `Production: https://todos.msemko.com`.
-- [ ] Seam 2, step 2: `https://todos.msemko.com` shows the app with no password prompt, and the Todos routes work.
-- [ ] Seam 2, step 3, against Production: `https://todos.msemko.com/version.json` shows the `git describe` value of the deployed commit.
+- [x] Seam 2, step 1: `pnpm deploy:prod` ends with `Production: https://todos.msemko.com`.
+- [x] Seam 2, step 2: `https://todos.msemko.com` shows the app with no password prompt, and the Todos routes work.
+- [x] Seam 2, step 3, against Production: `https://todos.msemko.com/version.json` shows the `git describe` value of the deployed commit.
 - [x] Seam 2, step 6, again: `terraform plan -lock=false` in `infra/envs/staging/` still shows no change other than the KeyValueStore's move.
 - [x] ADRs 0006 and 0007 match the code. `docs/structure.md`, `infra/CLAUDE.md`, `README.md` and the root `CLAUDE.md` name Production and `pnpm deploy:prod`.
 - [x] `node scripts/check-infra.js` passes, with `terraform validate` in `infra/envs/prod/`.
@@ -75,5 +75,5 @@ Checks:
 - The builder ran `terraform plan -lock=false` in `infra/envs/staging/`. The plan showed only the KeyValueStore's move.
 - The builder ran `terraform plan -lock=false` in `infra/envs/prod/`. The plan showed 26 to add, 0 to change and 0 to destroy. Every name starts with `tdl-prod-`. The table has deletion protection and point-in-time recovery. The plan has no KeyValueStore.
 - Rules 4, 14 and 15 are ticked from the plans. The deploy shows them in AWS.
-- Open: rules 1, 2 and 3, and seam 2, steps 1, 2 and 3, wait for the developer's `pnpm deploy:prod`.
+- Rules 1, 2 and 3, and seam 2, steps 1, 2 and 3: the developer ran `pnpm deploy:prod` twice on 2026-11-30, and every check passed. The second run asked nothing.
 - `infra/modules/app/site.tf` line 4 still says "pnpm deploy:staging uploads the frontend". The ticket forbids changes to the module.
