@@ -61,12 +61,6 @@ resource "aws_cloudfront_key_value_store" "password" {
   comment = "The Staging Password, under the key password"
 }
 
-# Keeps the store that existed before the count, so Terraform moves it in the state instead of replacing it.
-moved {
-  from = aws_cloudfront_key_value_store.password
-  to   = aws_cloudfront_key_value_store.password[0]
-}
-
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${local.prefix}-viewer-request"
   runtime = "cloudfront-js-2.0"
