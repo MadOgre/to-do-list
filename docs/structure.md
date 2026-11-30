@@ -73,7 +73,8 @@ to-do-list/
 │       │                   no prompt, in the GitHub environment staging, signed in to AWS through
 │       │                   OIDC; one deploy at a time; a re-run of a commit that isn't the newest
 │       │                   master skips before the AWS login; see docs/ci-cd.md
-│       └── promote.yml     Promote: the Run workflow button deploys Staging's commit to Production
+│       └── promote.yml     Promote: the Run workflow button deploys Staging's commit, or does a Rollback
+│                           to the Production Tag in the text field ("The tag below"), to Production
 │                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
 │                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
 │                           fails the run before the AWS login; a new Production Tag is pushed only
@@ -477,12 +478,15 @@ to-do-list/
     │   │                   commit isn't the newest master skips, with the summary that names master;
     │   │                   Promote's "Staging's commit" deploys the last passed Staging deploy's commit,
     │   │                   or refuses with the message of rule 11, and names the next Production Tag
-    │   │                   (UTC date) for a commit with none
+    │   │                   (UTC date) for a commit with none; "The tag below" deploys the commit of
+    │   │                   the Production Tag in the text field, with no new tag, or refuses with the
+    │   │                   message of rule 20
     │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
     │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
     │   │                   summary, and the outcome (deploy or skip) to the step's outputs
     │   └── decide-promote.ts   the Promote workflow runs it with Node before the AWS login: reads the
-    │                       Staging deploy runs from the GitHub API, the Production Tags from git and
+    │                       choice and the text field, the Staging deploy runs from the GitHub API
+    │                       (only for "Staging's commit"), the Production Tags from git and
     │                       Production's /version.json; writes the run's summary, and the commit and the
     │                       new Production Tag to the step's outputs, or fails the step with the refusal
     ├── tests/

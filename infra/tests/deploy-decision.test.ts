@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decideStagingDeploy, decideStagingsCommitPromote } from "../deploy-decision/deploy-decision.ts";
+import { decidePromote, decideStagingDeploy, decideStagingsCommitPromote } from "../deploy-decision/deploy-decision.ts";
 
 describe("the Staging deploy's decision", () => {
   it("skips a re-run of an old Staging deploy and names the newer master commit", () => {
@@ -243,6 +243,91 @@ describe("the Production Tag of a Promote", () => {
       commit: "d4d4d4d",
       existingTag: null,
       newTag: "prod-2026-12-04-1",
+      notes: [],
+    });
+  });
+});
+
+describe('A Rollback with "The tag below"', () => {
+  it("deploys the commit of the Production Tag in the text field, and creates no new tag", () => {
+    const decision = decidePromote({
+      choice: "The tag below",
+      tagText: "prod-2026-12-01-1",
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [
+        { name: "prod-2026-12-01-1", commit: "b2b2b2b" },
+        { name: "prod-2026-12-03-1", commit: "d4d4d4d" },
+      ],
+      productionVersion: "prod-2026-12-03-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "b2b2b2b",
+      existingTag: "prod-2026-12-01-1",
+      newTag: null,
+      notes: [],
+    });
+  });
+
+  it("refuses text that isn't a Production Tag", () => {
+    const decision = decidePromote({
+      choice: "The tag below",
+      tagText: "v1.0",
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
+      productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "v1.0 isn't a Production Tag." });
+  });
+
+  it("refuses an empty text field", () => {
+    const decision = decidePromote({
+      choice: "The tag below",
+      tagText: "",
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
+      productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "Type a Production Tag in the text field." });
+  });
+
+  it("refuses text in the text field with \"Staging's commit\"", () => {
+    const decision = decidePromote({
+      choice: "Staging's commit",
+      tagText: "prod-2026-12-01-1",
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
+      productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "refuse",
+      message: "The text field is only for The tag below. Empty the field, or choose The tag below.",
+    });
+  });
+
+  it("deploys the Production Tag that Production already runs, with no refusal", () => {
+    const decision = decidePromote({
+      choice: "The tag below",
+      tagText: "prod-2026-12-01-1",
+      stagingDeploys: [{ commit: "b2b2b2b", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
+      productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "b2b2b2b",
+      existingTag: "prod-2026-12-01-1",
+      newTag: null,
       notes: [],
     });
   });

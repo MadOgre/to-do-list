@@ -4,9 +4,10 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
 import {
-  decideStagingsCommitPromote,
+  decidePromote,
   type ProductionTag,
   productionVersionUrl,
+  type PromoteChoice,
   type StagingDeployRun,
 } from "./deploy-decision.ts";
 
@@ -116,12 +117,25 @@ const readProductionVersion = async (): Promise<string | null> => {
   }
 };
 
+const readChoice = (): PromoteChoice => {
+  const choice = readVariable("CHOICE");
+  if (choice !== "Staging's commit" && choice !== "The tag below") {
+    throw new Error(`Unknown choice "${choice}" in the environment variable CHOICE`);
+  }
+  return choice;
+};
+
 const writeSummary = (lines: string[]) => {
   appendFileSync(readVariable("GITHUB_STEP_SUMMARY"), `${lines.join("\n\n")}\n`);
 };
 
-const decision = decideStagingsCommitPromote({
-  stagingDeploys: await readStagingDeploys(),
+const choice = readChoice();
+const decision = decidePromote({
+  choice,
+  // GitHub passes an empty string for an empty text field.
+  tagText: process.env.TAG_TEXT ?? "",
+  // A Rollback doesn't use the Staging deploys, so a GitHub API error can't block it.
+  stagingDeploys: choice === "Staging's commit" ? await readStagingDeploys() : [],
   productionTags: readProductionTags(),
   productionVersion: await readProductionVersion(),
   now: new Date(),
@@ -135,7 +149,7 @@ if (decision.outcome === "refuse") {
 
 console.log(`Promote deploys ${decision.commit}.`);
 writeSummary([
-  `Choice: ${readVariable("CHOICE")}`,
+  `Choice: ${choice}`,
   `Commit: ${decision.commit}`,
   `Production Tag: ${decision.existingTag ?? `${decision.newTag} (new, pushed after the deploy passes)`}`,
   ...decision.notes,

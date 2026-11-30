@@ -132,3 +132,37 @@ export const decideStagingsCommitPromote = ({
   const newTag = existingTag === undefined ? nextProductionTag(productionTags, now) : null;
   return { outcome: "deploy", commit, existingTag: existingTag?.name ?? null, newTag, notes };
 };
+
+// The choices of the drop-down "What to deploy" on the Promote form.
+export type PromoteChoice = "Staging's commit" | "The tag below";
+
+interface PromoteFacts extends StagingsCommitFacts {
+  choice: PromoteChoice;
+  // The text field under the drop-down, which holds the Production Tag for "The tag below".
+  tagText: string;
+}
+
+// A Rollback deploys the commit of an earlier Production Tag, so it creates no tag.
+const decideTagBelowPromote = (tagText: string, productionTags: ProductionTag[]): PromoteDeploy | Refusal => {
+  if (tagText === "") {
+    return { outcome: "refuse", message: "Type a Production Tag in the text field." };
+  }
+  const tag = productionTags.find((productionTag) => productionTag.name === tagText);
+  if (tag === undefined) {
+    return { outcome: "refuse", message: `${tagText} isn't a Production Tag.` };
+  }
+  return { outcome: "deploy", commit: tag.commit, existingTag: tag.name, newTag: null, notes: [] };
+};
+
+export const decidePromote = ({ choice, tagText, ...facts }: PromoteFacts): PromoteDeploy | Refusal => {
+  if (choice === "The tag below") {
+    return decideTagBelowPromote(tagText, facts.productionTags);
+  }
+  if (tagText !== "") {
+    return {
+      outcome: "refuse",
+      message: "The text field is only for The tag below. Empty the field, or choose The tag below.",
+    };
+  }
+  return decideStagingsCommitPromote(facts);
+};
