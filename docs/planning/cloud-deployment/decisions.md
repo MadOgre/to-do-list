@@ -472,6 +472,7 @@ After the last step of the feature, dev's resources are gone from AWS, and `pnpm
 
 - **Source:** questions-round-04.md, Q2. The developer kept all ten values.
 - **The user name:** the function checks only the password. Any user name works, also an empty one.
+- **The password's characters:** the function decodes the Basic credentials as UTF-8, so a non-ASCII Staging Password works (ruling 02, during `/forge:implement`).
 - **The KeyValueStore key:** `password`.
 - **The 401 page:** the sign-in box says "Staging". After Cancel, the page shows the plain text "Staging needs a password."
 - **Caching of the frontend:** the deploy uploads `index.html` with `Cache-Control: no-cache`. Browsers and CloudFront keep the fingerprinted files in `/assets/` for one year.

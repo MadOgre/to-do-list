@@ -295,10 +295,11 @@ to-do-list/
 │   │               └── clear-completed-todos.ts  DELETE /api/todos?completed=true: deletes every Completed
 │   │                                             Todo
 │   ├── cloudfront-function/  code that runs in CloudFront, not in Lambda; not part of the bundle
-│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): sends
-│   │                       a page path without a file extension to /index.html, and passes /api/ paths
-│   │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled} with
-│   │                       templatefile()
+│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): when
+│   │                       basic_auth_enabled is on, answers 401 without the Staging Password from the
+│   │                       KeyValueStore; then sends a page path without a file extension to
+│   │                       /index.html, and passes /api/ paths and file paths on unchanged; Terraform
+│   │                       fills ${basic_auth_enabled} with templatefile()
 │   ├── dev/                the tools that run only on your machine, never in Lambda
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
 │   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or dev,
@@ -322,8 +323,9 @@ to-do-list/
 │       ├── fixtures/
 │       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
 │       ├── cloudfront-function/
-│       │   └── viewer-request.test.ts   the function's path rewrites, run in a Node vm sandbox with
-│       │                     basic_auth_enabled filled as Terraform fills it
+│       │   └── viewer-request.test.ts   the function's Staging Password check and path rewrites, run
+│       │                     in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
+│       │                     it, and a stand-in KeyValueStore
 │       ├── database/
 │       │   └── dynamodb-client-config.test.ts   the client's endpoint for local, dev and no DATABASE
 │       ├── router/
