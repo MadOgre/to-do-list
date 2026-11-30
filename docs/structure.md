@@ -20,10 +20,12 @@ to-do-list/
 ├── package.json            the workspace's root: pinned Node (engines) and pnpm (packageManager), the
 │                           scripts that run in each package that has them (pnpm dev, build,
 │                           typecheck, lint, test, and test:verbose, which lists every test by
-│                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm
-│                           db:reset (the API's Reset Local Database), pnpm
-│                           deploy:dev (build the API, then terraform apply in infra/envs/dev),
-│                           and the tools every package shares (TypeScript, ESLint and its plugins)
+│                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm verify
+│                           (the full check before a PR: install, lint, typecheck, build, test and
+│                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
+│                           pnpm db:reset (the API's Reset Local Database), pnpm deploy:dev (build
+│                           the API, then terraform apply in infra/envs/dev), and the tools every
+│                           package shares (TypeScript, ESLint and its plugins)
 ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
 │                           skips (esbuild's and @parcel/watcher's), with why each is safe to skip,
 │                           and the catalog: the one version of each dependency that two or more
@@ -60,6 +62,11 @@ to-do-list/
 │                             WebKit browser for pnpm test:e2e, if they are missing; WSL and
 │                             Ubuntu only. Run it after
 │                             pnpm install. No package.json script runs it
+├── scripts/                the root's check scripts, plain JavaScript that Node runs on every OS
+│   ├── check-dev-start.js  pnpm check:dev-start: starts pnpm dev without the agent variables, waits
+│   │                       for ports 9000 and 3000, then stops every process it started by process ID
+│   └── check-infra.js      the Terraform checks of pnpm verify: fmt and validate, only when the branch
+│                           changes infra/ compared with master
 │
 ├── docs/
 │   ├── structure.md        this file
@@ -79,7 +86,9 @@ to-do-list/
 │   │   ├── issue-tracker.md   tells AI coding agents that issues and specs are markdown files under
 │   │   │                      docs/planning/, how they're laid out, and that each feature folder
 │   │   │                      starts from the developer's INTENT.md, with its template
-│   │   └── triage-labels.md   maps the agent skills' triage roles to the issue files' status labels
+│   │   ├── triage-labels.md   maps the agent skills' triage roles to the issue files' status labels
+│   │   └── verification.md    what to check before a commit (lint and type checks on the committed
+│   │                          files) and before a PR (pnpm verify and pnpm check:dev-start)
 │   ├── code-audit/         one file per audit of the whole repo: code-audit-<date>.md
 │   │   └── code-audit-2026-11-24.md   46 issues found: 33 fixed, 13 closed after discussion, and
 │   │                                  none left unfixed. A summary on top, then the working record
@@ -102,7 +111,7 @@ to-do-list/
 ├── frontend/               the React app, as the package @to-do-list/frontend
 │   ├── package.json        its libraries (React, Mantine, React Router, React Query, axios, the shared schemas from common/), its tools
 │   │                       (Vite and its plugins, Sass, the React lint plugins, Vitest, jsdom and
-│   │                       Testing Library), and its scripts: dev, build, lint, preview, test
+│   │                       Testing Library), and its scripts: dev, build, typecheck, lint, preview, test
 │   ├── GUIDE.md            two of the frontend's designs (errors from the API, barrels and lazy-loaded
 │   │                       routes), and where the project came from
 │   ├── CLAUDE.md           for AI coding agents: the frontend's data flow and where to find each part
