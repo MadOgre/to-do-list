@@ -294,6 +294,11 @@ to-do-list/
 │   │               │                             such Todo
 │   │               └── clear-completed-todos.ts  DELETE /api/todos?completed=true: deletes every Completed
 │   │                                             Todo
+│   ├── cloudfront-function/  code that runs in CloudFront, not in Lambda; not part of the bundle
+│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): sends
+│   │                       a page path without a file extension to /index.html, and passes /api/ paths
+│   │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled} with
+│   │                       templatefile()
 │   ├── dev/                the tools that run only on your machine, never in Lambda
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
 │   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or dev,
@@ -311,10 +316,14 @@ to-do-list/
 │   │       │               The dev server doesn't restart when one changes
 │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
 │   │                       and clear-completed-todos-missing-query.json
-│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
+│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/, and
+│       │                   cloudfront-function/. No test
 │       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
 │       ├── fixtures/
 │       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
+│       ├── cloudfront-function/
+│       │   └── viewer-request.test.ts   the function's path rewrites, run in a Node vm sandbox with
+│       │                     basic_auth_enabled filled as Terraform fills it
 │       ├── database/
 │       │   └── dynamodb-client-config.test.ts   the client's endpoint for local, dev and no DATABASE
 │       ├── router/

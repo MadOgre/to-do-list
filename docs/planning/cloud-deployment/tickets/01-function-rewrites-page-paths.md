@@ -1,6 +1,6 @@
 # 01 - The CloudFront Function rewrites page paths
 
-**Status:** todo
+**Status:** done
 **Blocked by:** None
 **Model:** opus
 **Skills:** `tdd` for the test-first loop at the function's handler
@@ -31,24 +31,46 @@ At this seam, a scenario whose Then is a Page passes when the returned URI is `/
 
 ### Rules 5 to 8: the paths
 
-- [ ] **The home path**: given `<site>/`; then the Home Page.
-- [ ] **An unknown page**: given `<site>/anything`; then the app's NotFound Page.
-- [ ] **A reload**: given you press F5 on `<site>/`; then the Home Page again.
-- [ ] **`/api` with no slash**: given `<site>/api`; then the app's NotFound Page, because `/api` with no slash isn't under `/api/`.
-- [ ] **A missing file**: given `<site>/assets/missing.js`; then 403 from the bucket, not `index.html`.
-- [ ] **A page path with a dot**: given `<site>/my.page`; then 403, because a dot looks like a file extension. The app has no such Page today.
+- [x] **The home path**: given `<site>/`; then the Home Page.
+  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > sends the home path to index.html, so the Home Page loads`
+- [x] **An unknown page**: given `<site>/anything`; then the app's NotFound Page.
+  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > sends an unknown page path to index.html, so the app shows its NotFound Page`
+- [x] **A reload**: given you press F5 on `<site>/`; then the Home Page again.
+  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > sends the home path to index.html again on a reload`
+- [x] **`/api` with no slash**: given `<site>/api`; then the app's NotFound Page, because `/api` with no slash isn't under `/api/`.
+  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > sends /api with no slash to index.html, because only paths under /api/ go to the API`
+- [x] **A missing file**: given `<site>/assets/missing.js`; then 403 from the bucket, not `index.html`.
+  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > passes a missing file on unchanged, so the bucket answers 403 and not index.html`
+- [x] **A page path with a dot**: given `<site>/my.page`; then 403, because a dot looks like a file extension. The app has no such Page today.
+  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > passes a page path with a dot on unchanged, because a dot looks like a file extension`
 
 ### Rules 19 and 20: the check can be turned off, and dev is gone
 
-- [ ] **The check turned off**: given `basic_auth_enabled = false`, no password, `<site>/anything`; then the app's NotFound Page with no sign-in box. The function still rewrites the path, and only skips the password.
+- [x] **The check turned off**: given `basic_auth_enabled = false`, no password, `<site>/anything`; then the app's NotFound Page with no sign-in box. The function still rewrites the path, and only skips the password.
+  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = false > skips the password and still sends a page path to index.html, so no sign-in box shows`
 
 ## Acceptance criteria
 
-- [ ] A test shows that a path under `/api/` comes back unchanged, with its query string, such as `/api/todos?completed=true` (rule 6, the `/api/` paths at seam 2).
-- [ ] A test shows that a dot in an earlier segment doesn't count: only the last path segment decides.
-- [ ] The commit checks of `docs/agents/verification.md` pass: lint and the type check on the committed files.
-- [ ] `docs/structure.md` names the function's source file and its test.
+- [x] A test shows that a path under `/api/` comes back unchanged, with its query string, such as `/api/todos?completed=true` (rule 6, the `/api/` paths at seam 2).
+- [x] A test shows that a dot in an earlier segment doesn't count: only the last path segment decides.
+- [x] The commit checks of `docs/agents/verification.md` pass: lint and the type check on the committed files.
+- [x] `docs/structure.md` names the function's source file and its test.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: 66d9410c2abc069fe338e27d41f8f23899e19c5f
+
+Review (round one fixed everything that blocked; reports in `reviews/01/`):
+- Fixed: Spec S1. A bare `${` or `%{` in a comment broke Terraform's `templatefile()`. The test now renders the source as `templatefile()` does, and fails on any bare sequence.
+- Accepted, non-blocking: Standards S1. `loadHandler`'s boolean has only `false` callers. Ticket 02 adds the `true` callers.
+- Accepted, non-blocking: Standards S2. `tests/cloudfront-function/` mirrors `api/cloudfront-function/`, not `api/src/`. The function is outside `src/` because `src/` is the Lambda bundle. `docs/structure.md` records the reason.
+- Deferred: 0.
+
+Handoff for later tickets:
+- The source is `api/cloudfront-function/viewer-request.js`. From `infra/modules/app/`, the path is `${path.module}/../../../api/cloudfront-function/viewer-request.js`.
+- Terraform reads the source as a template. Write a literal dollar sign or percent sign before an opening brace twice. The test's `renderTemplate` throws on a bare sequence.
+- `renderTemplate` throws on a `${name}` that it doesn't get. A ticket that adds a template variable must pass it in `loadHandler`.
+- The test loads the source with `vm.runInNewContext`, which can't parse `import`. Ticket 02 needs `import cf from "cloudfront"` for the KeyValueStore, so ticket 02 must change the loader.
+- The password check goes before the `/api/` branch: check, then `/api/`, then the rewrite.
+- `basicAuthEnabled` has an `eslint-disable-next-line` for unused vars. Ticket 02 removes it when the code reads the value.
+- The test helper `viewerRequest(uri, querystring?)` builds an event with no headers. Ticket 02 adds headers.
