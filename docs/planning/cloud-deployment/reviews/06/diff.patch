@@ -1,0 +1,74 @@
+diff --git a/api/dev/reset-local-db.ts b/api/dev/reset-local-db.ts
+index effc9e6..f21b873 100644
+--- a/api/dev/reset-local-db.ts
++++ b/api/dev/reset-local-db.ts
+@@ -2,7 +2,7 @@
+ // If DynamoDB Local isn't running, the reset starts it first and stops it at the end.
+ // Usage, in api/: pnpm db:reset
+ import { CreateTableCommand, DeleteTableCommand, DynamoDBClient, ResourceNotFoundException } from "@aws-sdk/client-dynamodb";
+-import { DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
++import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+ import { type ChildProcess, spawn } from "node:child_process";
+ import { once } from "node:events";
+ import { connect } from "node:net";
+@@ -10,7 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
+ import { fileURLToPath } from "node:url";
+ 
+ import { dynamoDbClientConfig } from "../src/database/dynamodb-client-config.ts";
+-import { TODOS_SEED } from "./seeds/todos.ts";
++import { writeTodosSeed } from "./seeds/write-todos-seed.ts";
+ 
+ const DYNAMODB_LOCAL_PORT = 8000;
+ const START_TIMEOUT_MS = 10_000;
+@@ -112,13 +112,7 @@ const resetTodosTable = async (tableName: string) => {
+     }),
+   );
+ 
+-  let todosWritten = 0;
+-  for (const [ownerId, todos] of Object.entries(TODOS_SEED)) {
+-    for (const todo of todos) {
+-      await documentClient.send(new PutCommand({ TableName: tableName, Item: { owner_id: ownerId, ...todo } }));
+-      todosWritten += 1;
+-    }
+-  }
++  const todosWritten = await writeTodosSeed(documentClient, tableName);
+ 
+   console.log(`Reset ${tableName}: ${todosWritten} Todos written.`);
+ };
+diff --git a/api/dev/seeds/write-todos-seed.ts b/api/dev/seeds/write-todos-seed.ts
+new file mode 100644
+index 0000000..28b6011
+--- /dev/null
++++ b/api/dev/seeds/write-todos-seed.ts
+@@ -0,0 +1,16 @@
++import { type DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
++
++import { TODOS_SEED } from "./todos.ts";
++
++// Writes every Todo of the Seed, with its fixed ID, into the table. Returns how many Todos it wrote.
++// Reset Local Database and Seed Staging both call it, so a change to the Seed reaches both.
++export const writeTodosSeed = async (documentClient: DynamoDBDocumentClient, tableName: string) => {
++  let todosWritten = 0;
++  for (const [ownerId, todos] of Object.entries(TODOS_SEED)) {
++    for (const todo of todos) {
++      await documentClient.send(new PutCommand({ TableName: tableName, Item: { owner_id: ownerId, ...todo } }));
++      todosWritten += 1;
++    }
++  }
++  return todosWritten;
++};
+diff --git a/docs/structure.md b/docs/structure.md
+index 7be35fd..a62ae1b 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -322,7 +322,9 @@ to-do-list/
+ │   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
+ │   │   │                   isn't running
+ │   │   ├── seeds/
+-│   │   │   └── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
++│   │   │   ├── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
++│   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName): writes every Todo of the
++│   │   │                   Seed and returns how many it wrote; Reset Local Database calls it
+ │   │   └── sample-events/  sample API Gateway events for pnpm invoke, one folder per resource.
+ │   │       │               The dev server doesn't restart when one changes
+ │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json

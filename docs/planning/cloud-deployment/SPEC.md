@@ -198,6 +198,18 @@ The developer accepted these 20 rules and their scenarios (`decisions.md`, Rules
 | The check turned off | `basic_auth_enabled = false`, no password, `<site>/anything` | the app's NotFound Page with no sign-in box. The function still rewrites the path, and only skips the password |
 | Dev is gone | you run `pnpm deploy:dev` after the last step | pnpm says that the script `deploy:dev` doesn't exist |
 
+### Rule 21: Staging answers at its own domain
+
+21. Staging answers at `https://todos-staging.msemko.com`, with a valid certificate. The CloudFront URL keeps working. The console name `staging.msemko.com` is gone after the deploy (ruling 09).
+
+| Scenario | Given | Then |
+| --- | --- | --- |
+| The custom domain | a fresh browser opens `https://todos-staging.msemko.com/` | the browser shows no certificate warning, and shows the sign-in box, named "Staging" |
+| Plain HTTP on the domain | `http://todos-staging.msemko.com/` | a 301 redirect to `https://todos-staging.msemko.com/` |
+| The deploy's URL | `pnpm deploy:staging` ends | the line `Staging: https://todos-staging.msemko.com` |
+| The CloudFront URL | `https://d214kmg6sg3gm9.cloudfront.net/` | the sign-in box, named "Staging", as before |
+| The old name | `staging.msemko.com`, after the deploy | the name doesn't resolve |
+
 ### Guarantees
 
 - **Two deploys never run at once.** Terraform's state lock (`use_lockfile = true`) ensures this. No handling.
@@ -234,7 +246,7 @@ This feature keeps each of these behaviors unchanged:
   - The default behavior reads from the bucket, with `index.html` as the default root object.
   - The `/api/*` behavior sends requests to the HTTP API, with every method and no caching. The origin is the API's own domain, with no origin path, because the API uses the `$default` stage (`aws_apigatewayv2_stage.default`). The behavior forwards the query string and every viewer header except `Host`, so that API Gateway gets its own host name. AWS's managed policies `CachingDisabled` and `AllViewerExceptHostHeader` do this. The API has no authorizer, so it needs no `Authorization` header.
   - Both behaviors use the viewer protocol policy `redirect-to-https`. CloudFront answers an `http://` request with a 301 redirect to the same path on `https://`, before the CloudFront Function runs. So the browser sends the Staging Password only over HTTPS.
-  - Price class `PriceClass_100`. The custom domain `todos-staging.msemko.com`, with an ACM certificate (ruling 05; a new ticket before ticket 08 adds it).
+  - Price class `PriceClass_100`. The custom domain `todos-staging.msemko.com`, with an ACM certificate (ruling 05 and ruling 09; ticket 09 adds it).
   - No custom error response for the distribution. A custom error response would turn the API's own 404 into `index.html`.
 - **The CloudFront Function.** One function, on the viewer request of both behaviors. It uses the `cloudfront-js-2.0` runtime, which can read a KeyValueStore. In order, the function:
   1. If `basic_auth_enabled` is on, reads the key `password` from the KeyValueStore. It checks the password in the `Authorization: Basic …` header, and ignores the user name. The header's value is the scheme `Basic`, then base64 of `user:password`. The function splits at the first colon, because a user name can't hold a colon (RFC 7617), and a password can. The function returns 401 with `WWW-Authenticate: Basic realm="Staging"` and the plain-text body "Staging needs a password." in each of these cases:
@@ -302,7 +314,7 @@ This feature keeps each of these behaviors unchanged:
 
 The developer approved four seams:
 
-1. **One manual check on real AWS.** It covers rules 4, 6 (through CloudFront), 8 to 13, 15 to 17, and 20. These rules need the real CloudFront, S3 and DynamoDB. The checklist below is the closing check.
+1. **One manual check on real AWS.** It covers rules 4, 6 (through CloudFront), 8 to 13, 15 to 17, 20 and 21. These rules need the real CloudFront, S3 and DynamoDB. The checklist below is the closing check.
 2. **The CloudFront Function's handler, in an API Vitest test.** The test loads the function's source file into a Node `vm` sandbox, because a CloudFront Function can't use `export`, so a test can't import the file. A stand-in replaces the `cloudfront` module's KeyValueStore: with a password, or with no `password` key. The test sets `basic_auth_enabled` to true or false the same way that Terraform does. The test gives the handler a CloudFront viewer-request event, and checks the returned request (its URI) or the 401 response (its status, its `WWW-Authenticate` header and its body). It covers rules 1 to 3, 5, 7 and 19, and the `/api/` paths of rule 6.
 3. **Seed Staging's confirmation step.** The exported function and the warning text. It covers rule 14: the warning's text, `yes` continues, and `y`, `YES`, `yes ` (with a space), an empty line and no line (closed input) stop. No AWS call.
 4. **The `DATABASE` check, as the new exported function.** It covers the refusals of rule 18: `local` and `staging` pass, and `dev`, any other value and no value throw the message. The test of `dynamoDbClientConfig` changes its `dev` case to `staging`, which now expects `{ region: "us-east-1" }`. The test keeps its case for no value, which expects no settings.

@@ -1,0 +1,5 @@
+ api/cloudfront-function/viewer-request.js          |  48 ++++-
+ .../cloudfront-function/viewer-request.test.ts     | 211 +++++++++++++++++++--
+ .../tickets/02-function-checks-staging-password.md |  22 ++-
+ docs/structure.md                                  |  14 +-
+ 4 files changed, 266 insertions(+), 29 deletions(-)

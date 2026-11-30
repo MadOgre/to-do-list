@@ -1,0 +1,226 @@
+diff --git a/.env.example b/.env.example
+index d07043c..c088c49 100644
+--- a/.env.example
++++ b/.env.example
+@@ -8,9 +8,10 @@ POWERTOOLS_DEV=true
+ POWERTOOLS_LOG_LEVEL=INFO
+ 
+ # The database that the todos routes use: local for DynamoDB Local, which pnpm dev starts on
+-# port 8000, or dev for the real dev table in AWS, after aws login. The dev server refuses any
+-# other value.
++# port 8000, or staging for the real Staging table in AWS, after aws login. With staging, the
++# server changes Staging's real data. The dev server refuses any other value.
+ DATABASE=local
+ 
+-# The todos table, named in infra/modules/app/dynamodb.tf.
++# The todos table, named in infra/modules/app/dynamodb.tf. It is a separate setting from DATABASE,
++# and the dev server doesn't check that the two fit. For DATABASE=staging, use tdl-staging-todos.
+ TODOS_TABLE=tdl-dev-todos
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index 1a9b45c..91bc32f 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -10,8 +10,8 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ 
+ - `routes.json` is the one route list. `src/router/router.ts` and `src/router/routes.ts` check it at startup, and Terraform makes one API Gateway route from each entry.
+ - `src/router/handler-registry.ts` exports each route handler under the name that `routes.json` uses. The route handlers are in `src/resources/<resource>/route-handlers/`, one file per route, named after the route handler.
+-- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local` or `dev`.
+-- `src/database/dynamodb-client-config.ts` turns `DATABASE` into the DynamoDB client's settings: DynamoDB Local on port 8000 for `local`, the real DynamoDB for anything else, as in the deployed Lambda, which has no `DATABASE`.
++- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local` or `staging` (the check is `devDatabase` in `dev/dev-database.ts`).
++- `src/database/dynamodb-client-config.ts` turns `DATABASE` into the DynamoDB client's settings: DynamoDB Local on port 8000 for `local`, the real DynamoDB in `us-east-1` for `staging`, and the SDK's defaults for anything else, as in the deployed Lambda, which has no `DATABASE`.
+ - `pnpm build` writes `dist/index.mjs`. Terraform zips `dist/` and uploads it.
+ - `pnpm test` runs the unit tests in `tests/` (Vitest, `vitest.config.ts`). `tests/` has the same folders as `src/`. A route handler's test replaces the repository with `vi.mock` and builds its event with `makeEvent` from `tests/fixtures/events.ts`, so no test reaches DynamoDB.
+ 
+diff --git a/api/dev/dev-database.ts b/api/dev/dev-database.ts
+new file mode 100644
+index 0000000..af29879
+--- /dev/null
++++ b/api/dev/dev-database.ts
+@@ -0,0 +1,10 @@
++export type DevDatabase = "local" | "staging";
++
++// The dev server's check of DATABASE from the root .env. There is no default, so nobody reaches AWS without meaning to.
++// The deployed Lambda never gets DATABASE, so only the dev server refuses a missing or unknown value.
++export const devDatabase = (database: string | undefined): DevDatabase => {
++  if (database !== "local" && database !== "staging") {
++    throw new Error("DATABASE must be local or staging (see .env.example)");
++  }
++  return database;
++};
+diff --git a/api/dev/server.ts b/api/dev/server.ts
+index f30385b..b91170c 100644
+--- a/api/dev/server.ts
++++ b/api/dev/server.ts
+@@ -8,20 +8,16 @@ import { randomUUID } from "node:crypto";
+ 
+ import { handler } from "../src/index.ts";
+ import { type HttpMethod, routes } from "../src/router/routes.ts";
++import { devDatabase } from "./dev-database.ts";
+ import { makeLocalContext } from "./local-context.ts";
+ 
+ // A fixed port, as Vite's 9000 and DynamoDB Local's 8000 are. Vite's proxy (frontend/vite.config.ts) names it too.
+ const API_PORT = 3000;
+ 
+-// Every developer chooses the database: no default, so nobody reaches AWS without meaning to.
+-// The deployed Lambda never gets DATABASE, so only the dev server refuses a missing or unknown value.
+-const { DATABASE } = process.env;
+-if (DATABASE !== "local" && DATABASE !== "dev") {
+-  throw new Error("DATABASE must be local or dev (see .env.example)");
+-}
++const DATABASE = devDatabase(process.env.DATABASE);
+ 
+-// Only the dev database needs an AWS login: DynamoDB Local takes fake credentials.
+-const usesAws = DATABASE === "dev";
++// Only the staging database needs an AWS login: DynamoDB Local takes fake credentials.
++const usesAws = DATABASE === "staging";
+ 
+ const NOT_LOGGED_IN_MESSAGE =
+   "Not logged in to AWS. Run `aws login` in another terminal, then try your request again. If it still fails, restart the server.";
+diff --git a/api/src/database/dynamodb-client-config.ts b/api/src/database/dynamodb-client-config.ts
+index cc5a8ba..ca3d52b 100644
+--- a/api/src/database/dynamodb-client-config.ts
++++ b/api/src/database/dynamodb-client-config.ts
+@@ -4,9 +4,10 @@ import type { DynamoDBClientConfig } from "@aws-sdk/client-dynamodb";
+ const LOCAL_ENDPOINT = "http://localhost:8000";
+ 
+ // The DynamoDB client's settings for a DATABASE value, from the root .env.
+-// Only "local" changes them: DynamoDB Local accepts any credentials and region, so fake ones
+-// mean that no AWS login is needed. Every other value, and no value, as in the deployed Lambda,
+-// gives the SDK's defaults: the real DynamoDB in AWS. Only the dev server refuses an unknown value.
++// "local" sends the client to DynamoDB Local, which accepts any credentials and region, so fake ones
++// mean that no AWS login is needed. "staging" names the region of the real DynamoDB in AWS, because
++// a developer's machine has no region of its own. Every other value, and no value, as in the deployed
++// Lambda, gives the SDK's defaults. Only the dev server refuses an unknown value.
+ export const dynamoDbClientConfig = (database: string | undefined): DynamoDBClientConfig => {
+   if (database === "local") {
+     return {
+@@ -15,5 +16,8 @@ export const dynamoDbClientConfig = (database: string | undefined): DynamoDBClie
+       credentials: { accessKeyId: "local", secretAccessKey: "local" },
+     };
+   }
++  if (database === "staging") {
++    return { region: "us-east-1" };
++  }
+   return {};
+ };
+diff --git a/api/tests/database/dev-database.test.ts b/api/tests/database/dev-database.test.ts
+new file mode 100644
+index 0000000..2c2eb2a
+--- /dev/null
++++ b/api/tests/database/dev-database.test.ts
+@@ -0,0 +1,25 @@
++import { describe, expect, it } from "vitest";
++
++import { devDatabase } from "../../dev/dev-database.ts";
++
++describe("devDatabase", () => {
++  it("accepts local", () => {
++    expect(devDatabase("local")).toBe("local");
++  });
++
++  it("accepts staging", () => {
++    expect(devDatabase("staging")).toBe("staging");
++  });
++
++  it("refuses the old value dev", () => {
++    expect(() => devDatabase("dev")).toThrow("DATABASE must be local or staging (see .env.example)");
++  });
++
++  it("refuses an unknown value", () => {
++    expect(() => devDatabase("production")).toThrow("DATABASE must be local or staging (see .env.example)");
++  });
++
++  it("refuses no value", () => {
++    expect(() => devDatabase(undefined)).toThrow("DATABASE must be local or staging (see .env.example)");
++  });
++});
+diff --git a/api/tests/database/dynamodb-client-config.test.ts b/api/tests/database/dynamodb-client-config.test.ts
+index 44d0bc4..76de0d2 100644
+--- a/api/tests/database/dynamodb-client-config.test.ts
++++ b/api/tests/database/dynamodb-client-config.test.ts
+@@ -11,8 +11,8 @@ describe("dynamoDbClientConfig", () => {
+     });
+   });
+ 
+-  it("leaves the client on the real DynamoDB in AWS for dev", () => {
+-    expect(dynamoDbClientConfig("dev")).toEqual({});
++  it("sends the client to the real DynamoDB in us-east-1 for staging", () => {
++    expect(dynamoDbClientConfig("staging")).toEqual({ region: "us-east-1" });
+   });
+ 
+   it("leaves the client on the real DynamoDB in AWS when no database is set, as in the deployed Lambda", () => {
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 358b8d2..150e37e 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -30,7 +30,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
+    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
+ 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
+ 6. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
+-7. **Only for `DATABASE=dev`: sign in to AWS** with `aws login`. With `dev`, the API's code calls AWS with your credentials: every todos route reads or writes the real todos table in DynamoDB. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
++7. **Only for `DATABASE=staging`: sign in to AWS** with `aws login`. With `staging`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table in DynamoDB (`tdl-staging-todos`, set in `TODOS_TABLE`). If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
+ 
+ ## Running it
+ 
+@@ -58,7 +58,7 @@ The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api`
+ 
+ `api/dev/server.ts` plays API Gateway's part: it matches each request against `api/routes.json`, builds the event API Gateway would send, calls the function's own router (`api/src/router/router.ts`), and turns the result into an HTTP response. A request that matches no route gets API Gateway's own answer: a 404 and `{"message":"Not Found"}`.
+ 
+-`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `dev`, they use the real table in AWS, with your own credentials: if you're not signed in, the server says so when it starts and when a request fails for that reason. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local or dev (see .env.example)`, and waits until you save `.env` with a valid value.
++`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `staging`, they use the real Staging table in AWS, and change Staging's real data, with your own credentials: if you're not signed in, the server says so when it starts and when a request fails for that reason. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local or staging (see .env.example)`, and waits until you save `.env` with a valid value.
+ 
+ Send requests from another terminal:
+ 
+@@ -95,13 +95,13 @@ Stop `pnpm dev` before the run. If `pnpm dev` runs, the run stops at once with a
+ 
+ ## Settings
+ 
+-Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=dev pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
++Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=staging pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
+ 
+ | Variable | What it's for |
+ | --- | --- |
+ | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
+ | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
+-| `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `dev` for the real dev table in AWS, after `aws login`. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
++| `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `staging` for the real Staging table in AWS, after `aws login`. `TODOS_TABLE` is a separate setting: for `staging`, use `tdl-staging-todos`. The server doesn't check that the two fit. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+ | `TODOS_TABLE` | The todos table's name. Locally, the code uses the dev environment's table name, `tdl-dev-todos`, for DynamoDB Local and for AWS alike. |
+ 
+ When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
+diff --git a/docs/structure.md b/docs/structure.md
+index c8d6c6a..7be35fd 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -273,7 +273,8 @@ to-do-list/
+ │   │   ├── database/
+ │   │   │   └── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
+ │   │   │                             DATABASE value; DynamoDB Local on port 8000, with fake
+-│   │   │                             credentials, for local, and the real DynamoDB otherwise
++│   │   │                             credentials, for local, the real DynamoDB in us-east-1 for
++│   │   │                             staging, and the SDK's defaults otherwise
+ │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
+ │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
+ │   │   │   │                         route handler returns)
+@@ -309,8 +310,10 @@ to-do-list/
+ │   │                       fills ${basic_auth_enabled} with templatefile()
+ │   ├── dev/                the tools that run only on your machine, never in Lambda
+ │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
+-│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or dev,
+-│   │   │                   and with dev warns when you're not logged in to AWS
++│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or staging,
++│   │   │                   and with staging warns when you're not logged in to AWS
++│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local or staging, or
++│   │   │                   throws "DATABASE must be local or staging (see .env.example)"
+ │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
+ │   │   │                   stand-in Lambda context
+ │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
+@@ -334,7 +337,8 @@ to-do-list/
+ │       │                     in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
+ │       │                     it, and a stand-in KeyValueStore
+ │       ├── database/
+-│       │   └── dynamodb-client-config.test.ts   the client's endpoint for local, dev and no DATABASE
++│       │   ├── dev-database.test.ts   the DATABASE check: local and staging pass, anything else throws
++│       │   └── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
+ │       ├── router/
+ │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
+ │       └── resources/

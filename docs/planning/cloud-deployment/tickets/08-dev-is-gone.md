@@ -1,7 +1,7 @@
 # 08 - Dev is gone
 
 **Status:** todo
-**Blocked by:** 04, 07
+**Blocked by:** 04, 07, 09
 **Model:** sonnet
 **Skills:** `signing-in-to-aws` for an expired AWS session before `terraform destroy`
 **Pattern:** first of its kind, confirmed by `infra/CLAUDE.md`, whose table lists `envs/dev/` as the only environment configuration so far: no earlier change removed a configuration.

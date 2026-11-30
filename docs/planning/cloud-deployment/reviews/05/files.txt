@@ -1,0 +1,9 @@
+.env.example
+api/CLAUDE.md
+api/dev/dev-database.ts
+api/dev/server.ts
+api/src/database/dynamodb-client-config.ts
+api/tests/database/dev-database.test.ts
+api/tests/database/dynamodb-client-config.test.ts
+docs/local-development.md
+docs/structure.md

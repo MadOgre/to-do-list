@@ -1,0 +1,11 @@
+ bin/upload-staging-site.sh             |  31 +++++++++
+ docs/local-development.md              |  32 ++++++++++
+ docs/structure.md                      |  50 ++++++++++-----
+ infra/CLAUDE.md                        |   8 +++
+ infra/envs/staging/.terraform.lock.hcl |  47 ++++++++++++++
+ infra/envs/staging/main.tf             |  65 +++++++++++++++++++
+ infra/modules/app/outputs.tf           |  20 ++++++
+ infra/modules/app/site.tf              | 112 +++++++++++++++++++++++++++++++++
+ infra/modules/app/variables.tf         |   6 ++
+ package.json                           |   3 +-
+ 10 files changed, 359 insertions(+), 15 deletions(-)

@@ -1,0 +1,4 @@
+api/cloudfront-function/viewer-request.js
+api/tests/cloudfront-function/viewer-request.test.ts
+docs/planning/cloud-deployment/tickets/02-function-checks-staging-password.md
+docs/structure.md
