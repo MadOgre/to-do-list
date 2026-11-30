@@ -74,6 +74,7 @@ to-do-list/
 │       │                   OIDC; one deploy at a time; a re-run of a commit that isn't the newest
 │       │                   master skips before the AWS login; see docs/ci-cd.md
 │       └── promote.yml     Promote: the Run workflow button deploys Staging's commit, or does a Rollback
+│                           one release back from what /version.json shows ("One release back"), or
 │                           to the Production Tag in the text field ("The tag below"), to Production
 │                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
 │                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
@@ -480,7 +481,9 @@ to-do-list/
     │   │                   or refuses with the message of rule 11, and names the next Production Tag
     │   │                   (UTC date) for a commit with none; "The tag below" deploys the commit of
     │   │                   the Production Tag in the text field, with no new tag, or refuses with the
-    │   │                   message of rule 20
+    │   │                   message of rule 20; "One release back" deploys the Production Tag just
+    │   │                   before the one in /version.json (by date, then number), with no new tag,
+    │   │                   or refuses
     │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
     │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
     │   │                   summary, and the outcome (deploy or skip) to the step's outputs

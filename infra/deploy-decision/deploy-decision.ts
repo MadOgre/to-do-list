@@ -84,6 +84,9 @@ const productionRunsCommit = (productionVersion: string, productionTags: Product
 };
 
 // A Production Tag is "prod-<UTC date>-<number>", and the number counts the Promotes of that day from 1.
+// A stray tag such as "prod-test" doesn't match, so a Promote ignores it.
+const productionTagName = /^prod-(\d{4}-\d{2}-\d{2})-(\d+)$/;
+
 const nextProductionTag = (productionTags: ProductionTag[], now: Date): string => {
   const dayPrefix = `prod-${now.toISOString().slice(0, 10)}-`;
   const numbersOfTheDay = productionTags
@@ -134,7 +137,7 @@ export const decideStagingsCommitPromote = ({
 };
 
 // The choices of the drop-down "What to deploy" on the Promote form.
-export type PromoteChoice = "Staging's commit" | "The tag below";
+export type PromoteChoice = "Staging's commit" | "One release back" | "The tag below";
 
 interface PromoteFacts extends StagingsCommitFacts {
   choice: PromoteChoice;
@@ -154,7 +157,52 @@ const decideTagBelowPromote = (tagText: string, productionTags: ProductionTag[])
   return { outcome: "deploy", commit: tag.commit, existingTag: tag.name, newTag: null, notes: [] };
 };
 
-export const decidePromote = ({ choice, tagText, ...facts }: PromoteFacts): PromoteDeploy | Refusal => {
+// "prod-2026-12-03-10" holds the date "2026-12-03" and the number 10.
+// decidePromote passes only tags that match productionTagName, so each tag has both parts.
+const releaseOf = (tag: ProductionTag): { date: string; number: number } => {
+  const [, date = "", number = ""] = productionTagName.exec(tag.name) ?? [];
+  return { date, number: Number(number) };
+};
+
+// Oldest first: by the date, then by the number as a number, so prod-2026-12-03-10 comes after prod-2026-12-03-9.
+// An ISO date sorts correctly as text.
+const byRelease = (first: ProductionTag, second: ProductionTag): number => {
+  const firstRelease = releaseOf(first);
+  const secondRelease = releaseOf(second);
+  if (firstRelease.date !== secondRelease.date) {
+    return firstRelease.date.localeCompare(secondRelease.date);
+  }
+  return firstRelease.number - secondRelease.number;
+};
+
+// A Rollback to the Production Tag just before the one that Production runs, so it creates no tag.
+const decideOneReleaseBackPromote = (
+  productionVersion: string | null,
+  productionTags: ProductionTag[],
+): PromoteDeploy | Refusal => {
+  if (productionVersion === null) {
+    return { outcome: "refuse", message: `Can't read ${productionVersionUrl}.` };
+  }
+  const releases = productionTags.toSorted(byRelease);
+  const runningIndex = releases.findIndex((tag) => tag.name === productionVersion);
+  if (runningIndex === -1) {
+    return {
+      outcome: "refuse",
+      message: `Production runs ${productionVersion}, which has no Production Tag. Choose The tag below.`,
+    };
+  }
+  const releaseBefore = releases[runningIndex - 1];
+  if (releaseBefore === undefined) {
+    return { outcome: "refuse", message: `${productionVersion} is the oldest Production Tag.` };
+  }
+  return { outcome: "deploy", commit: releaseBefore.commit, existingTag: releaseBefore.name, newTag: null, notes: [] };
+};
+
+export const decidePromote = ({ choice, tagText, ...allFacts }: PromoteFacts): PromoteDeploy | Refusal => {
+  const facts = {
+    ...allFacts,
+    productionTags: allFacts.productionTags.filter((tag) => productionTagName.test(tag.name)),
+  };
   if (choice === "The tag below") {
     return decideTagBelowPromote(tagText, facts.productionTags);
   }
@@ -163,6 +211,9 @@ export const decidePromote = ({ choice, tagText, ...facts }: PromoteFacts): Prom
       outcome: "refuse",
       message: "The text field is only for The tag below. Empty the field, or choose The tag below.",
     };
+  }
+  if (choice === "One release back") {
+    return decideOneReleaseBackPromote(facts.productionVersion, facts.productionTags);
   }
   return decideStagingsCommitPromote(facts);
 };

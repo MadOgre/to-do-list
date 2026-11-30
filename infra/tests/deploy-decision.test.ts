@@ -246,6 +246,28 @@ describe("the Production Tag of a Promote", () => {
       notes: [],
     });
   });
+
+  it("numbers the Production Tag past a stray prod- tag that isn't a Production Tag", () => {
+    const decision = decidePromote({
+      choice: "Staging's commit",
+      tagText: "",
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [
+        { name: "prod-2026-12-03-1", commit: "c3c3c3c" },
+        { name: "prod-2026-12-03-x", commit: "e5e5e5e" },
+      ],
+      productionVersion: "prod-2026-12-03-1",
+      now: new Date("2026-12-03T18:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "d4d4d4d",
+      existingTag: null,
+      newTag: "prod-2026-12-03-2",
+      notes: [],
+    });
+  });
 });
 
 describe('A Rollback with "The tag below"', () => {
@@ -282,6 +304,22 @@ describe('A Rollback with "The tag below"', () => {
     });
 
     expect(decision).toEqual({ outcome: "refuse", message: "v1.0 isn't a Production Tag." });
+  });
+
+  it("refuses a stray prod- tag that isn't a Production Tag", () => {
+    const decision = decidePromote({
+      choice: "The tag below",
+      tagText: "prod-test",
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [
+        { name: "prod-2026-12-01-1", commit: "b2b2b2b" },
+        { name: "prod-test", commit: "e5e5e5e" },
+      ],
+      productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "prod-test isn't a Production Tag." });
   });
 
   it("refuses an empty text field", () => {
@@ -329,6 +367,166 @@ describe('A Rollback with "The tag below"', () => {
       existingTag: "prod-2026-12-01-1",
       newTag: null,
       notes: [],
+    });
+  });
+});
+
+describe('A Rollback with "One release back"', () => {
+  const productionTags = [
+    { name: "prod-2026-12-01-1", commit: "b2b2b2b" },
+    { name: "prod-2026-12-02-1", commit: "c3c3c3c" },
+    { name: "prod-2026-12-03-1", commit: "d4d4d4d" },
+  ];
+
+  it("deploys the Production Tag just before the one that Production runs, and creates no new tag", () => {
+    const decision = decidePromote({
+      choice: "One release back",
+      tagText: "",
+      stagingDeploys: [],
+      productionTags,
+      productionVersion: "prod-2026-12-03-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "c3c3c3c",
+      existingTag: "prod-2026-12-02-1",
+      newTag: null,
+      notes: [],
+    });
+  });
+
+  it("walks back a second release when Production already runs the release before", () => {
+    const decision = decidePromote({
+      choice: "One release back",
+      tagText: "",
+      stagingDeploys: [],
+      productionTags,
+      productionVersion: "prod-2026-12-02-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "b2b2b2b",
+      existingTag: "prod-2026-12-01-1",
+      newTag: null,
+      notes: [],
+    });
+  });
+
+  it("refuses when Production runs the oldest Production Tag", () => {
+    const decision = decidePromote({
+      choice: "One release back",
+      tagText: "",
+      stagingDeploys: [],
+      productionTags,
+      productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "prod-2026-12-01-1 is the oldest Production Tag." });
+  });
+
+  it("skips a stray prod- tag that isn't a Production Tag, so the oldest Production Tag has none before it", () => {
+    const decision = decidePromote({
+      choice: "One release back",
+      tagText: "",
+      stagingDeploys: [],
+      productionTags: [{ name: "prod-test", commit: "e5e5e5e" }, ...productionTags],
+      productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "prod-2026-12-01-1 is the oldest Production Tag." });
+  });
+
+  it("refuses when Production runs an untagged commit after a laptop deploy", () => {
+    const decision = decidePromote({
+      choice: "One release back",
+      tagText: "",
+      stagingDeploys: [],
+      productionTags,
+      productionVersion: "prod-2026-12-03-1-2-ge5e5e5e",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "refuse",
+      message: "Production runs prod-2026-12-03-1-2-ge5e5e5e, which has no Production Tag. Choose The tag below.",
+    });
+  });
+
+  it("refuses when Production's version.json can't be read", () => {
+    const decision = decidePromote({
+      choice: "One release back",
+      tagText: "",
+      stagingDeploys: [],
+      productionTags,
+      productionVersion: null,
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "Can't read https://todos.msemko.com/version.json." });
+  });
+
+  it('leaves "The tag below" working when Production\'s version.json can\'t be read', () => {
+    const decision = decidePromote({
+      choice: "The tag below",
+      tagText: "prod-2026-12-01-1",
+      stagingDeploys: [],
+      productionTags,
+      productionVersion: null,
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "b2b2b2b",
+      existingTag: "prod-2026-12-01-1",
+      newTag: null,
+      notes: [],
+    });
+  });
+
+  it("sorts the Production Tags of a day by their number as a number, so prod-2026-12-03-10 comes after -9", () => {
+    const decision = decidePromote({
+      choice: "One release back",
+      tagText: "",
+      stagingDeploys: [],
+      // The order of git for-each-ref, which sorts the names as text.
+      productionTags: [
+        { name: "prod-2026-12-03-1", commit: "c3c3c3c" },
+        { name: "prod-2026-12-03-10", commit: "f6f6f6f" },
+        { name: "prod-2026-12-03-9", commit: "e5e5e5e" },
+      ],
+      productionVersion: "prod-2026-12-03-10",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "e5e5e5e",
+      existingTag: "prod-2026-12-03-9",
+      newTag: null,
+      notes: [],
+    });
+  });
+
+  it("refuses when Production runs a bare commit, deployed before any Production Tag", () => {
+    const decision = decidePromote({
+      choice: "One release back",
+      tagText: "",
+      stagingDeploys: [],
+      productionTags,
+      productionVersion: "a1a1a1a",
+      now: new Date("2026-12-04T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "refuse",
+      message: "Production runs a1a1a1a, which has no Production Tag. Choose The tag below.",
     });
   });
 });

@@ -11,6 +11,7 @@ on:
         type: choice
         options:
           - Staging's commit
+          - One release back
           - The tag below
         default: Staging's commit
       tag:

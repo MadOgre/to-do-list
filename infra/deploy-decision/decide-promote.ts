@@ -119,7 +119,7 @@ const readProductionVersion = async (): Promise<string | null> => {
 
 const readChoice = (): PromoteChoice => {
   const choice = readVariable("CHOICE");
-  if (choice !== "Staging's commit" && choice !== "The tag below") {
+  if (choice !== "Staging's commit" && choice !== "One release back" && choice !== "The tag below") {
     throw new Error(`Unknown choice "${choice}" in the environment variable CHOICE`);
   }
   return choice;

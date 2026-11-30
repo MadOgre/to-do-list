@@ -257,7 +257,7 @@ Other constraints:
 - "One release back" learns what Production runs from `https://todos.msemko.com/version.json` (ADR 0009), because that file also sees a laptop deploy.
 - Every Promote and every Rollback checks out the commit, runs `pnpm install --frozen-lockfile` and `pnpm build`, and deploys the result. One path then works for every tag of any age. The lockfile pins every package, and the build has no Environment-specific settings (ADR 0005).
 - The job runs `pnpm deploy:prod`, with the same two Terraform variables as the Staging job. The guard runs inside the script, so the workflow has no second guard.
-- The Production Tag's name is `prod-<date>-<number>`, such as `prod-2026-12-01-1`. The number counts the Promotes of that day, and the date is the UTC date.
+- The Production Tag's name is `prod-<date>-<number>`, such as `prod-2026-12-01-1`. The number counts the Promotes of that day, and the date is the UTC date. Promote ignores a `prod-*` tag that doesn't match `prod-YYYY-MM-DD-N`: the tag counts in no sort, no numbering and no lookup.
 - The GitHub environment `production` has no required reviewer. The Promote button is the deliberate act.
 - A `concurrency` group lets one Production deploy run at a time, with no cancel of the running deploy.
 

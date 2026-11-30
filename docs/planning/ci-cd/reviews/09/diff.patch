@@ -1,0 +1,297 @@
+diff --git a/.github/workflows/promote.yml b/.github/workflows/promote.yml
+index 0545c7b..8f21c1b 100644
+--- a/.github/workflows/promote.yml
++++ b/.github/workflows/promote.yml
+@@ -11,6 +11,7 @@ on:
+         type: choice
+         options:
+           - Staging's commit
++          - One release back
+           - The tag below
+         default: Staging's commit
+       tag:
+diff --git a/docs/ci-cd.md b/docs/ci-cd.md
+index 3224dac..454cdb3 100644
+--- a/docs/ci-cd.md
++++ b/docs/ci-cd.md
+@@ -88,7 +88,7 @@ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` p
+ 
+ ## Promote
+ 
+-`.github/workflows/promote.yml` deploys the commit that Staging runs to Production, or does a Rollback to an earlier Production Tag. To start it, open the **Actions** tab, choose **Promote**, and click **Run workflow**. The form has the drop-down "What to deploy", with two choices today: "Staging's commit" (the default) and "The tag below". A text field under the drop-down holds the Production Tag for "The tag below". The run's title in the Actions tab is "Promote: `<choice>`".
++`.github/workflows/promote.yml` deploys the commit that Staging runs to Production, or does a Rollback to an earlier Production Tag. To start it, open the **Actions** tab, choose **Promote**, and click **Run workflow**. The form has the drop-down "What to deploy", with three choices: "Staging's commit" (the default), "One release back" and "The tag below". A text field under the drop-down holds the Production Tag for "The tag below". The run's title in the Actions tab is "Promote: `<choice>`".
+ 
+ - **Staging's commit.** Before the AWS login, the job reads the runs of the Staging deploy through the GitHub API, newest first. A cancelled run and a run that skipped (a re-run of an old commit) don't count. The job deploys the commit of the last Staging deploy that passed, even when a newer one still runs. The run's summary then says that a newer Staging deploy was still running.
+ - **Refusals.** The run fails before it reaches AWS, in four cases, checked in this order. Only the first one that is true shows:
+@@ -96,6 +96,11 @@ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` p
+   - The newest finished Staging deploy failed: "The newest Staging deploy, for d4d4d4d, failed. Fix Staging first, or choose The tag below."
+   - No Staging deploy ever passed: "No Staging deploy has passed yet."
+   - Production already runs that commit: "Production already runs c3c3c3c (prod-2026-12-01-1)." The job reads what Production runs from `https://todos.msemko.com/version.json`. When the file can't be read, the job skips this check, deploys, and says so in the run's summary.
++- **One release back: a Rollback.** To go back one release, choose "One release back", and leave the text field empty. The job reads what Production runs from `https://todos.msemko.com/version.json`, so it also sees a laptop deploy. It deploys the Production Tag just before that one, by the date and then by the number, so `prod-2026-12-03-10` comes after `prod-2026-12-03-9`. Each click goes back one more release. A Rollback creates no tag, and Staging doesn't change. The run fails before it reaches AWS in four cases:
++  - The text field isn't empty: "The text field is only for The tag below. Empty the field, or choose The tag below."
++  - `/version.json` can't be read, such as a `503` answer or a file that isn't valid JSON: "Can't read https://todos.msemko.com/version.json." "Staging's commit" and "The tag below" still work.
++  - Production runs a commit with no Production Tag, such as after a laptop deploy: "Production runs prod-2026-12-03-1-2-ge5e5e5e, which has no Production Tag. Choose The tag below."
++  - Production runs the oldest Production Tag: "prod-2026-12-01-1 is the oldest Production Tag."
+ - **The tag below: a Rollback.** To go back to an earlier release, choose "The tag below", and type its Production Tag, such as `prod-2026-12-01-1`, in the text field. The Production Tags are on the repo's **Tags** page, and `git tag --list "prod-*"` lists them on the laptop. The job deploys the tag's commit, and `/version.json` then shows that tag. A Rollback creates no tag, and Staging doesn't change. A Rollback to the tag that Production already runs deploys that tag again: the refusal "Production already runs …" belongs to "Staging's commit" only. The run fails before it reaches AWS in two cases:
+   - The text field is empty: "Type a Production Tag in the text field."
+   - The text isn't a Production Tag: "v1.0 isn't a Production Tag."
+diff --git a/docs/structure.md b/docs/structure.md
+index 71c1924..c3e7dc3 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -74,6 +74,7 @@ to-do-list/
+ │       │                   OIDC; one deploy at a time; a re-run of a commit that isn't the newest
+ │       │                   master skips before the AWS login; see docs/ci-cd.md
+ │       └── promote.yml     Promote: the Run workflow button deploys Staging's commit, or does a Rollback
++│                           one release back from what /version.json shows ("One release back"), or
+ │                           to the Production Tag in the text field ("The tag below"), to Production
+ │                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
+ │                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
+@@ -480,7 +481,9 @@ to-do-list/
+     │   │                   or refuses with the message of rule 11, and names the next Production Tag
+     │   │                   (UTC date) for a commit with none; "The tag below" deploys the commit of
+     │   │                   the Production Tag in the text field, with no new tag, or refuses with the
+-    │   │                   message of rule 20
++    │   │                   message of rule 20; "One release back" deploys the Production Tag just
++    │   │                   before the one in /version.json (by date, then number), with no new tag,
++    │   │                   or refuses
+     │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
+     │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
+     │   │                   summary, and the outcome (deploy or skip) to the step's outputs
+diff --git a/infra/deploy-decision/decide-promote.ts b/infra/deploy-decision/decide-promote.ts
+index a8d3c05..d1faa75 100644
+--- a/infra/deploy-decision/decide-promote.ts
++++ b/infra/deploy-decision/decide-promote.ts
+@@ -119,7 +119,7 @@ const readProductionVersion = async (): Promise<string | null> => {
+ 
+ const readChoice = (): PromoteChoice => {
+   const choice = readVariable("CHOICE");
+-  if (choice !== "Staging's commit" && choice !== "The tag below") {
++  if (choice !== "Staging's commit" && choice !== "One release back" && choice !== "The tag below") {
+     throw new Error(`Unknown choice "${choice}" in the environment variable CHOICE`);
+   }
+   return choice;
+diff --git a/infra/deploy-decision/deploy-decision.ts b/infra/deploy-decision/deploy-decision.ts
+index 965f14a..a35e3fe 100644
+--- a/infra/deploy-decision/deploy-decision.ts
++++ b/infra/deploy-decision/deploy-decision.ts
+@@ -134,7 +134,7 @@ export const decideStagingsCommitPromote = ({
+ };
+ 
+ // The choices of the drop-down "What to deploy" on the Promote form.
+-export type PromoteChoice = "Staging's commit" | "The tag below";
++export type PromoteChoice = "Staging's commit" | "One release back" | "The tag below";
+ 
+ interface PromoteFacts extends StagingsCommitFacts {
+   choice: PromoteChoice;
+@@ -154,6 +154,46 @@ const decideTagBelowPromote = (tagText: string, productionTags: ProductionTag[])
+   return { outcome: "deploy", commit: tag.commit, existingTag: tag.name, newTag: null, notes: [] };
+ };
+ 
++// "prod-2026-12-03-10" holds the date "2026-12-03" and the number 10.
++const releaseOf = (tag: ProductionTag): { date: string; number: number } => {
++  const [, date = "", number = ""] = /^prod-(\d{4}-\d{2}-\d{2})-(\d+)$/.exec(tag.name) ?? [];
++  return { date, number: Number(number) };
++};
++
++// Oldest first: by the date, then by the number as a number, so prod-2026-12-03-10 comes after prod-2026-12-03-9.
++// An ISO date sorts correctly as text.
++const byRelease = (first: ProductionTag, second: ProductionTag): number => {
++  const firstRelease = releaseOf(first);
++  const secondRelease = releaseOf(second);
++  if (firstRelease.date !== secondRelease.date) {
++    return firstRelease.date.localeCompare(secondRelease.date);
++  }
++  return firstRelease.number - secondRelease.number;
++};
++
++// A Rollback to the Production Tag just before the one that Production runs, so it creates no tag.
++const decideOneReleaseBackPromote = (
++  productionVersion: string | null,
++  productionTags: ProductionTag[],
++): PromoteDeploy | Refusal => {
++  if (productionVersion === null) {
++    return { outcome: "refuse", message: `Can't read ${productionVersionUrl}.` };
++  }
++  const releases = productionTags.toSorted(byRelease);
++  const runningIndex = releases.findIndex((tag) => tag.name === productionVersion);
++  if (runningIndex === -1) {
++    return {
++      outcome: "refuse",
++      message: `Production runs ${productionVersion}, which has no Production Tag. Choose The tag below.`,
++    };
++  }
++  const releaseBefore = releases[runningIndex - 1];
++  if (releaseBefore === undefined) {
++    return { outcome: "refuse", message: `${productionVersion} is the oldest Production Tag.` };
++  }
++  return { outcome: "deploy", commit: releaseBefore.commit, existingTag: releaseBefore.name, newTag: null, notes: [] };
++};
++
+ export const decidePromote = ({ choice, tagText, ...facts }: PromoteFacts): PromoteDeploy | Refusal => {
+   if (choice === "The tag below") {
+     return decideTagBelowPromote(tagText, facts.productionTags);
+@@ -164,5 +204,8 @@ export const decidePromote = ({ choice, tagText, ...facts }: PromoteFacts): Prom
+       message: "The text field is only for The tag below. Empty the field, or choose The tag below.",
+     };
+   }
++  if (choice === "One release back") {
++    return decideOneReleaseBackPromote(facts.productionVersion, facts.productionTags);
++  }
+   return decideStagingsCommitPromote(facts);
+ };
+diff --git a/infra/tests/deploy-decision.test.ts b/infra/tests/deploy-decision.test.ts
+index 6898694..0a7fae3 100644
+--- a/infra/tests/deploy-decision.test.ts
++++ b/infra/tests/deploy-decision.test.ts
+@@ -332,3 +332,150 @@ describe('A Rollback with "The tag below"', () => {
+     });
+   });
+ });
++
++describe('A Rollback with "One release back"', () => {
++  const productionTags = [
++    { name: "prod-2026-12-01-1", commit: "b2b2b2b" },
++    { name: "prod-2026-12-02-1", commit: "c3c3c3c" },
++    { name: "prod-2026-12-03-1", commit: "d4d4d4d" },
++  ];
++
++  it("deploys the Production Tag just before the one that Production runs, and creates no new tag", () => {
++    const decision = decidePromote({
++      choice: "One release back",
++      tagText: "",
++      stagingDeploys: [],
++      productionTags,
++      productionVersion: "prod-2026-12-03-1",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "c3c3c3c",
++      existingTag: "prod-2026-12-02-1",
++      newTag: null,
++      notes: [],
++    });
++  });
++
++  it("walks back a second release when Production already runs the release before", () => {
++    const decision = decidePromote({
++      choice: "One release back",
++      tagText: "",
++      stagingDeploys: [],
++      productionTags,
++      productionVersion: "prod-2026-12-02-1",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "b2b2b2b",
++      existingTag: "prod-2026-12-01-1",
++      newTag: null,
++      notes: [],
++    });
++  });
++
++  it("refuses when Production runs the oldest Production Tag", () => {
++    const decision = decidePromote({
++      choice: "One release back",
++      tagText: "",
++      stagingDeploys: [],
++      productionTags,
++      productionVersion: "prod-2026-12-01-1",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({ outcome: "refuse", message: "prod-2026-12-01-1 is the oldest Production Tag." });
++  });
++
++  it("refuses when Production runs an untagged commit after a laptop deploy", () => {
++    const decision = decidePromote({
++      choice: "One release back",
++      tagText: "",
++      stagingDeploys: [],
++      productionTags,
++      productionVersion: "prod-2026-12-03-1-2-ge5e5e5e",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "refuse",
++      message: "Production runs prod-2026-12-03-1-2-ge5e5e5e, which has no Production Tag. Choose The tag below.",
++    });
++  });
++
++  it("refuses when Production's version.json can't be read", () => {
++    const decision = decidePromote({
++      choice: "One release back",
++      tagText: "",
++      stagingDeploys: [],
++      productionTags,
++      productionVersion: null,
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({ outcome: "refuse", message: "Can't read https://todos.msemko.com/version.json." });
++  });
++
++  it('leaves "The tag below" working when Production\'s version.json can\'t be read', () => {
++    const decision = decidePromote({
++      choice: "The tag below",
++      tagText: "prod-2026-12-01-1",
++      stagingDeploys: [],
++      productionTags,
++      productionVersion: null,
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "b2b2b2b",
++      existingTag: "prod-2026-12-01-1",
++      newTag: null,
++      notes: [],
++    });
++  });
++
++  it("sorts the Production Tags of a day by their number as a number, so prod-2026-12-03-10 comes after -9", () => {
++    const decision = decidePromote({
++      choice: "One release back",
++      tagText: "",
++      stagingDeploys: [],
++      // The order of git for-each-ref, which sorts the names as text.
++      productionTags: [
++        { name: "prod-2026-12-03-1", commit: "c3c3c3c" },
++        { name: "prod-2026-12-03-10", commit: "f6f6f6f" },
++        { name: "prod-2026-12-03-9", commit: "e5e5e5e" },
++      ],
++      productionVersion: "prod-2026-12-03-10",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "e5e5e5e",
++      existingTag: "prod-2026-12-03-9",
++      newTag: null,
++      notes: [],
++    });
++  });
++
++  it("refuses when Production runs a bare commit, deployed before any Production Tag", () => {
++    const decision = decidePromote({
++      choice: "One release back",
++      tagText: "",
++      stagingDeploys: [],
++      productionTags,
++      productionVersion: "a1a1a1a",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "refuse",
++      message: "Production runs a1a1a1a, which has no Production Tag. Choose The tag below.",
++    });
++  });
++});

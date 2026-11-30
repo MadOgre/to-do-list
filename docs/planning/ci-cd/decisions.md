@@ -503,3 +503,4 @@ Everything else, the builder decides alone.
 - **The CI/CD doc gives the update command.** A changed `master.json` goes to GitHub with `gh api --method PUT repos/MadOgre/to-do-list/rulesets/<id>`. The doc says how to find the id.
 - **The Staging run title shows the full commit.** Source: ticket 04, 2026-11-30. A `run-name` expression can't shorten the hash, and GitHub shows the short commit in the run list.
 - **No refusal for an unpushed Production Tag.** Source: ticket 07, 2026-11-30. After a failed tag push, the developer pushes the tag by hand, as `docs/ci-cd.md` says. Promote doesn't detect a `/version.json` tag that GitHub doesn't have.
+- **Promote ignores a malformed `prod-*` tag.** Source: ticket 09, 2026-11-30. A tag that doesn't match `prod-YYYY-MM-DD-N` counts in no sort, no numbering and no lookup, so a stray tag can't block or misdirect a deploy.
