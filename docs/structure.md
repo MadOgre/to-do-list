@@ -23,7 +23,8 @@ to-do-list/
 │                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm verify
 │                           (the full check before a PR: install, lint, typecheck, build, test and
 │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
-│                           pnpm db:reset (the API's Reset Local Database), pnpm deploy:dev (build
+│                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
+│                           API's Seed Staging), pnpm deploy:dev (build
 │                           the API, then terraform apply in infra/envs/dev), pnpm deploy:staging
 │                           (build every package, terraform apply in infra/envs/staging, then
 │                           bin/upload-staging-site.sh), and the tools every package shares
@@ -244,7 +245,7 @@ to-do-list/
 │   │                       Vitest), and its scripts: dev (runs dev:server, the API's dev server, and
 │   │                       dev:db, DynamoDB Local on port 8000 with telemetry off, side by side),
 │   │                       typecheck, lint,
-│   │                       invoke, db:reset, bundle, build, test
+│   │                       invoke, db:reset, seed:staging, bundle, build, test
 │   ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers src/,
 │   │                       dev/, tests/ and vitest.config.ts
 │   ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
@@ -312,6 +313,9 @@ to-do-list/
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
 │   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or staging,
 │   │   │                   and with staging warns when you're not logged in to AWS
+│   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
+│   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
+│   │   │                   "Not logged in to AWS" message
 │   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local or staging, or
 │   │   │                   throws "DATABASE must be local or staging (see .env.example)"
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
@@ -321,10 +325,14 @@ to-do-list/
 │   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
 │   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
 │   │   │                   isn't running
+│   │   ├── seed-staging.ts  Seed Staging (pnpm seed:staging): checks the AWS login and the table
+│   │   │                   tdl-staging-todos, asks for exactly yes, then deletes every Todo in the
+│   │   │                   table and writes the Seed; exports the warning and the confirmation step,
+│   │   │                   which returns "Stopped. Nothing changed." for anything but exactly yes
 │   │   ├── seeds/
 │   │   │   ├── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
 │   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName): writes every Todo of the
-│   │   │                   Seed and returns how many it wrote; Reset Local Database calls it
+│   │   │                   Seed and returns how many it wrote; Reset Local Database and Seed Staging call it
 │   │   └── sample-events/  sample API Gateway events for pnpm invoke, one folder per resource.
 │   │       │               The dev server doesn't restart when one changes
 │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
@@ -339,8 +347,12 @@ to-do-list/
 │       │                     in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
 │       │                     it, and a stand-in KeyValueStore
 │       ├── database/
+│       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
+│       │   │                 AWS rejects count as not logged in, other AWS errors don't
 │       │   ├── dev-database.test.ts   the DATABASE check: local and staging pass, anything else throws
-│       │   └── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
+│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
+│       │   └── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
+│       │                     yes continues, anything else prints "Stopped. Nothing changed."
 │       ├── router/
 │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
 │       └── resources/

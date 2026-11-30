@@ -17,6 +17,7 @@
     "verify": "pnpm install && pnpm lint && pnpm typecheck && pnpm build && pnpm test && node scripts/check-infra.js",
     "check:dev-start": "node scripts/check-dev-start.js",
     "db:reset": "pnpm --filter @to-do-list/api db:reset",
+    "seed:staging": "pnpm --filter @to-do-list/api seed:staging",
     "deploy:dev": "pnpm --filter @to-do-list/api build && terraform -chdir=infra/envs/dev apply",
     "deploy:staging": "pnpm build && terraform -chdir=infra/envs/staging apply && bin/upload-staging-site.sh"
   },

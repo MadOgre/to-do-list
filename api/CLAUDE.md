@@ -29,4 +29,6 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
 | How the dev server differs from Lambda | `docs/local-development.md` |
 | Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`), `dev/sample-events/` |
 | Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
+| Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
+| Recognize a missing or rejected AWS login in the dev tools | `dev/aws-credentials-error.ts` (`isCredentialsError`) |
 | Test a route handler | `tests/resources/<resource>/route-handlers/<name>.test.ts`, with `tests/fixtures/events.ts` |

@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 
 import { handler } from "../src/index.ts";
 import { type HttpMethod, routes } from "../src/router/routes.ts";
+import { isCredentialsError } from "./aws-credentials-error.ts";
 import { devDatabase } from "./dev-database.ts";
 import { makeLocalContext } from "./local-context.ts";
 
@@ -31,12 +32,6 @@ if (usesAws) {
     console.error(NOT_LOGGED_IN_MESSAGE);
   }
 }
-
-// A login can also end while the server runs. These errors say so:
-// the first when credentials can't be loaded, the others when AWS rejects them.
-const CREDENTIALS_ERROR_NAMES = ["CredentialsProviderError", "ExpiredTokenException", "UnrecognizedClientException"];
-
-const isCredentialsError = (error: unknown) => error instanceof Error && CREDENTIALS_ERROR_NAMES.includes(error.name);
 
 type ExpressMethod = "get" | "put" | "post" | "delete" | "patch";
 
@@ -168,6 +163,7 @@ app.use((req: Request, res: Response) => {
 
 // The function threw: API Gateway answers 500, and the error is only in the logs.
 // Express treats a function as an error handler only when it takes four parameters, so `next` stays unused.
+// A login can also end while the server runs: isCredentialsError recognizes the errors that say so.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
   if (usesAws && isCredentialsError(error)) {

@@ -80,6 +80,25 @@ The reset works whether `pnpm dev` runs or not. If DynamoDB Local runs already, 
 
 The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials, whatever `DATABASE` says. So the reset never changes a table in AWS. It reads the table's name from `TODOS_TABLE` in `.env`.
 
+## Seed Staging
+
+`pnpm seed:staging`, from the repo root, deletes every Todo in the AWS table `tdl-staging-todos`, then writes the six Demo Todos from `api/dev/seeds/todos.ts`, with their fixed IDs. It changes Staging's real data, so it asks first. Each run leaves the same six Todos, with the same IDs.
+
+1. Run `aws login` first. Seed Staging uses your AWS login and the real DynamoDB in `us-east-1`, whatever `DATABASE` and `TODOS_TABLE` in `.env` say. It names `tdl-staging-todos` itself.
+2. Run `pnpm seed:staging`. It prints "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:".
+3. Type `yes`, then press Enter. Seed Staging prints "Deleted N Todos. Wrote 6 Todos.", where N is the number of Todos that it deleted.
+
+Only exactly `yes` continues. Anything else, such as `y`, `YES`, `yes ` with a space or an empty line, prints "Stopped. Nothing changed.", and the table stays as it was.
+
+Seed Staging stops with exit code 1, before the warning, and deletes nothing in these cases:
+
+- You aren't logged in to AWS: "Not logged in to AWS. Run aws login, then run pnpm seed:staging again."
+- Staging isn't deployed: "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first."
+
+On any other error, Seed Staging prints the AWS SDK's message, prints no counts, and exits with code 1. If the error comes after `yes`, for example a network drop, Staging can hold fewer Todos. Run `pnpm seed:staging` again to get the six Demo Todos.
+
+`pnpm db:reset` is a separate command, and never reaches AWS.
+
 ## End-to-end tests
 
 `pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local`. So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
