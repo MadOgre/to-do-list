@@ -7,7 +7,7 @@ How to check work in this repo before a commit and before a PR. When a skill say
 Check only the files that the commit holds:
 
 1. Lint the committed files: `pnpm exec eslint <files>`. ESLint lints each file with its own package's config, so one command covers the root and every package. Leave out the files that ESLint doesn't lint, such as Markdown and JSON.
-2. Type-check each package that holds a committed `.ts` or `.tsx` file: `pnpm --filter @to-do-list/<package> typecheck`, where `<package>` is `frontend`, `api`, `common` or `e2e`. TypeScript can't check single files with the package's settings, so this step checks the whole package. The root's own files are JavaScript and have no type check.
+2. Type-check each package that holds a committed `.ts` or `.tsx` file: `pnpm --filter @to-do-list/<package> typecheck`, where `<package>` is `frontend`, `api`, `common`, `e2e` or `infra`. TypeScript can't check single files with the package's settings, so this step checks the whole package. The root's own files are JavaScript and have no type check.
 3. For each problem, either fix it, or tell the developer in chat why it can wait. Commit only after one of the two.
 
 When the commit holds no file that ESLint or TypeScript checks, such as a commit of docs only, skip these steps.

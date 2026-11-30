@@ -317,12 +317,6 @@ to-do-list/
 │   │               │                             such Todo
 │   │               └── clear-completed-todos.ts  DELETE /api/todos?completed=true: deletes every Completed
 │   │                                             Todo
-│   ├── cloudfront-function/  code that runs in CloudFront, not in Lambda; not part of the bundle
-│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): when
-│   │                       basic_auth_enabled is on, answers 401 without the Staging Password from the
-│   │                       KeyValueStore; then sends a page path without a file extension to
-│   │                       /index.html, and passes /api/ paths and file paths on unchanged; Terraform
-│   │                       fills ${basic_auth_enabled} with templatefile()
 │   ├── dev/                the tools that run only on your machine, never in Lambda
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
 │   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, staging
@@ -354,15 +348,10 @@ to-do-list/
 │   │       │               The dev server doesn't restart when one changes
 │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
 │   │                       and clear-completed-todos-missing-query.json
-│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/, and
-│       │                   cloudfront-function/. No test
+│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
 │       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
 │       ├── fixtures/
 │       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
-│       ├── cloudfront-function/
-│       │   └── viewer-request.test.ts   the function's Staging Password check and path rewrites, run
-│       │                     in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
-│       │                     it, and a stand-in KeyValueStore
 │       ├── database/
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
@@ -435,11 +424,27 @@ to-do-list/
 │       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
 │                           lasts after a reload
 │
-└── infra/                  Terraform, one folder per separate configuration.
+└── infra/                  Terraform, one folder per separate configuration, and the package
+    │                       @to-do-list/infra for the CloudFront Function's test.
     │                       Each has its own state and is planned and applied on its own.
     │
     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
     │                       setting
+    │
+    ├── package.json        the package @to-do-list/infra, for the CloudFront Function's test: its tools
+    │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
+    │                       test. It has no dev and no build
+    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers tests/ and
+    │                       vitest.config.ts, not the function's file
+    ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
+    │                       each test
+    ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+    │                       rules for .ts files, and Node globals; lints the function's file too, and
+    │                       skips the .terraform/ folders
+    ├── tests/
+    │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
+    │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
+    │                       it, and a stand-in KeyValueStore
     │
     ├── bootstrap/          the S3 bucket that holds the other configurations' state
     │   ├── main.tf                 state kept in a local file, which git ignores
@@ -470,9 +475,15 @@ to-do-list/
     │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
     │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
     │       │                       response); the CloudFront Function, made from
-    │       │                       api/cloudfront-function/viewer-request.js on the viewer request; and
+    │       │                       cloudfront-site-gate.js on the viewer request; and
     │       │                       the empty KeyValueStore for the Staging Password, only when
     │       │                       basic_auth_enabled is on
+    │       ├── cloudfront-site-gate.js   the CloudFront Function (cloudfront-js-2.0), which runs in
+    │       │                       CloudFront, not in Lambda: when basic_auth_enabled is on, answers 401
+    │       │                       without the Staging Password from the KeyValueStore; then sends a page
+    │       │                       path without a file extension to /index.html, and passes /api/ paths
+    │       │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled}
+    │       │                       with templatefile()
     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
     │       │                       its DNS validation record and the alias record to the distribution,
     │       │                       in the existing zone, which Terraform only looks up

@@ -234,6 +234,27 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@26.6.6)(jsdom@31.0.1)(vite@8.3.1(@types/node@26.6.6)(esbuild@0.28.2)(sass-embedded@1.105.0)(sass@1.105.0))
 
+  infra:
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.6
+      eslint:
+        specifier: 'catalog:'
+        version: 10.11.0
+      globals:
+        specifier: 'catalog:'
+        version: 17.12.0
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      typescript-eslint:
+        specifier: 'catalog:'
+        version: 8.70.1(eslint@10.11.0)(typescript@6.0.3)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@26.6.6)(jsdom@31.0.1)(vite@8.3.1(@types/node@26.6.6)(esbuild@0.28.2)(sass-embedded@1.105.0)(sass@1.105.0))
+
 packages:
 
   '@adobe/css-tools@4.5.0':

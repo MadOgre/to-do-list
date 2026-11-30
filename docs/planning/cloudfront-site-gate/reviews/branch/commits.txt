@@ -1,0 +1,3 @@
+8ab1d8c Update the docs for the moved CloudFront Function, and drop its observation
+e870b5a Move the CloudFront Function and its test to infra/, as the package @to-do-list/infra
+eafad67 Add planning docs for cloudfront-site-gate

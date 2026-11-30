@@ -1,0 +1,15 @@
+docs/agents/verification.md
+docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md
+docs/planning/observations.md
+docs/structure.md
+eslint.config.js
+infra/CLAUDE.md
+infra/eslint.config.js
+infra/modules/app/cloudfront-site-gate.js
+infra/modules/app/site.tf
+infra/package.json
+infra/tests/cloudfront-site-gate.test.ts
+infra/tsconfig.json
+infra/vitest.config.ts
+pnpm-lock.yaml
+pnpm-workspace.yaml
