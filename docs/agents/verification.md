@@ -27,7 +27,7 @@ Run the full set:
 - `pnpm typecheck`: every package
 - `pnpm build`: the frontend and the API's bundle
 - `pnpm test`: every package's unit tests (not the end-to-end tests: `e2e` has no `test` script)
-- `scripts/check-infra.js`: when the branch changes `infra/`, `terraform fmt -check -recursive infra`, then `terraform validate` in each folder with a changed `.tf` file
+- `scripts/check-infra.js`: when the branch changes `infra/`, `terraform fmt -check -recursive infra`, then `terraform init -backend=false` and `terraform validate` in each folder with a changed `.tf` file. The init needs no AWS login and touches no state
 
 `pnpm check:dev-start` (`scripts/check-dev-start.js`) starts `pnpm dev` without the agent variables, waits until the frontend answers on port 9000 and the API on port 3000, and then stops every process it started by process ID. It refuses to start when one of the ports already answers. `pnpm verify` doesn't include it, because CI will run `pnpm verify`, and CI has no use for a dev server.
 

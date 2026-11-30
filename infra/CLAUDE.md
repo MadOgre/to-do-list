@@ -8,6 +8,7 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | `account/` | The monthly cost budget and its email alerts | S3, `account/terraform.tfstate` |
 | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
 | `envs/dev/` | The dev environment: uses `modules/app` once and sets the tags | S3, `envs/dev/terraform.tfstate` |
+| `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on, and sets the tags | S3, `envs/staging/terraform.tfstate` |
 
 ## Where to find, in `modules/app/`
 
@@ -21,6 +22,13 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | Routes (one per entry in `api/routes.json`) | `aws_apigatewayv2_route.api` in `main.tf` |
 | Throttling and the access log format | `aws_apigatewayv2_stage.default` in `main.tf` |
 | Log retention | `aws_cloudwatch_log_group.api`, `aws_cloudwatch_log_group.api_access` in `main.tf` |
+| The site bucket, which holds the built frontend, and its public access block | `aws_s3_bucket.site`, `aws_s3_bucket_public_access_block.site` in `site.tf` |
+| Who can read the site bucket (only the distribution, through Origin Access Control) | `aws_s3_bucket_policy.site`, `aws_cloudfront_origin_access_control.site` in `site.tf` |
+| The distribution: its origin, cache policy, viewer protocol policy and price class | `aws_cloudfront_distribution.site` in `site.tf` |
+| The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+| The KeyValueStore that holds the Staging Password | `aws_cloudfront_key_value_store.password` in `site.tf` |
+| The password check on or off | `variable "basic_auth_enabled"` in `variables.tf` |
 
 - `pnpm deploy:dev` (repo root) builds the API, then runs `terraform apply` in `envs/dev/`.
+- `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-staging-site.sh`, which uploads `frontend/dist/` to the site bucket and invalidates the distribution. See `docs/local-development.md`.
 - `modules/app/dynamodb.tf` holds one DynamoDB table per resource. A new resource adds its table there. See `docs/adding-and-removing-resources.md`.

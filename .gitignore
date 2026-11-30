@@ -37,6 +37,10 @@ e2e/playwright-report/
 # Terraform's working folder: downloaded providers (hundreds of MB), caches
 .terraform/
 
+# The lock file that terraform init writes in a module folder, when scripts/check-infra.js validates the module. Only the
+# root configurations (infra/account, infra/bootstrap, infra/envs/*) commit a lock file
+infra/modules/**/.terraform.lock.hcl
+
 # State files: Terraform's record of what it made. Can hold secrets in plain text
 *.tfstate
 *.tfstate.*

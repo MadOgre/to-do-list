@@ -382,7 +382,7 @@ A rerun after a failed upload or invalidation finishes the job: Terraform shows 
 
 | Scenario | Given | Then |
 | --- | --- | --- |
-| A failed invalidation | the invalidation fails, then you run `pnpm deploy:staging` again | Terraform shows "No changes", the upload copies nothing new, and the invalidation runs |
+| A failed invalidation | the invalidation fails, then you run `pnpm deploy:staging` again | Terraform shows "No changes", the upload copies no changed file, and the invalidation runs |
 | A removed file | the new build no longer has `assets/old-a1b2.js` | the upload deletes `assets/old-a1b2.js` from the bucket |
 
 ### Rule 13: Visitors get the new version within minutes
@@ -473,6 +473,9 @@ After the last step of the feature, dev's resources are gone from AWS, and `pnpm
 - **Source:** questions-round-04.md, Q2. The developer kept all ten values.
 - **The user name:** the function checks only the password. Any user name works, also an empty one.
 - **The password's characters:** the function decodes the Basic credentials as UTF-8, so a non-ASCII Staging Password works (ruling 02, during `/forge:implement`).
+- **The site in dev:** the shared module adds the site to dev too. Nobody deploys dev before ticket 08 removes it (ruling 03, during `/forge:implement`).
+- **The infra check:** `scripts/check-infra.js` runs `terraform init -backend=false` before `terraform validate` in each folder (ruling 03, during `/forge:implement`).
+- **The rerun upload:** a rerun may upload `index.html` and the root files again with the same content. Only a changed file counts as new (ruling 03, during `/forge:implement`).
 - **The KeyValueStore key:** `password`.
 - **The 401 page:** the sign-in box says "Staging". After Cancel, the page shows the plain text "Staging needs a password."
 - **Caching of the frontend:** the deploy uploads `index.html` with `Cache-Control: no-cache`. Browsers and CloudFront keep the fingerprinted files in `/assets/` for one year.

@@ -1,6 +1,6 @@
 # 03 - `pnpm deploy:staging` puts the site online behind the Staging Password
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 02
 **Model:** opus
 **Skills:** `signing-in-to-aws` for an expired AWS session during `terraform plan -lock=false`
@@ -48,30 +48,49 @@ Seam 1: a manual check on real AWS. Each step that changes AWS waits for the dev
 
 ### Rules 1 to 3: the Staging Password
 
-- [ ] **Plain HTTP**: given a fresh browser opens `http://<site>/`; then CloudFront redirects to `https://<site>/`, and the browser then shows its sign-in box, named "Staging".
+- [x] **Plain HTTP**: given a fresh browser opens `http://<site>/`; then CloudFront redirects to `https://<site>/`, and the browser then shows its sign-in box, named "Staging".
 
 ### Rules 5 to 8: the paths
 
-- [ ] **The bucket's own URL**: given `https://<bucket>.s3.amazonaws.com/index.html`; then 403, "Access Denied".
+- [x] **The bucket's own URL**: given `https://<bucket>.s3.amazonaws.com/index.html`; then 403, "Access Denied".
 
 ### Rules 9 to 13: the deploy
 
-- [ ] **Everything works**: given you run `pnpm deploy:staging`, and type `yes`; then the deploy ends with the line `Staging: <site>`.
-- [ ] **A type error**: given the frontend has a type error; then the build fails with `tsc`'s message. Terraform doesn't start, and nothing changes in AWS.
-- [ ] **No at the prompt**: given you type `no` at Terraform's prompt; then Terraform prints "Apply cancelled.", and the deploy stops. Nothing is uploaded.
-- [ ] **No AWS login**: given your AWS session has expired; then Terraform fails before the prompt, with AWS's credential error. Nothing changes in AWS.
-- [ ] **A failed invalidation**: given the invalidation fails, then you run `pnpm deploy:staging` again; then Terraform shows "No changes", the upload copies nothing new, and the invalidation runs.
-- [ ] **A removed file**: given the new build no longer has `assets/old-a1b2.js`; then the upload deletes `assets/old-a1b2.js` from the bucket.
-- [ ] **A new version**: given you deploy a change to the page title, then wait 5 minutes; then a reload at `<site>/` shows the new title.
+- [x] **Everything works**: given you run `pnpm deploy:staging`, and type `yes`; then the deploy ends with the line `Staging: <site>`.
+- [x] **A type error**: given the frontend has a type error; then the build fails with `tsc`'s message. Terraform doesn't start, and nothing changes in AWS.
+- [x] **No at the prompt**: given you type `no` at Terraform's prompt; then Terraform prints "Apply cancelled.", and the deploy stops. Nothing is uploaded.
+- [x] **No AWS login**: given your AWS session has expired; then Terraform fails before the prompt, with AWS's credential error. Nothing changes in AWS.
+- [x] **A failed invalidation**: given the invalidation fails, then you run `pnpm deploy:staging` again; then Terraform shows "No changes", the upload copies no changed file, and the invalidation runs.
+- [x] **A removed file**: given the new build no longer has `assets/old-a1b2.js`; then the upload deletes `assets/old-a1b2.js` from the bucket.
+- [x] **A new version**: given you deploy a change to the page title, then wait 5 minutes; then a reload at `<site>/` shows the new title.
 
 ## Acceptance criteria
 
-- [ ] Before the first apply, the builder estimates the monthly cost of the new resources, and tells the developer.
-- [ ] `terraform plan -lock=false` in the staging folder shows the planned resources, with no change to dev.
-- [ ] The manual check passes, with steps 1 to 5, 8, 11, 13 and 14 of the spec's closing check. The builder writes the steps out with the project's real values. Step 5 shows the Home Page, but its Todos fail to load until ticket 04. Add the Plain HTTP scenario. Check the removed file in step 13: the old fingerprinted file of the page title is gone from the bucket. Check the rerun in step 13: the second deploy shows "No changes", and the invalidation runs. The developer checks the No AWS login scenario only if the session expires during the check.
-- [ ] The full checks of `docs/agents/verification.md` pass, because this ticket changes `infra/`: `scripts/check-infra.js` runs `terraform fmt` and `terraform validate`.
-- [ ] `docs/local-development.md`, `infra/CLAUDE.md` and `docs/structure.md` describe the new files, resources and commands.
+- [x] Before the first apply, the builder estimates the monthly cost of the new resources, and tells the developer.
+- [x] `terraform plan -lock=false` in the staging folder shows the planned resources, with no change to dev.
+- [x] The manual check passes, with steps 1 to 5, 8, 11, 13 and 14 of the spec's closing check. The builder writes the steps out with the project's real values. Step 5 shows the Home Page, but its Todos fail to load until ticket 04. Add the Plain HTTP scenario. Check the removed file in step 13: the old fingerprinted file of the page title is gone from the bucket. Check the rerun in step 13: the second deploy shows "No changes", and the invalidation runs. The developer checks the No AWS login scenario only if the session expires during the check.
+- [x] The full checks of `docs/agents/verification.md` pass, because this ticket changes `infra/`: `scripts/check-infra.js` runs `terraform fmt` and `terraform validate`.
+- [x] `docs/local-development.md`, `infra/CLAUDE.md` and `docs/structure.md` describe the new files, resources and commands.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: 35752727a99030de5aea6952303ef6306ce30673
+
+Manual check, step 3: the site answered 503 (`FunctionThrottledError`). `aws cloudfront test-function` on the LIVE stage gave `SyntaxError: Token "authorization" not supported in this version in 26`. The function code of tickets 01 and 02 uses destructuring, which the runtime rejects. Provenance: earlier ticket (01, 02). Fix round two (Opus) rewrites the syntax. The developer redeploys, and the orchestrator checks with `test-function`.
+
+Review (two fix rounds; reports in `reviews/03/`):
+- Fixed, round one: `scripts/check-infra.js` failed on the uninitialized `infra/modules/app`. Ruling 03: the script runs `terraform init -backend=false` before `terraform validate`. `.gitignore` ignores module lock files.
+- Fixed, round two (from the manual check, provenance tickets 01 and 02): the real runtime rejected the function's destructuring, so the site answered 503. The function now uses only the syntax that the runtime reference lists. Three source checks in the test guard against destructuring, `catch {` and async arrow functions. `test-function` on the LIVE stage returned 401 with 5% compute.
+- Settled by the developer: Standards S2, the site in dev (ruling 03, accepted). Spec S1, the rerun upload (ruling 03, "copies no changed file").
+- Accepted, non-blocking: Standards S1. The upload script's comment about the order is only partly true. `assets/` syncs with `--delete` before the new `index.html`.
+- Accepted: a file-level ESLint comment in the function turns off `prefer-destructuring` and ignores unused caught errors, because the runtime rejects both forms.
+- Deferred: 0.
+- Checks: the developer passed the manual check. `pnpm verify` and `pnpm check:dev-start` passed.
+
+Handoff for later tickets:
+- Staging is live: `https://d214kmg6sg3gm9.cloudfront.net`, behind the Staging Password, which the developer set. The app's `/api` requests still go to the bucket and fail.
+- The site resources are in `infra/modules/app/site.tf`. Ticket 04 adds the `/api/*` behavior to `aws_cloudfront_distribution.site`, with the same function association.
+- Write function code only in the syntax that the `cloudfront-js-2.0` reference lists. Node's `vm` proves the behavior, not the syntax. After a deploy, check with `aws cloudfront test-function --stage LIVE`.
+- The developer runs `pnpm deploy:staging` in their own terminal, because a `!` command can't answer Terraform's prompt.
+- `infra/envs/staging/.terraform.lock.hcl` is a copy of dev's lock file (aws 6.73.0).
+- A dev plan shows 7 to add and 1 Lambda `code_sha256` change, from the local bundle. Nobody deploys dev before ticket 08.

@@ -24,8 +24,10 @@ to-do-list/
 │                           (the full check before a PR: install, lint, typecheck, build, test and
 │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
 │                           pnpm db:reset (the API's Reset Local Database), pnpm deploy:dev (build
-│                           the API, then terraform apply in infra/envs/dev), and the tools every
-│                           package shares (TypeScript, ESLint and its plugins)
+│                           the API, then terraform apply in infra/envs/dev), pnpm deploy:staging
+│                           (build every package, terraform apply in infra/envs/staging, then
+│                           bin/upload-staging-site.sh), and the tools every package shares
+│                           (TypeScript, ESLint and its plugins)
 ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
 │                           skips (esbuild's and @parcel/watcher's), with why each is safe to skip,
 │                           and the catalog: the one version of each dependency that two or more
@@ -57,11 +59,16 @@ to-do-list/
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
 │                           instead of a formatter, and the workspace's own TypeScript version
 ├── bin/
-│   └── setup-local-deps.sh   installs Java (with apt), DynamoDB Local (into api/.dynamodb-local/),
-│                             WebKit's system libraries (with Playwright's install-deps) and the
-│                             WebKit browser for pnpm test:e2e, if they are missing; WSL and
-│                             Ubuntu only. Run it after
-│                             pnpm install. No package.json script runs it
+│   ├── setup-local-deps.sh   installs Java (with apt), DynamoDB Local (into api/.dynamodb-local/),
+│   │                         WebKit's system libraries (with Playwright's install-deps) and the
+│   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
+│   │                         Ubuntu only. Run it after
+│   │                         pnpm install. No package.json script runs it
+│   └── upload-staging-site.sh   the last step of pnpm deploy:staging: uploads frontend/dist/ to the
+│                             staging site bucket with aws s3 sync --delete (assets/ cached for a
+│                             year, index.html no-cache), invalidates /* on the distribution and
+│                             prints the staging URL; reads the bucket, the distribution and the URL
+│                             from infra/envs/staging's outputs
 ├── scripts/                the root's check scripts, plain JavaScript that Node runs on every OS
 │   ├── check-dev-start.js  pnpm check:dev-start: starts pnpm dev without the agent variables, waits
 │   │                       for ports 9000 and 3000, then stops every process it started by process ID
@@ -410,16 +417,31 @@ to-do-list/
     │       │               arm64, 512 MB, 10 seconds); the HTTP API in front of it, with one route for
     │       │               each entry in api/routes.json, its access log group (kept 14 days, keys in
     │       │               snake_case, the request ID as correlation_id) and a request limit of 10 per
-    │       │               second (burst 20); and the permission that lets API Gateway call the
-    │       │               function
+    │       │               second (burst 20); the permission that lets API Gateway call the
+    │       │               function; and the site: a private bucket, one CloudFront distribution and
+    │       │               the CloudFront Function with its KeyValueStore
     │       ├── main.tf             the function, its role and its policies (logs, and the todos table), and the HTTP API
     │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key todo_id
-    │       ├── variables.tf        the module's input: environment
-    │       └── outputs.tf          the module's output: api_url
+    │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
+    │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
+    │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
+    │       │                       response); the CloudFront Function, made from
+    │       │                       api/cloudfront-function/viewer-request.js on the viewer request; and
+    │       │                       the empty KeyValueStore for the Staging Password
+    │       ├── variables.tf        the module's inputs: environment, and basic_auth_enabled (the
+    │       │                       password check, on by default)
+    │       └── outputs.tf          the module's outputs: api_url, site_url, site_bucket_name,
+    │                               site_distribution_id and password_store_arn
     │
     └── envs/               one folder per environment, each using the app module once
-        └── dev/            the dev environment
-            ├── main.tf             state kept in S3, under envs/dev/terraform.tfstate; the tags
-            │                       project = to-do-list and environment = dev on every resource
+        ├── dev/            the dev environment
+        │   ├── main.tf             state kept in S3, under envs/dev/terraform.tfstate; the tags
+        │   │                       project = to-do-list and environment = dev on every resource
+        │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
+        └── staging/        the staging environment, behind the Staging Password
+            ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
+            │                       project = to-do-list and environment = staging on every resource;
+            │                       basic_auth_enabled = true; outputs the site's and the API's URLs,
+            │                       and what bin/upload-staging-site.sh and the password commands read
             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
 ```

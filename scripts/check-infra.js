@@ -1,6 +1,7 @@
 // The Terraform checks of pnpm verify. They run only when the branch changes files in infra/, compared with the commit
-// where the branch left master: terraform fmt on all of infra/, then terraform validate in each folder that has a
-// changed .tf file. Uncommitted and untracked files count as changes too.
+// where the branch left master: terraform fmt on all of infra/, then terraform init and terraform validate in each folder
+// that has a changed .tf file. Uncommitted and untracked files count as changes too. The init uses -backend=false, so it
+// needs no AWS login and reads or writes no state: it only downloads the providers that validate needs.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -43,6 +44,7 @@ const changedFolders = new Set(changedFiles.filter((file) => file.endsWith(".tf"
 for (const folder of changedFolders) {
   // A folder whose files were all deleted has nothing left to validate.
   if (existsSync(folder)) {
+    terraform(`-chdir=${folder}`, "init", "-backend=false", "-input=false");
     terraform(`-chdir=${folder}`, "validate");
   }
 }

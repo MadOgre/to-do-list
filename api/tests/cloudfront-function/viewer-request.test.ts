@@ -98,6 +98,26 @@ const withAuthorization = (event: ViewerRequestEvent, authorization: string): Vi
   request: { ...event.request, headers: { authorization: { value: authorization } } },
 });
 
+// The cloudfront-js-2.0 runtime rejects syntax that its reference doesn't list, and Node's vm runs that syntax without
+// a complaint. These checks read the source for the constructs that the runtime rejected or that its reference leaves
+// out. They catch only these patterns, not every unsupported feature: test-function on the deployed function is the
+// full check.
+describe("the CloudFront Function's source, for the cloudfront-js-2.0 runtime", () => {
+  const codeWithoutComments = functionSource.replaceAll(/\/\/.*$/gm, "");
+
+  it("declares no variable with a destructuring pattern", () => {
+    expect(codeWithoutComments).not.toMatch(/\b(?:const|let|var)\s*[[{]/);
+  });
+
+  it("gives every catch a variable", () => {
+    expect(codeWithoutComments).not.toMatch(/\bcatch\s*\{/);
+  });
+
+  it("has no async arrow function, because the runtime doesn't support async closures", () => {
+    expect(codeWithoutComments).not.toMatch(/\basync\s*(?:\([^)]*\)|\w+)\s*=>/);
+  });
+});
+
 describe("the CloudFront Function on the viewer request", () => {
   const handler = loadHandler(false);
 

@@ -117,6 +117,38 @@ The frontend's settings are in `frontend/.env` (committed, with safe defaults). 
 
 Try every change against the deployed dev environment too (`pnpm deploy:dev`) before relying on it.
 
+## Deploying Staging
+
+Staging is the app in AWS, at one CloudFront URL, behind the Staging Password. Its Terraform is in `infra/envs/staging/`. To deploy it, sign in with `aws login`, then run from the repo root:
+
+```sh
+pnpm deploy:staging
+```
+
+The deploy runs three steps, and a failed step stops every later step:
+
+1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
+2. `terraform apply` in `infra/envs/staging/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
+3. `bin/upload-staging-site.sh` uploads `frontend/dist/` to the private site bucket with `aws s3 sync --delete`, so the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` gets `no-cache`. Then the script clears CloudFront's saved copies (one invalidation of `/*`), and prints `Staging: <site URL>`. Visitors get the new version within a few minutes.
+
+If the upload or the invalidation fails, run `pnpm deploy:staging` again. Terraform shows "No changes", and the script copies no file in `assets/` that the bucket already has. It uploads `index.html` and the other files outside `assets/` again, because the build wrote them again, and it clears the saved copies again.
+
+`terraform -chdir=infra/envs/staging output` prints the site URL, the API's URL, the bucket's name, the distribution's ID and the KeyValueStore's ARN.
+
+### The Staging Password
+
+The CloudFront Function reads the Staging Password from a CloudFront KeyValueStore, under the key `password`. Terraform creates the store empty and never reads or writes the password, so the password isn't in git or in the Terraform state. While the store is empty, nobody gets in.
+
+To put the password in, or to change it, run these commands from the repo root, after `aws login`. The first line reads the store's ARN from Terraform. The second gets the store's ETag, which the change needs. The third puts the key `password`:
+
+```sh
+kvs_arn="$(terraform -chdir=infra/envs/staging output -raw password_store_arn)"
+etag="$(aws cloudfront-keyvaluestore describe-key-value-store --kvs-arn "$kvs_arn" --query ETag --output text)"
+aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs_arn" --key password --value '<the password>' --if-match "$etag"
+```
+
+A change takes effect within seconds, with no deploy. An open tab then shows the browser's sign-in box again. The sign-in box accepts any user name, or none.
+
 ## On WSL 1
 
 A second server on a port that's already in use doesn't fail on WSL 1: both seem to listen. Stop the old one before starting another.

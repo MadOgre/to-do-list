@@ -154,7 +154,7 @@ The developer accepted these 20 rules and their scenarios (`decisions.md`, Rules
 | A type error | the frontend has a type error | the build fails with `tsc`'s message. Terraform doesn't start, and nothing changes in AWS |
 | No at the prompt | you type `no` at Terraform's prompt | Terraform prints "Apply cancelled.", and the deploy stops. Nothing is uploaded |
 | No AWS login | your AWS session has expired | Terraform fails before the prompt, with AWS's credential error. Nothing changes in AWS |
-| A failed invalidation | the invalidation fails, then you run `pnpm deploy:staging` again | Terraform shows "No changes", the upload copies nothing new, and the invalidation runs |
+| A failed invalidation | the invalidation fails, then you run `pnpm deploy:staging` again | Terraform shows "No changes", the upload copies no changed file, and the invalidation runs |
 | A removed file | the new build no longer has `assets/old-a1b2.js` | the upload deletes `assets/old-a1b2.js` from the bucket |
 | A new version | you deploy a change to the page title, then wait 5 minutes | a reload at `<site>/` shows the new title |
 
