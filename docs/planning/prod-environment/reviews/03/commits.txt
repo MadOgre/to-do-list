@@ -1,0 +1,1 @@
+0ff4546 Create the KeyValueStore only with the password check on, and add the table's protection variables

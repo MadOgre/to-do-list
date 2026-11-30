@@ -18,6 +18,7 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | Function permissions | `aws_iam_role.api` and its policy attachments in `main.tf` |
 | The todos table's access | `aws_iam_role_policy.api_todos_table` in `main.tf` |
 | The todos table: its name and keys | `aws_dynamodb_table.todos` in `dynamodb.tf` |
+| The todos table's deletion protection and point-in-time recovery (both off by default) | `variable "deletion_protection_enabled"`, `variable "point_in_time_recovery_enabled"` in `variables.tf` |
 | Routes (one per entry in `api/routes.json`) | `aws_apigatewayv2_route.api` in `main.tf` |
 | Throttling and the access log format | `aws_apigatewayv2_stage.default` in `main.tf` |
 | Log retention | `aws_cloudwatch_log_group.api`, `aws_cloudwatch_log_group.api_access` in `main.tf` |
@@ -26,8 +27,8 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | The distribution: its origin, cache policy, viewer protocol policy and price class | `aws_cloudfront_distribution.site` in `site.tf` |
 | The `/api/*` behavior (the API as a second origin, no caching, the same function) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
 | The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
-| The KeyValueStore that holds the Staging Password | `aws_cloudfront_key_value_store.password` in `site.tf` |
-| The password check on or off | `variable "basic_auth_enabled"` in `variables.tf` |
+| The KeyValueStore that holds the Staging Password (only when `basic_auth_enabled` is on) | `aws_cloudfront_key_value_store.password` in `site.tf` |
+| The password check, and its KeyValueStore, on or off | `variable "basic_auth_enabled"` in `variables.tf` |
 | The site's own domain and its Route 53 zone (only staging sets it) | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` |
 | The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
 | The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |

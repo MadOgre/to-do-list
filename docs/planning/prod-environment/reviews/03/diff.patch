@@ -1,0 +1,169 @@
+diff --git a/docs/structure.md b/docs/structure.md
+index 3fadfa1..685cfae 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -451,24 +451,31 @@ to-do-list/
+     │       │               snake_case, the request ID as correlation_id) and a request limit of 10 per
+     │       │               second (burst 20); the permission that lets API Gateway call the
+     │       │               function; and the site: a private bucket, one CloudFront distribution and
+-    │       │               the CloudFront Function with its KeyValueStore; and, when an environment
+-    │       │               sets a domain, its certificate and its records in an existing Route 53 zone
++    │       │               the CloudFront Function, with its KeyValueStore when the password check is
++    │       │               on; and, when an environment sets a domain, its certificate and its
++    │       │               records in an existing Route 53 zone
+     │       ├── main.tf             the function, its role and its policies (logs, and the todos table), and the HTTP API
+-    │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key todo_id
++    │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key
++    │       │                       todo_id; deletion protection and point-in-time recovery from the variables
+     │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
+     │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
+     │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
+     │       │                       response); the CloudFront Function, made from
+     │       │                       api/cloudfront-function/viewer-request.js on the viewer request; and
+-    │       │                       the empty KeyValueStore for the Staging Password
++    │       │                       the empty KeyValueStore for the Staging Password, only when
++    │       │                       basic_auth_enabled is on
+     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
+     │       │                       its DNS validation record and the alias record to the distribution,
+     │       │                       in the existing zone, which Terraform only looks up
+     │       ├── variables.tf        the module's inputs: environment, basic_auth_enabled (the
+-    │       │                       password check, on by default), and domain (none by default)
++    │       │                       password check and its KeyValueStore, on by default), domain (none
++    │       │                       by default), site_distribution_tags, and the todos table's
++    │       │                       deletion_protection_enabled and point_in_time_recovery_enabled
++    │       │                       (both off by default)
+     │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
+     │                               otherwise the CloudFront URL), site_bucket_name,
+-    │                               site_distribution_id and password_store_arn
++    │                               site_distribution_id and password_store_arn (null when there
++    │                               is no KeyValueStore)
+     │
+     └── envs/               one folder per environment, using the app module once
+         └── staging/        the staging environment, the only cloud environment, behind the Staging Password
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index c192170..b40d296 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -18,6 +18,7 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | Function permissions | `aws_iam_role.api` and its policy attachments in `main.tf` |
+ | The todos table's access | `aws_iam_role_policy.api_todos_table` in `main.tf` |
+ | The todos table: its name and keys | `aws_dynamodb_table.todos` in `dynamodb.tf` |
++| The todos table's deletion protection and point-in-time recovery (both off by default) | `variable "deletion_protection_enabled"`, `variable "point_in_time_recovery_enabled"` in `variables.tf` |
+ | Routes (one per entry in `api/routes.json`) | `aws_apigatewayv2_route.api` in `main.tf` |
+ | Throttling and the access log format | `aws_apigatewayv2_stage.default` in `main.tf` |
+ | Log retention | `aws_cloudwatch_log_group.api`, `aws_cloudwatch_log_group.api_access` in `main.tf` |
+@@ -26,8 +27,8 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The distribution: its origin, cache policy, viewer protocol policy and price class | `aws_cloudfront_distribution.site` in `site.tf` |
+ | The `/api/*` behavior (the API as a second origin, no caching, the same function) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
+ | The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+-| The KeyValueStore that holds the Staging Password | `aws_cloudfront_key_value_store.password` in `site.tf` |
+-| The password check on or off | `variable "basic_auth_enabled"` in `variables.tf` |
++| The KeyValueStore that holds the Staging Password (only when `basic_auth_enabled` is on) | `aws_cloudfront_key_value_store.password` in `site.tf` |
++| The password check, and its KeyValueStore, on or off | `variable "basic_auth_enabled"` in `variables.tf` |
+ | The site's own domain and its Route 53 zone (only staging sets it) | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` |
+ | The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
+ | The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |
+diff --git a/infra/modules/app/dynamodb.tf b/infra/modules/app/dynamodb.tf
+index 886ae03..8138dd0 100644
+--- a/infra/modules/app/dynamodb.tf
++++ b/infra/modules/app/dynamodb.tf
+@@ -4,6 +4,12 @@ resource "aws_dynamodb_table" "todos" {
+   hash_key     = "owner_id"
+   range_key    = "todo_id"
+ 
++  deletion_protection_enabled = var.deletion_protection_enabled
++
++  point_in_time_recovery {
++    enabled = var.point_in_time_recovery_enabled
++  }
++
+   attribute {
+     name = "owner_id"
+     type = "S"
+diff --git a/infra/modules/app/outputs.tf b/infra/modules/app/outputs.tf
+index 5a4f5d7..7b1ed50 100644
+--- a/infra/modules/app/outputs.tf
++++ b/infra/modules/app/outputs.tf
+@@ -19,6 +19,6 @@ output "site_distribution_id" {
+ }
+ 
+ output "password_store_arn" {
+-  description = "The KeyValueStore's ARN, for the AWS CLI commands that put the Staging Password in"
+-  value       = aws_cloudfront_key_value_store.password.arn
++  description = "The KeyValueStore's ARN, for the AWS CLI commands that put the Staging Password in. Null when basic_auth_enabled is off, because then there is no store"
++  value       = one(aws_cloudfront_key_value_store.password[*].arn)
+ }
+diff --git a/infra/modules/app/site.tf b/infra/modules/app/site.tf
+index 23331ba..30707e3 100644
+--- a/infra/modules/app/site.tf
++++ b/infra/modules/app/site.tf
+@@ -1,5 +1,6 @@
+ # The site: a private bucket with the built frontend, and one CloudFront distribution in front of it. A CloudFront
+-# Function on every request checks the Staging Password from a KeyValueStore, and sends page paths to index.html.
++# Function on every request checks the Staging Password from a KeyValueStore when basic_auth_enabled is on, and sends
++# page paths to index.html.
+ # pnpm deploy:staging uploads the frontend with bin/upload-frontend.sh, not with Terraform.
+ 
+ # AWS adds a random suffix after the prefix, because bucket names are global across every AWS account.
+@@ -51,11 +52,21 @@ resource "aws_s3_bucket_policy" "site" {
+ 
+ # Holds the Staging Password under the key password. Terraform creates the store empty, and never writes or reads the
+ # password: the developer puts it in with the AWS CLI (docs/local-development.md).
++# The store exists only where the password check is on, so basic_auth_enabled controls the check and its store together.
++# Without the check, the function never reads a store, and an empty one has no purpose.
+ resource "aws_cloudfront_key_value_store" "password" {
++  count = var.basic_auth_enabled ? 1 : 0
++
+   name    = "${local.prefix}-password"
+   comment = "The Staging Password, under the key password"
+ }
+ 
++# Keeps the store that existed before the count, so Terraform moves it in the state instead of replacing it.
++moved {
++  from = aws_cloudfront_key_value_store.password
++  to   = aws_cloudfront_key_value_store.password[0]
++}
++
+ resource "aws_cloudfront_function" "viewer_request" {
+   name    = "${local.prefix}-viewer-request"
+   runtime = "cloudfront-js-2.0"
+@@ -64,8 +75,8 @@ resource "aws_cloudfront_function" "viewer_request" {
+   code = templatefile("${path.module}/../../../api/cloudfront-function/viewer-request.js", {
+     basic_auth_enabled = var.basic_auth_enabled
+   })
+-  # The function calls cf.kvs() with no ID, so it reads the one store associated here.
+-  key_value_store_associations = [aws_cloudfront_key_value_store.password.arn]
++  # The function calls cf.kvs() with no ID, so it reads the one store associated here, if any.
++  key_value_store_associations = aws_cloudfront_key_value_store.password[*].arn
+ }
+ 
+ data "aws_cloudfront_cache_policy" "caching_optimized" {
+diff --git a/infra/modules/app/variables.tf b/infra/modules/app/variables.tf
+index 71d5f47..cd5d67d 100644
+--- a/infra/modules/app/variables.tf
++++ b/infra/modules/app/variables.tf
+@@ -6,7 +6,7 @@ variable "environment" {
+ variable "basic_auth_enabled" {
+   type        = bool
+   default     = true
+-  description = "Whether the CloudFront Function asks for the Staging Password. It never turns off the path rewrite."
++  description = "Whether the CloudFront Function asks for the Staging Password, and whether the module creates the KeyValueStore that holds it. It never turns off the path rewrite."
+ }
+ 
+ variable "domain" {
+@@ -23,3 +23,15 @@ variable "site_distribution_tags" {
+   default     = {}
+   description = "Extra tags on the site's CloudFront distribution only, on top of the provider's default tags."
+ }
++
++variable "deletion_protection_enabled" {
++  type        = bool
++  default     = false
++  description = "Whether DynamoDB refuses to delete the todos table, so that a terraform destroy fails at the table."
++}
++
++variable "point_in_time_recovery_enabled" {
++  type        = bool
++  default     = false
++  description = "Whether DynamoDB keeps continuous backups of the todos table, to restore it to any second of the last 35 days."
++}

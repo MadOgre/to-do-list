@@ -1,0 +1,6 @@
+docs/structure.md
+infra/CLAUDE.md
+infra/modules/app/dynamodb.tf
+infra/modules/app/outputs.tf
+infra/modules/app/site.tf
+infra/modules/app/variables.tf

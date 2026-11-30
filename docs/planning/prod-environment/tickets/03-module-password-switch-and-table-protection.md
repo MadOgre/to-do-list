@@ -1,6 +1,6 @@
 # 03 - Prefactoring: the module's password switch controls the store, and the table gets its protection variables
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 02
 **Model:** opus
 **Skills:** None
@@ -33,10 +33,21 @@ None: prefactoring ticket.
 
 ## Acceptance criteria
 
-- [ ] Seam 2, step 6: `terraform plan -lock=false` in `infra/envs/staging/` shows 0 to add, 0 to change and 0 to destroy, with the KeyValueStore's move as its only entry. The plan is read-only and needs no yes. It needs `aws login`.
-- [ ] `infra/CLAUDE.md` and `docs/structure.md` match the module.
-- [ ] `node scripts/check-infra.js` passes: `terraform fmt -check`, and `terraform validate` in each folder with a changed `.tf` file.
+- [x] Seam 2, step 6: `terraform plan -lock=false` in `infra/envs/staging/` shows 0 to add, 0 to change and 0 to destroy, with the KeyValueStore's move as its only entry. The plan is read-only and needs no yes. It needs `aws login`.
+- [x] `infra/CLAUDE.md` and `docs/structure.md` match the module.
+- [x] `node scripts/check-infra.js` passes: `terraform fmt -check`, and `terraform validate` in each folder with a changed `.tf` file.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: a545b518e1e1ecda7933f47f33d25c0e6c570aeb
+
+Review (reports in `docs/planning/prod-environment/reviews/03/`): Spec found nothing. No fix round ran. Deferred: 0.
+- Accepted, S1 (`judgment`): `one(aws_cloudfront_key_value_store.password[*].arn)` in `outputs.tf` is a slightly clever idiom. The reviewer recommends leaving it.
+
+Checks:
+- The builder's run of `node scripts/check-infra.js` failed, because the AWS login session had expired. The `terraform init -backend=false` in `infra/envs/staging` asked for credentials. After the developer's `aws login`, the orchestrator ran the check again, and it passed.
+- The orchestrator ran `terraform plan -lock=false` in `infra/envs/staging/`. The plan listed only the move of `module.app.aws_cloudfront_key_value_store.password` to `password[0]`, with 0 to add, 0 to change and 0 to destroy.
+
+For the next builder:
+- The `infra/envs/prod` module call sets `basic_auth_enabled = false`, `deletion_protection_enabled = true` and `point_in_time_recovery_enabled = true`. Production has no KeyValueStore, so `infra/envs/prod` declares no `password_store_arn` output.
+- `check-infra.js` validates each folder with a changed `.tf` file. In `infra/envs/staging`, which holds S3 backend state, its init needs a working AWS login.
