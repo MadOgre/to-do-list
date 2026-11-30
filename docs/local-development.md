@@ -30,7 +30,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
 6. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
-7. **Only for `DATABASE=dev`: sign in to AWS** with `aws login`. With `dev`, the API's code calls AWS with your credentials: every todos route reads or writes the real todos table in DynamoDB. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
+7. **Only for `DATABASE=staging`: sign in to AWS** with `aws login`. With `staging`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table in DynamoDB (`tdl-staging-todos`, set in `TODOS_TABLE`). If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
 
 ## Running it
 
@@ -58,7 +58,7 @@ The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api`
 
 `api/dev/server.ts` plays API Gateway's part: it matches each request against `api/routes.json`, builds the event API Gateway would send, calls the function's own router (`api/src/router/router.ts`), and turns the result into an HTTP response. A request that matches no route gets API Gateway's own answer: a 404 and `{"message":"Not Found"}`.
 
-`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `dev`, they use the real table in AWS, with your own credentials: if you're not signed in, the server says so when it starts and when a request fails for that reason. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local or dev (see .env.example)`, and waits until you save `.env` with a valid value.
+`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `staging`, they use the real Staging table in AWS, and change Staging's real data, with your own credentials: if you're not signed in, the server says so when it starts and when a request fails for that reason. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local or staging (see .env.example)`, and waits until you save `.env` with a valid value.
 
 Send requests from another terminal:
 
@@ -95,14 +95,14 @@ Stop `pnpm dev` before the run. If `pnpm dev` runs, the run stops at once with a
 
 ## Settings
 
-Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=dev pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
+Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=staging pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
 
 | Variable | What it's for |
 | --- | --- |
 | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
 | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
-| `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `dev` for the real dev table in AWS, after `aws login`. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
-| `TODOS_TABLE` | The todos table's name. Locally, the code uses the dev environment's table name, `tdl-dev-todos`, for DynamoDB Local and for AWS alike. |
+| `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `staging` for the real Staging table in AWS, after `aws login`. `TODOS_TABLE` is a separate setting: for `staging`, use `tdl-staging-todos`. The server doesn't check that the two fit. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+| `TODOS_TABLE` | The todos table's name. For `DATABASE=local`, use `tdl-dev-todos`, the table that `pnpm db:reset` fills in DynamoDB Local. For `DATABASE=staging`, use `tdl-staging-todos`, the real Staging table in AWS. |
 
 When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
 

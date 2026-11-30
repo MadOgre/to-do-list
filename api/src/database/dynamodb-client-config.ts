@@ -4,9 +4,10 @@ import type { DynamoDBClientConfig } from "@aws-sdk/client-dynamodb";
 const LOCAL_ENDPOINT = "http://localhost:8000";
 
 // The DynamoDB client's settings for a DATABASE value, from the root .env.
-// Only "local" changes them: DynamoDB Local accepts any credentials and region, so fake ones
-// mean that no AWS login is needed. Every other value, and no value, as in the deployed Lambda,
-// gives the SDK's defaults: the real DynamoDB in AWS. Only the dev server refuses an unknown value.
+// "local" sends the client to DynamoDB Local, which accepts any credentials and region, so fake ones
+// mean that no AWS login is needed. "staging" names the region of the real DynamoDB in AWS, because
+// a developer's machine has no region of its own. Every other value, and no value, as in the deployed
+// Lambda, gives the SDK's defaults. Only the dev server refuses an unknown value.
 export const dynamoDbClientConfig = (database: string | undefined): DynamoDBClientConfig => {
   if (database === "local") {
     return {
@@ -14,6 +15,9 @@ export const dynamoDbClientConfig = (database: string | undefined): DynamoDBClie
       region: "local",
       credentials: { accessKeyId: "local", secretAccessKey: "local" },
     };
+  }
+  if (database === "staging") {
+    return { region: "us-east-1" };
   }
   return {};
 };

@@ -273,7 +273,8 @@ to-do-list/
 │   │   ├── database/
 │   │   │   └── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
 │   │   │                             DATABASE value; DynamoDB Local on port 8000, with fake
-│   │   │                             credentials, for local, and the real DynamoDB otherwise
+│   │   │                             credentials, for local, the real DynamoDB in us-east-1 for
+│   │   │                             staging, and the SDK's defaults otherwise
 │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
 │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
 │   │   │   │                         route handler returns)
@@ -309,8 +310,10 @@ to-do-list/
 │   │                       fills ${basic_auth_enabled} with templatefile()
 │   ├── dev/                the tools that run only on your machine, never in Lambda
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
-│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or dev,
-│   │   │                   and with dev warns when you're not logged in to AWS
+│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or staging,
+│   │   │                   and with staging warns when you're not logged in to AWS
+│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local or staging, or
+│   │   │                   throws "DATABASE must be local or staging (see .env.example)"
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
 │   │   │                   stand-in Lambda context
 │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
@@ -334,7 +337,8 @@ to-do-list/
 │       │                     in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
 │       │                     it, and a stand-in KeyValueStore
 │       ├── database/
-│       │   └── dynamodb-client-config.test.ts   the client's endpoint for local, dev and no DATABASE
+│       │   ├── dev-database.test.ts   the DATABASE check: local and staging pass, anything else throws
+│       │   └── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
 │       ├── router/
 │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
 │       └── resources/

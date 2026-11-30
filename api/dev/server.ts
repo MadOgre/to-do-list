@@ -8,20 +8,16 @@ import { randomUUID } from "node:crypto";
 
 import { handler } from "../src/index.ts";
 import { type HttpMethod, routes } from "../src/router/routes.ts";
+import { devDatabase } from "./dev-database.ts";
 import { makeLocalContext } from "./local-context.ts";
 
 // A fixed port, as Vite's 9000 and DynamoDB Local's 8000 are. Vite's proxy (frontend/vite.config.ts) names it too.
 const API_PORT = 3000;
 
-// Every developer chooses the database: no default, so nobody reaches AWS without meaning to.
-// The deployed Lambda never gets DATABASE, so only the dev server refuses a missing or unknown value.
-const { DATABASE } = process.env;
-if (DATABASE !== "local" && DATABASE !== "dev") {
-  throw new Error("DATABASE must be local or dev (see .env.example)");
-}
+const DATABASE = devDatabase(process.env.DATABASE);
 
-// Only the dev database needs an AWS login: DynamoDB Local takes fake credentials.
-const usesAws = DATABASE === "dev";
+// Only the staging database needs an AWS login: DynamoDB Local takes fake credentials.
+const usesAws = DATABASE === "staging";
 
 const NOT_LOGGED_IN_MESSAGE =
   "Not logged in to AWS. Run `aws login` in another terminal, then try your request again. If it still fails, restart the server.";
