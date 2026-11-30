@@ -18,7 +18,7 @@ export interface TodoFooterProps {
 export const TodoFooter: FC<TodoFooterProps> = ({ activeCount, filter, onFilterChange, onClearCompleted }) => (
   <div className={classes.footer}>
     <Text c="dimmed" fz="inherit" lh="inherit">
-      {activeCount === 1 ? "1 item left" : `${activeCount} items left`}
+      {activeCount === 1 ? "1 items left" : `${activeCount} items left`}
     </Text>
     <Box visibleFrom="sm">
       <TodoFilters filter={filter} onFilterChange={onFilterChange} />
