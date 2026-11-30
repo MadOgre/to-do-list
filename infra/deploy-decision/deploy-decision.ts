@@ -50,6 +50,8 @@ interface StagingsCommitFacts {
   productionTags: ProductionTag[];
   // The version that Production's /version.json shows, or null when the file can't be read.
   productionVersion: string | null;
+  // The time of the run. The new Production Tag takes its UTC date.
+  now: Date;
 }
 
 // A refusal fails the run before it reaches AWS.
@@ -63,8 +65,8 @@ interface PromoteDeploy {
   commit: string;
   // The commit's Production Tag, when it already has one.
   existingTag: string | null;
-  // The Production Tag that this Promote creates. Promote creates no Production Tag, so it's always null.
-  newTag: null;
+  // The Production Tag that this Promote creates, or null when the commit already has one.
+  newTag: string | null;
   // Lines for the run's summary.
   notes: string[];
 }
@@ -81,10 +83,20 @@ const productionRunsCommit = (productionVersion: string, productionTags: Product
   return productionTags.some((tag) => tag.name === productionVersion && tag.commit === commit);
 };
 
+// A Production Tag is "prod-<UTC date>-<number>", and the number counts the Promotes of that day from 1.
+const nextProductionTag = (productionTags: ProductionTag[], now: Date): string => {
+  const dayPrefix = `prod-${now.toISOString().slice(0, 10)}-`;
+  const numbersOfTheDay = productionTags
+    .filter((tag) => tag.name.startsWith(dayPrefix))
+    .map((tag) => Number(tag.name.slice(dayPrefix.length)));
+  return `${dayPrefix}${Math.max(0, ...numbersOfTheDay) + 1}`;
+};
+
 export const decideStagingsCommitPromote = ({
   stagingDeploys,
   productionTags,
   productionVersion,
+  now,
 }: StagingsCommitFacts): PromoteDeploy | Refusal => {
   const notes: string[] = [];
   let lastPassed: StagingDeployRun | undefined;
@@ -117,5 +129,6 @@ export const decideStagingsCommitPromote = ({
   }
 
   const existingTag = productionTags.find((tag) => tag.commit === commit);
-  return { outcome: "deploy", commit, existingTag: existingTag?.name ?? null, newTag: null, notes };
+  const newTag = existingTag === undefined ? nextProductionTag(productionTags, now) : null;
+  return { outcome: "deploy", commit, existingTag: existingTag?.name ?? null, newTag, notes };
 };

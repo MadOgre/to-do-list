@@ -37,9 +37,16 @@ describe("Promote with \"Staging's commit\"", () => {
       stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
       productionTags: [],
       productionVersion: "b2b2b2b",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
-    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c", existingTag: null, newTag: null, notes: [] });
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "c3c3c3c",
+      existingTag: null,
+      newTag: "prod-2026-12-03-1",
+      notes: [],
+    });
   });
 
   it("deploys the last passed Staging deploy while a newer one still runs, and says so in the summary", () => {
@@ -50,13 +57,14 @@ describe("Promote with \"Staging's commit\"", () => {
       ],
       productionTags: [],
       productionVersion: "b2b2b2b",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
     expect(decision).toEqual({
       outcome: "deploy",
       commit: "c3c3c3c",
       existingTag: null,
-      newTag: null,
+      newTag: "prod-2026-12-03-1",
       notes: ["A newer Staging deploy, for d4d4d4d, was still running."],
     });
   });
@@ -69,6 +77,7 @@ describe("Promote with \"Staging's commit\"", () => {
       ],
       productionTags: [],
       productionVersion: "b2b2b2b",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
     expect(decision).toEqual({
@@ -82,6 +91,7 @@ describe("Promote with \"Staging's commit\"", () => {
       stagingDeploys: [],
       productionTags: [],
       productionVersion: "b2b2b2b",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
     expect(decision).toEqual({ outcome: "refuse", message: "No Staging deploy has passed yet." });
@@ -92,6 +102,7 @@ describe("Promote with \"Staging's commit\"", () => {
       stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
       productionTags: [{ name: "prod-2026-12-01-1", commit: "c3c3c3c" }],
       productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
     expect(decision).toEqual({ outcome: "refuse", message: "Production already runs c3c3c3c (prod-2026-12-01-1)." });
@@ -102,6 +113,7 @@ describe("Promote with \"Staging's commit\"", () => {
       stagingDeploys: [{ commit: "c3c3c3c0000000000000000000000000000000c3", result: "passed" }],
       productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b0000000000000000000000000000000b2" }],
       productionVersion: "prod-2026-12-01-1-4-gc3c3c3c",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
     expect(decision).toEqual({
@@ -115,6 +127,7 @@ describe("Promote with \"Staging's commit\"", () => {
       stagingDeploys: [{ commit: "c3c3c3c0000000000000000000000000000000c3", result: "passed" }],
       productionTags: [],
       productionVersion: "c3c3c3c",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
     expect(decision).toEqual({ outcome: "refuse", message: "Production already runs c3c3c3c (c3c3c3c)." });
@@ -128,6 +141,7 @@ describe("Promote with \"Staging's commit\"", () => {
         { name: "prod-2026-12-03-2", commit: "d4d4d4d" },
       ],
       productionVersion: "prod-2026-12-03-1",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
     expect(decision).toEqual({
@@ -148,9 +162,16 @@ describe("Promote with \"Staging's commit\"", () => {
       ],
       productionTags: [],
       productionVersion: "b2b2b2b",
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
-    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c", existingTag: null, newTag: null, notes: [] });
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "c3c3c3c",
+      existingTag: null,
+      newTag: "prod-2026-12-03-1",
+      notes: [],
+    });
   });
 
   it("deploys when Production's version.json can't be read, and says that the check was skipped", () => {
@@ -158,6 +179,7 @@ describe("Promote with \"Staging's commit\"", () => {
       stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
       productionTags: [{ name: "prod-2026-12-01-1", commit: "c3c3c3c" }],
       productionVersion: null,
+      now: new Date("2026-12-03T15:00:00Z"),
     });
 
     expect(decision).toEqual({
@@ -168,6 +190,60 @@ describe("Promote with \"Staging's commit\"", () => {
       notes: [
         "Can't read https://todos.msemko.com/version.json, so the check whether Production already runs c3c3c3c was skipped.",
       ],
+    });
+  });
+});
+
+describe("the Production Tag of a Promote", () => {
+  it("puts the first Production Tag of the day on a commit with no Production Tag", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
+      productionVersion: "prod-2026-12-01-1",
+      now: new Date("2026-12-03T15:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "c3c3c3c",
+      existingTag: null,
+      newTag: "prod-2026-12-03-1",
+      notes: [],
+    });
+  });
+
+  it("numbers the second Promote of a day 2", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-03-1", commit: "c3c3c3c" }],
+      productionVersion: "prod-2026-12-03-1",
+      now: new Date("2026-12-03T18:00:00Z"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "d4d4d4d",
+      existingTag: null,
+      newTag: "prod-2026-12-03-2",
+      notes: [],
+    });
+  });
+
+  it("dates the Production Tag by the UTC date, when the local date is still the day before", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-03-1", commit: "c3c3c3c" }],
+      productionVersion: "prod-2026-12-03-1",
+      // 23:30 on 3 December in a time zone 5 hours behind UTC, which is 04:30 on 4 December in UTC.
+      now: new Date("2026-12-03T23:30:00-05:00"),
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "d4d4d4d",
+      existingTag: null,
+      newTag: "prod-2026-12-04-1",
+      notes: [],
     });
   });
 });

@@ -96,7 +96,15 @@ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` p
   - No Staging deploy ever passed: "No Staging deploy has passed yet."
   - Production already runs that commit: "Production already runs c3c3c3c (prod-2026-12-01-1)." The job reads what Production runs from `https://todos.msemko.com/version.json`. When the file can't be read, the job skips this check, deploys, and says so in the run's summary.
 - **A fresh build.** The job checks out the commit, runs `pnpm install --frozen-lockfile`, and runs `pnpm deploy:prod`, with `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`. The script builds again, so nothing comes from the Staging deploy's files. The guard in the script checks that the commit is part of `origin/master`, so the workflow has no second guard.
-- **No new Production Tag yet.** When the commit already has a Production Tag, `/version.json` shows that tag. A Promote creates no tag today.
+- **The Production Tag.** When the commit has no Production Tag, the job creates the next one on the runner before `pnpm deploy:prod`, so `/version.json` shows the new tag. The name is `prod-<date>-<number>`, such as `prod-2026-12-03-1`. The date is the UTC date, and the number counts the Promotes of that day, from 1. The tag is an annotated tag by `github-actions[bot]`, with the message "Promoted by run `<run number>`: `<run URL>`". The job pushes the tag only after the deploy passes, so a failed Promote pushes no tag. When the commit already has a Production Tag, the job creates no new tag, and `/version.json` shows the existing tag. The tag is only a record: no workflow starts on a tag.
+- **A failed tag push.** When the deploy passes but the tag push fails, the run is red. Production then runs the commit, and `/version.json` shows the new tag, but GitHub doesn't have the tag. The run's summary gives the two commands that fix the tag by hand, such as:
+
+  ```sh
+  git tag -a prod-2026-12-03-2 -m "Promoted by run 42: https://github.com/MadOgre/to-do-list/actions/runs/123" <full commit>
+  git push origin prod-2026-12-03-2
+  ```
+
+  Copy the commands from the summary, which has the real values, and run them on the laptop. A push of a Production Tag waits for your yes, as the project `CLAUDE.md` says. Push the tag before the next Promote. Without the tag on GitHub, Promote doesn't see that Production already runs the commit, and puts a second tag on it.
 - **One Production deploy at a time.** A second click waits, and shows "Waiting". A running deploy is never cancelled.
 - **The AWS login.** The job runs in the GitHub environment `production`, which allows only `master`, so a run from another branch fails before it reaches AWS. The environment has no required reviewer: the **Run workflow** click is the deliberate act. The job signs in through OIDC with the role `github-deploy-production` in the environment variable `AWS_ROLE_ARN`.
 

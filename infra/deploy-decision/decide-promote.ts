@@ -1,5 +1,5 @@
-// The Promote workflow runs this file before it signs in to AWS. The workflow reads the step's "commit" output, and a
-// refusal fails the step.
+// The Promote workflow runs this file before it signs in to AWS. The workflow reads the step's "commit" and "new_tag"
+// outputs, and a refusal fails the step.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 
@@ -124,6 +124,7 @@ const decision = decideStagingsCommitPromote({
   stagingDeploys: await readStagingDeploys(),
   productionTags: readProductionTags(),
   productionVersion: await readProductionVersion(),
+  now: new Date(),
 });
 
 if (decision.outcome === "refuse") {
@@ -136,8 +137,9 @@ console.log(`Promote deploys ${decision.commit}.`);
 writeSummary([
   `Choice: ${readVariable("CHOICE")}`,
   `Commit: ${decision.commit}`,
-  `Production Tag: ${decision.existingTag ?? "none"}`,
+  `Production Tag: ${decision.existingTag ?? `${decision.newTag} (new, pushed after the deploy passes)`}`,
   ...decision.notes,
   "Production: https://todos.msemko.com",
 ]);
-appendFileSync(readVariable("GITHUB_OUTPUT"), `commit=${decision.commit}\n`);
+// An empty new_tag means the commit already has its Production Tag.
+appendFileSync(readVariable("GITHUB_OUTPUT"), `commit=${decision.commit}\nnew_tag=${decision.newTag ?? ""}\n`);

@@ -76,7 +76,8 @@ to-do-list/
 │       └── promote.yml     Promote: the Run workflow button deploys Staging's commit to Production
 │                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
 │                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
-│                           fails the run before the AWS login; see docs/ci-cd.md
+│                           fails the run before the AWS login; a new Production Tag is pushed only
+│                           after the deploy passes; see docs/ci-cd.md
 ├── .vscode/
 │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
@@ -475,14 +476,15 @@ to-do-list/
     │   ├── deploy-decision.ts   the decision from facts that the workflow gathers: a Staging deploy whose
     │   │                   commit isn't the newest master skips, with the summary that names master;
     │   │                   Promote's "Staging's commit" deploys the last passed Staging deploy's commit,
-    │   │                   or refuses with the message of rule 11
+    │   │                   or refuses with the message of rule 11, and names the next Production Tag
+    │   │                   (UTC date) for a commit with none
     │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
     │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
     │   │                   summary, and the outcome (deploy or skip) to the step's outputs
     │   └── decide-promote.ts   the Promote workflow runs it with Node before the AWS login: reads the
     │                       Staging deploy runs from the GitHub API, the Production Tags from git and
-    │                       Production's /version.json; writes the run's summary and the commit to the
-    │                       step's outputs, or fails the step with the refusal
+    │                       Production's /version.json; writes the run's summary, and the commit and the
+    │                       new Production Tag to the step's outputs, or fails the step with the refusal
     ├── tests/
     │   ├── deploy-decision.test.ts   the deploy decision module, driven through its exported functions
     │   │                   with fake facts: a skip with its summary, a deploy, or a refusal

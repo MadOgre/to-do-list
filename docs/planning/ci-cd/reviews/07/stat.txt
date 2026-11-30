@@ -1,0 +1,7 @@
+ .github/workflows/promote.yml            | 34 +++++++++++++
+ docs/ci-cd.md                            | 10 +++-
+ docs/structure.md                        | 10 ++--
+ infra/deploy-decision/decide-promote.ts  | 10 ++--
+ infra/deploy-decision/deploy-decision.ts | 19 ++++++--
+ infra/tests/deploy-decision.test.ts      | 82 ++++++++++++++++++++++++++++++--
+ 6 files changed, 150 insertions(+), 15 deletions(-)
