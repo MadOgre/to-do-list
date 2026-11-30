@@ -1,0 +1,17 @@
+2a5b71f Remove the dev environment and deploy:dev, and name Staging in every doc
+7baa891 Serve Staging at todos-staging.msemko.com, with the console's domain imported and renamed
+e01acac Add planning docs for cloud-deployment
+c2be160 Add pnpm seed:staging to replace the staging Todos with the Demo Todos
+58db9f2 Move the Seed's write loop into a shared writeTodosSeed function
+acf9bac Replace DATABASE=dev with DATABASE=staging in the dev server
+7c0ebd7 Send /api/* through CloudFront to the HTTP API
+e338e07 Deploy the staging site behind the Staging Password with pnpm deploy:staging
+3575272 Check the Staging Password in the CloudFront Function
+e2776b9 Add the CloudFront Function that sends page paths to index.html
+66d9410 Add planning docs for cloud-deployment
+4dd68ff Finish the spec review of the cloud deployment feature
+dc4984d Merge branch 'master' into feature/cloud-deployment
+074b5df Merge branch 'master' into feature/cloud-deployment
+0a8b372 Add the spec and the first spec review of the cloud deployment feature
+eb87a0b Suspend the checks before each commit
+e08816d Add the planning record of the cloud deployment feature
