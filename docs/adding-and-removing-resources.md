@@ -255,7 +255,7 @@ Add the table's name to the function's `environment.variables` in `main.tf`:
 
 ### 7. The local settings
 
-Add the variable to `.env.example`, with a comment, and to your own `.env`, so `pnpm dev` and `pnpm invoke` have it. Locally, the code uses the dev environment's table:
+Add the variable to `.env.example`, with a comment, and to your own `.env`, so `pnpm dev` and `pnpm invoke` have it. Locally, the code uses a table in DynamoDB Local:
 
 ```sh
 # The articles table, named in infra/modules/app/dynamodb.tf.
@@ -264,7 +264,7 @@ ARTICLES_TABLE=tdl-dev-articles
 
 ### 8. Deploy
 
-From the repo root: `pnpm deploy:dev`. Read the plan before answering `yes`. Expect the table, the policy, one route per new entry in `routes.json`, and the function updated. A policy change can take some minutes to reach the function: until then, its requests fail with `AccessDeniedException` (a 500). Wait and try again before you look for a mistake.
+From the repo root: `pnpm deploy:staging`. Read the plan before answering `yes`. Expect the table, the policy, one route per new entry in `routes.json`, and the function updated. A policy change can take some minutes to reach the function: until then, its requests fail with `AccessDeniedException` (a 500). Wait and try again before you look for a mistake.
 
 ### 9. Try it
 
@@ -290,7 +290,7 @@ Update `docs/structure.md`.
 
 ### What catches mistakes
 
-- `pnpm typecheck` (part of `pnpm deploy:dev`): a handler that doesn't match `RouteHandler`, or an outcome code that isn't in `RequestOutcomeCode`.
+- `pnpm typecheck` (part of `pnpm verify`): a handler that doesn't match `RouteHandler`, or an outcome code that isn't in `RequestOutcomeCode`.
 - `pnpm test`: a route handler that gives the wrong response for a repository answer or a bad request.
 - The startup check in `api/src/router/router.ts`: a `routes.json` entry whose handler isn't exported. Every route then answers 500, and the function's log says `routes.json: no handler named …`.
 - The repository's startup check: a missing `ARTICLES_TABLE` stops the function, and every route answers 500.
@@ -303,7 +303,7 @@ Update `docs/structure.md`.
 2. Delete `api/src/resources/articles/`, `api/tests/resources/articles/`, `api/dev/sample-events/articles/` and `common/src/articles.ts`, and remove its export lines from `common/src/index.ts`.
 3. In `api/src/route-handler-tools/outcome-codes.ts` and `common/src/error-body.ts`, remove the codes no other resource uses. TypeScript doesn't warn about unused codes: check each one with `grep -rn '"XXXXXXX"' api/src common/src frontend/src`, with the code in place of `XXXXXXX`.
 4. In `infra/modules/app/`, remove its table from `dynamodb.tf`, and its policy and its variable from `main.tf`. Remove the variable from `.env.example` and `.env` too.
-5. Deploy: `pnpm deploy:dev`. Read the plan before answering `yes`: the table and the policy destroyed, one route destroyed per removed entry, and the function updated. **Destroying the table deletes every item in it.** No undo. See [Its data goes with the table](#its-data-goes-with-the-table).
+5. Deploy: `pnpm deploy:staging`. Read the plan before answering `yes`: the table and the policy destroyed, one route destroyed per removed entry, and the function updated. **Destroying the table deletes every item in it.** No undo. See [Its data goes with the table](#its-data-goes-with-the-table).
 6. If it was the last resource, also delete `infra/modules/app/dynamodb.tf`, and remove `@aws-sdk/lib-dynamodb` and `dynamodb-toolbox` from the API, with your dev server stopped: `pnpm --filter @to-do-list/api remove @aws-sdk/lib-dynamodb dynamodb-toolbox`.
 7. Update `docs/structure.md`.
 
@@ -312,7 +312,7 @@ Update `docs/structure.md`.
 A resource's items live only in its table, so removing the table removes the data. To keep a copy, save the items to a file before you deploy the removal:
 
 ```sh
-aws dynamodb scan --table-name tdl-dev-articles > articles-backup.json
+aws dynamodb scan --table-name tdl-staging-articles > articles-backup.json
 ```
 
 The file has the items in DynamoDB's typed JSON. To keep the data in AWS instead, keep the table: remove the code and the routes first, and the table in a later change.

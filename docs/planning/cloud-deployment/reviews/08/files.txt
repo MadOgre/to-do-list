@@ -1,0 +1,10 @@
+CLAUDE.md
+README.md
+docs/adding-and-removing-resources.md
+docs/local-development.md
+docs/logging.md
+docs/structure.md
+infra/CLAUDE.md
+infra/envs/dev/.terraform.lock.hcl
+infra/envs/dev/main.tf
+package.json

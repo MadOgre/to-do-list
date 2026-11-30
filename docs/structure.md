@@ -24,8 +24,7 @@ to-do-list/
 │                           (the full check before a PR: install, lint, typecheck, build, test and
 │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
-│                           API's Seed Staging), pnpm deploy:dev (build
-│                           the API, then terraform apply in infra/envs/dev), pnpm deploy:staging
+│                           API's Seed Staging), pnpm deploy:staging
 │                           (build every package, terraform apply in infra/envs/staging, then
 │                           bin/upload-staging-site.sh), and the tools every package shares
 │                           (TypeScript, ESLint and its plugins)
@@ -456,12 +455,8 @@ to-do-list/
     │                               otherwise the CloudFront URL), site_bucket_name,
     │                               site_distribution_id and password_store_arn
     │
-    └── envs/               one folder per environment, each using the app module once
-        ├── dev/            the dev environment
-        │   ├── main.tf             state kept in S3, under envs/dev/terraform.tfstate; the tags
-        │   │                       project = to-do-list and environment = dev on every resource
-        │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
-        └── staging/        the staging environment, behind the Staging Password
+    └── envs/               one folder per environment, using the app module once
+        └── staging/        the staging environment, the only cloud environment, behind the Staging Password
             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
             │                       project = to-do-list and environment = staging on every resource;
             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the

@@ -134,7 +134,7 @@ The frontend's settings are in `frontend/.env` (committed, with safe defaults). 
 - **Logs and limits.** No access log, no request limit (the stage's 10 per second, burst 20), no 10-second timeout, no 512 MB limit, no cold starts.
 - **Some request details.** Request IDs are UUIDs, `requestContext.time` is in ISO format, cookies stay in `headers` (no `cookies` field), bodies over 6 MB get a 500, and only `text/*` bodies arrive unencoded (everything else is base64). Path variables must be plain `{name}`: a greedy `{name+}` isn't translated for Express.
 
-Try every change against the deployed dev environment too (`pnpm deploy:dev`) before relying on it.
+Try every change against the deployed Staging too (`pnpm deploy:staging`) before relying on it.
 
 ## Deploying Staging
 

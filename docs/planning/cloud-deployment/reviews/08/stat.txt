@@ -1,0 +1,11 @@
+ CLAUDE.md                             |  2 +-
+ README.md                             |  2 +-
+ docs/adding-and-removing-resources.md | 10 ++++----
+ docs/local-development.md             |  2 +-
+ docs/logging.md                       |  8 +++---
+ docs/structure.md                     | 11 +++-----
+ infra/CLAUDE.md                       |  4 +--
+ infra/envs/dev/.terraform.lock.hcl    | 47 -----------------------------------
+ infra/envs/dev/main.tf                | 46 ----------------------------------
+ package.json                          |  1 -
+ 10 files changed, 16 insertions(+), 117 deletions(-)
