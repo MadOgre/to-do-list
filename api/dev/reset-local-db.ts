@@ -2,7 +2,7 @@
 // If DynamoDB Local isn't running, the reset starts it first and stops it at the end.
 // Usage, in api/: pnpm db:reset
 import { CreateTableCommand, DeleteTableCommand, DynamoDBClient, ResourceNotFoundException } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import { connect } from "node:net";
@@ -10,7 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { dynamoDbClientConfig } from "../src/database/dynamodb-client-config.ts";
-import { TODOS_SEED } from "./seeds/todos.ts";
+import { writeTodosSeed } from "./seeds/write-todos-seed.ts";
 
 const DYNAMODB_LOCAL_PORT = 8000;
 const START_TIMEOUT_MS = 10_000;
@@ -112,13 +112,7 @@ const resetTodosTable = async (tableName: string) => {
     }),
   );
 
-  let todosWritten = 0;
-  for (const [ownerId, todos] of Object.entries(TODOS_SEED)) {
-    for (const todo of todos) {
-      await documentClient.send(new PutCommand({ TableName: tableName, Item: { owner_id: ownerId, ...todo } }));
-      todosWritten += 1;
-    }
-  }
+  const todosWritten = await writeTodosSeed(documentClient, tableName);
 
   console.log(`Reset ${tableName}: ${todosWritten} Todos written.`);
 };

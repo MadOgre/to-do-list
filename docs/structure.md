@@ -322,7 +322,9 @@ to-do-list/
 │   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
 │   │   │                   isn't running
 │   │   ├── seeds/
-│   │   │   └── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
+│   │   │   ├── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
+│   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName): writes every Todo of the
+│   │   │                   Seed and returns how many it wrote; Reset Local Database calls it
 │   │   └── sample-events/  sample API Gateway events for pnpm invoke, one folder per resource.
 │   │       │               The dev server doesn't restart when one changes
 │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json

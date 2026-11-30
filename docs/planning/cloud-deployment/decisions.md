@@ -476,6 +476,7 @@ After the last step of the feature, dev's resources are gone from AWS, and `pnpm
 - **The site in dev:** the shared module adds the site to dev too. Nobody deploys dev before ticket 08 removes it (ruling 03, during `/forge:implement`).
 - **The infra check:** `scripts/check-infra.js` runs `terraform init -backend=false` before `terraform validate` in each folder (ruling 03, during `/forge:implement`).
 - **The rerun upload:** a rerun may upload `index.html` and the root files again with the same content. Only a changed file counts as new (ruling 03, during `/forge:implement`).
+- **The custom domain:** staging gets `todos-staging.msemko.com` in Terraform, through a new ticket before ticket 08 (ruling 05, during `/forge:implement`). The developer first set `staging.msemko.com` in the AWS console.
 - **The KeyValueStore key:** `password`.
 - **The 401 page:** the sign-in box says "Staging". After Cancel, the page shows the plain text "Staging needs a password."
 - **Caching of the frontend:** the deploy uploads `index.html` with `Cache-Control: no-cache`. Browsers and CloudFront keep the fingerprinted files in `/assets/` for one year.
