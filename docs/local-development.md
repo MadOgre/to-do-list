@@ -112,6 +112,8 @@ A failed test leaves a screenshot, a trace and an error note in `e2e/test-result
 
 Stop `pnpm dev` before the run. If `pnpm dev` runs, the run stops at once with an error that `http://localhost:9000/api/todos` is already used. If `pnpm dev` is still starting, or another server answers on port 9000, 3000 or 8000, the run stops at once with an error that names the port. Either way, the run stops before the reset, so the tests never write to your Todos.
 
+On each PR into `master`, the `e2e` PR Check runs the same tests in CI. See [`ci-cd.md`](ci-cd.md).
+
 ## Settings
 
 Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=staging pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.

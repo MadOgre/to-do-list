@@ -56,6 +56,15 @@ to-do-list/
 ├── .claude/
 │   └── settings.json       shared Claude Code project settings: enables the official Figma plugin, so
 │                           the design can be read from the Figma file
+├── .github/
+│   ├── actions/
+│   │   └── setup-workspace/action.yml   the steps every PR Check job runs after the checkout: pnpm
+│   │                                    (packageManager) and Node (engines) in the root
+│   │                                    package.json's versions, then pnpm install --frozen-lockfile
+│   └── workflows/
+│       └── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
+│                           typecheck, build, unit-tests, terraform, e2e), each its own check; a new
+│                           push cancels the checks that still run; see docs/ci-cd.md
 ├── .vscode/
 │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
@@ -86,6 +95,8 @@ to-do-list/
 ├── docs/
 │   ├── structure.md        this file
 │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
+│   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
+│   │                       and what a failed check shows
 │   ├── logging.md          how the API's two logs work and how to follow one request through both
 │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
 │   │                                      remove one, and a code template for each file
@@ -402,7 +413,8 @@ to-do-list/
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules and Node globals
 │   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
-│   │                          test (and a video with --video), and the
+│   │                          test (and a video with --video), the list reporter (in CI also the
+│   │                          github and html reporters), and the
 │   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
 │   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
 │   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
