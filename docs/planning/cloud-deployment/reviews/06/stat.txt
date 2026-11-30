@@ -1,0 +1,4 @@
+ api/dev/reset-local-db.ts         | 12 +++---------
+ api/dev/seeds/write-todos-seed.ts | 16 ++++++++++++++++
+ docs/structure.md                 |  4 +++-
+ 3 files changed, 22 insertions(+), 10 deletions(-)

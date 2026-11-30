@@ -73,6 +73,20 @@ _Avoid_: revision, etag
 The Demo Owner's six Todos from the design, which the Seed puts in the local todos table.
 _Avoid_: original, default, sample, starter todos
 
+## Environments
+
+**Environment**:
+One complete copy of the app in AWS, with its own frontend, API and todos table, such as Staging.
+_Avoid_: stage, deployment, site
+
+**Staging**:
+The Environment for trying the app online before production. Only people who know the Staging Password can open it.
+_Avoid_: dev, test, preview
+
+**Staging Password**:
+The one shared password that Staging asks for before it shows anything. It keeps random people out, and it isn't a User's login.
+_Avoid_: login, credentials
+
 ## Operations
 
 **List Todos**:
@@ -102,3 +116,7 @@ _Avoid_: restore, reseed, clear all
 **Seed**:
 Filling a newly created local todos table with the Demo Todos. Reset Local Database ends with the Seed.
 _Avoid_: populate, fixtures
+
+**Seed Staging**:
+Writing the Demo Todos to the staging todos table in AWS, after a warning and a yes. It is separate from Reset Local Database.
+_Avoid_: seed, reset staging

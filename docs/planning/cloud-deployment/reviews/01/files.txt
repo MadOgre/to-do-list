@@ -1,0 +1,4 @@
+api/cloudfront-function/viewer-request.js
+api/tests/cloudfront-function/viewer-request.test.ts
+docs/planning/cloud-deployment/tickets/01-function-rewrites-page-paths.md
+docs/structure.md

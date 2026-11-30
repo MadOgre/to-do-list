@@ -1,0 +1,410 @@
+diff --git a/api/cloudfront-function/viewer-request.js b/api/cloudfront-function/viewer-request.js
+index 19d92d7..6d7f354 100644
+--- a/api/cloudfront-function/viewer-request.js
++++ b/api/cloudfront-function/viewer-request.js
+@@ -1,15 +1,57 @@
+ // The CloudFront Function on the viewer request, in the cloudfront-js-2.0 runtime. Terraform reads this file with
+ // templatefile(), so write a dollar sign or a percent sign twice when an opening brace follows it.
+ 
+-// Terraform's templatefile() fills the placeholder with "true" or "false". Until the password check exists, the
+-// function skips the password whatever the value.
+-// eslint-disable-next-line @typescript-eslint/no-unused-vars
++import cf from "cloudfront";
++
++// Terraform's templatefile() fills the placeholder with "true" or "false".
+ const basicAuthEnabled = "${basic_auth_enabled}" === "true";
+ 
++const hasStagingPassword = async (request) => {
++  const { authorization } = request.headers;
++  if (authorization === undefined) {
++    return false;
++  }
++  const [scheme, encodedCredentials] = authorization.value.split(" ");
++  if (scheme.toLowerCase() !== "basic" || encodedCredentials === undefined) {
++    return false;
++  }
++  let credentials;
++  try {
++    credentials = atob(encodedCredentials);
++  } catch {
++    return false;
++  }
++  // A user name can't hold a colon (RFC 7617), and a password can, so the first colon ends the user name.
++  const colonIndex = credentials.indexOf(":");
++  if (colonIndex === -1) {
++    return false;
++  }
++  const password = credentials.slice(colonIndex + 1);
++  // get() rejects when the store has no password key. A missing, empty or unreadable password lets nobody in.
++  try {
++    const storedPassword = await cf.kvs().get("password");
++    return storedPassword !== "" && password === storedPassword;
++  } catch {
++    return false;
++  }
++};
++
+ // The runtime looks for a function declaration named handler, so this one can't be an arrow function.
+ // eslint-disable-next-line func-style, @typescript-eslint/no-unused-vars
+ async function handler(event) {
+   const { request } = event;
++  // The check comes before the /api/ branch, so the API needs the Staging Password too.
++  if (basicAuthEnabled && !(await hasStagingPassword(request))) {
++    return {
++      statusCode: 401,
++      statusDescription: "Unauthorized",
++      headers: {
++        "www-authenticate": { value: 'Basic realm="Staging"' },
++        "content-type": { value: "text/plain; charset=utf-8" },
++      },
++      body: "Staging needs a password.",
++    };
++  }
+   if (request.uri.startsWith("/api/")) {
+     return request;
+   }
+diff --git a/api/tests/cloudfront-function/viewer-request.test.ts b/api/tests/cloudfront-function/viewer-request.test.ts
+index 9af8c52..a1d1332 100644
+--- a/api/tests/cloudfront-function/viewer-request.test.ts
++++ b/api/tests/cloudfront-function/viewer-request.test.ts
+@@ -17,7 +17,33 @@ interface ViewerRequestEvent {
+   request: ViewerRequest;
+ }
+ 
+-type ViewerRequestHandler = (event: ViewerRequestEvent) => Promise<ViewerRequest>;
++interface ViewerResponse {
++  statusCode: number;
++  statusDescription: string;
++  headers: Record<string, { value: string }>;
++  body: string;
++}
++
++type ViewerRequestHandler = (event: ViewerRequestEvent) => Promise<ViewerRequest | ViewerResponse>;
++
++// The stand-in for the KeyValueStore handle that the runtime's `cloudfront` module gives through cf.kvs(). Like the
++// real store, get() rejects when the key doesn't exist.
++interface KeyValueStore {
++  get: (key: string) => Promise<string>;
++}
++
++const storeWithPassword = (password: string): KeyValueStore => ({
++  get: (key) =>
++    key === "password" ? Promise.resolve(password) : Promise.reject(new Error(`The key ${key} doesn't exist`)),
++});
++
++const storeWithoutPassword: KeyValueStore = {
++  get: (key) => Promise.reject(new Error(`The key ${key} doesn't exist`)),
++};
++
++const storeThatFails: KeyValueStore = {
++  get: () => Promise.reject(new Error("The KeyValueStore can't be read")),
++};
+ 
+ const functionSource = readFileSync(new URL("../../cloudfront-function/viewer-request.js", import.meta.url), "utf8");
+ 
+@@ -39,11 +65,17 @@ const renderTemplate = (template: string, variables: Record<string, string>): st
+   );
+ 
+ // A CloudFront Function can't use `export`, so the test runs the source as a script and takes `handler` from its globals.
+-// templatefile() writes a bool as "true" or "false".
+-const loadHandler = (basicAuthEnabled: boolean): ViewerRequestHandler => {
++// A script can't hold an `import`, so the test removes the import of the runtime's `cloudfront` module and puts `cf` in
++// the globals, with a stand-in store. A new vm context has no atob(), so the test gives it Node's, which the runtime
++// also has. templatefile() writes a bool as "true" or "false".
++const loadHandler = (basicAuthEnabled: boolean, store: KeyValueStore = storeWithoutPassword): ViewerRequestHandler => {
+   const filledSource = renderTemplate(functionSource, { basic_auth_enabled: String(basicAuthEnabled) });
+-  const sandbox: { handler?: ViewerRequestHandler } = {};
+-  vm.runInNewContext(filledSource, sandbox);
++  const scriptSource = filledSource.replace('import cf from "cloudfront";', "");
++  const sandbox: { handler?: ViewerRequestHandler; cf: { kvs: () => KeyValueStore }; atob: typeof atob } = {
++    cf: { kvs: () => store },
++    atob,
++  };
++  vm.runInNewContext(scriptSource, sandbox);
+   if (sandbox.handler === undefined) {
+     throw new Error("The function's source defines no handler");
+   }
+@@ -57,50 +89,59 @@ const viewerRequest = (uri: string, querystring: ViewerRequest["querystring"] =
+   request: { method: "GET", uri, querystring, headers: {}, cookies: {} },
+ });
+ 
++// The Authorization header's value as a browser sends it: the scheme, then base64 of "user:password".
++const basicCredentials = (userName: string, password: string): string =>
++  `Basic ${Buffer.from(`${userName}:${password}`).toString("base64")}`;
++
++const withAuthorization = (event: ViewerRequestEvent, authorization: string): ViewerRequestEvent => ({
++  ...event,
++  request: { ...event.request, headers: { authorization: { value: authorization } } },
++});
++
+ describe("the CloudFront Function on the viewer request", () => {
+   const handler = loadHandler(false);
+ 
+   it("sends the home path to index.html, so the Home Page loads", async () => {
+     const request = await handler(viewerRequest("/"));
+ 
+-    expect(request.uri).toBe("/index.html");
++    expect(request).toMatchObject({ uri: "/index.html" });
+   });
+ 
+   it("sends an unknown page path to index.html, so the app shows its NotFound Page", async () => {
+     const request = await handler(viewerRequest("/anything"));
+ 
+-    expect(request.uri).toBe("/index.html");
++    expect(request).toMatchObject({ uri: "/index.html" });
+   });
+ 
+   it("sends the home path to index.html again on a reload", async () => {
+     await handler(viewerRequest("/"));
+     const reloadRequest = await handler(viewerRequest("/"));
+ 
+-    expect(reloadRequest.uri).toBe("/index.html");
++    expect(reloadRequest).toMatchObject({ uri: "/index.html" });
+   });
+ 
+   it("sends /api with no slash to index.html, because only paths under /api/ go to the API", async () => {
+     const request = await handler(viewerRequest("/api"));
+ 
+-    expect(request.uri).toBe("/index.html");
++    expect(request).toMatchObject({ uri: "/index.html" });
+   });
+ 
+   it("passes a missing file on unchanged, so the bucket answers 403 and not index.html", async () => {
+     const request = await handler(viewerRequest("/assets/missing.js"));
+ 
+-    expect(request.uri).toBe("/assets/missing.js");
++    expect(request).toMatchObject({ uri: "/assets/missing.js" });
+   });
+ 
+   it("passes a page path with a dot on unchanged, because a dot looks like a file extension", async () => {
+     const request = await handler(viewerRequest("/my.page"));
+ 
+-    expect(request.uri).toBe("/my.page");
++    expect(request).toMatchObject({ uri: "/my.page" });
+   });
+ 
+   it("sends a page path to index.html when only an earlier segment has a dot", async () => {
+     const request = await handler(viewerRequest("/v1.2/anything"));
+ 
+-    expect(request.uri).toBe("/index.html");
++    expect(request).toMatchObject({ uri: "/index.html" });
+   });
+ 
+   it("passes a path under /api/ on unchanged, with its query string", async () => {
+@@ -123,6 +164,150 @@ describe("the CloudFront Function with basic_auth_enabled = false", () => {
+     const result = await handlerWithoutCheck(viewerRequest("/anything"));
+ 
+     expect(result).not.toHaveProperty("statusCode");
+-    expect(result.uri).toBe("/index.html");
++    expect(result).toMatchObject({ uri: "/index.html" });
++  });
++});
++
++describe("the CloudFront Function with basic_auth_enabled = true", () => {
++  const handler = loadHandler(true, storeWithPassword("orange-cat"));
++
++  it("answers a page request with no password with 401 and the sign-in box named Staging", async () => {
++    const response = await handler(viewerRequest("/"));
++
++    expect(response).toMatchObject({
++      statusCode: 401,
++      headers: { "www-authenticate": { value: 'Basic realm="Staging"' } },
++    });
++  });
++
++  it("answers an API request with no password with 401 and the body, so no Todos come back", async () => {
++    const response = await handler(viewerRequest("/api/todos"));
++
++    expect(response).toMatchObject({ statusCode: 401, body: "Staging needs a password." });
++  });
++
++  it("answers a wrong password with 401, so the sign-in box shows again", async () => {
++    const response = await handler(withAuthorization(viewerRequest("/"), basicCredentials("me", "orange-dog")));
++
++    expect(response).toMatchObject({
++      statusCode: 401,
++      headers: { "www-authenticate": { value: 'Basic realm="Staging"' } },
++    });
++  });
++
++  it("answers with 401 while the KeyValueStore has no password key, even for orange-cat", async () => {
++    const handlerWithoutStoredPassword = loadHandler(true, storeWithoutPassword);
++
++    const response = await handlerWithoutStoredPassword(
++      withAuthorization(viewerRequest("/"), basicCredentials("me", "orange-cat")),
++    );
++
++    expect(response).toMatchObject({ statusCode: 401 });
++  });
++
++  it("sends the right password with any user name to the Home Page", async () => {
++    const request = await handler(withAuthorization(viewerRequest("/"), basicCredentials("me", "orange-cat")));
++
++    expect(request).toMatchObject({ uri: "/index.html" });
++  });
++
++  it("sends the right password with no user name to the Home Page", async () => {
++    const request = await handler(withAuthorization(viewerRequest("/"), basicCredentials("", "orange-cat")));
++
++    expect(request).toMatchObject({ uri: "/index.html" });
++  });
++
++  it("shows the page Staging needs a password. when the visitor presses Cancel in the sign-in box", async () => {
++    // Cancel makes the browser show the body of the 401 that it already got for the request with no password.
++    const response = await handler(viewerRequest("/"));
++
++    expect(response).toMatchObject({ statusCode: 401, body: "Staging needs a password." });
++  });
++
++  it("passes the app's own API requests with the right password on unchanged, so no second sign-in box shows", async () => {
++    const authorization = basicCredentials("me", "orange-cat");
++    const addTodo = withAuthorization(viewerRequest("/api/todos"), authorization);
++    addTodo.request.method = "POST";
++    const completeTodo = withAuthorization(viewerRequest("/api/todos/1"), authorization);
++    completeTodo.request.method = "PATCH";
++    const clearCompleted = withAuthorization(
++      viewerRequest("/api/todos", { completed: { value: "true" } }),
++      authorization,
++    );
++    clearCompleted.request.method = "DELETE";
++
++    expect(await handler(addTodo)).toEqual({
++      method: "POST",
++      uri: "/api/todos",
++      querystring: {},
++      headers: { authorization: { value: authorization } },
++      cookies: {},
++    });
++    expect(await handler(completeTodo)).toEqual({
++      method: "PATCH",
++      uri: "/api/todos/1",
++      querystring: {},
++      headers: { authorization: { value: authorization } },
++      cookies: {},
++    });
++    expect(await handler(clearCompleted)).toEqual({
++      method: "DELETE",
++      uri: "/api/todos",
++      querystring: { completed: { value: "true" } },
++      headers: { authorization: { value: authorization } },
++      cookies: {},
++    });
++  });
++
++  it("answers a scheme other than Basic with 401, even with the right password", async () => {
++    const response = await handler(withAuthorization(viewerRequest("/"), "Bearer bWU6b3JhbmdlLWNhdA=="));
++
++    expect(response).toMatchObject({ statusCode: 401 });
++  });
++
++  it("accepts the scheme basic in lowercase, because the scheme ignores case", async () => {
++    const request = await handler(withAuthorization(viewerRequest("/"), "basic bWU6b3JhbmdlLWNhdA=="));
++
++    expect(request).toMatchObject({ uri: "/index.html" });
++  });
++
++  it("answers credentials that aren't valid base64 with 401", async () => {
++    const response = await handler(withAuthorization(viewerRequest("/"), "Basic not*base64!"));
++
++    expect(response).toMatchObject({ statusCode: 401 });
++  });
++
++  it("answers decoded credentials with no colon with 401, even when they hold the right password", async () => {
++    const response = await handler(withAuthorization(viewerRequest("/"), "Basic b3JhbmdlLWNhdA=="));
++
++    expect(response).toMatchObject({ statusCode: 401 });
++  });
++
++  it("accepts a password with a colon in it, because only the first colon ends the user name", async () => {
++    const handlerWithColonPassword = loadHandler(true, storeWithPassword("orange:cat"));
++
++    const request = await handlerWithColonPassword(
++      withAuthorization(viewerRequest("/"), basicCredentials("me", "orange:cat")),
++    );
++
++    expect(request).toMatchObject({ uri: "/index.html" });
++  });
++
++  it("answers with 401 when the stored password is empty, even for an empty password", async () => {
++    const handlerWithEmptyPassword = loadHandler(true, storeWithPassword(""));
++
++    const response = await handlerWithEmptyPassword(withAuthorization(viewerRequest("/"), basicCredentials("me", "")));
++
++    expect(response).toMatchObject({ statusCode: 401 });
++  });
++
++  it("answers with 401 when the read from the KeyValueStore fails", async () => {
++    const handlerWithFailingStore = loadHandler(true, storeThatFails);
++
++    const response = await handlerWithFailingStore(
++      withAuthorization(viewerRequest("/"), basicCredentials("me", "orange-cat")),
++    );
++
++    expect(response).toMatchObject({ statusCode: 401 });
+   });
+ });
+diff --git a/docs/planning/cloud-deployment/tickets/02-function-checks-staging-password.md b/docs/planning/cloud-deployment/tickets/02-function-checks-staging-password.md
+index 1b9ad07..333105e 100644
+--- a/docs/planning/cloud-deployment/tickets/02-function-checks-staging-password.md
++++ b/docs/planning/cloud-deployment/tickets/02-function-checks-staging-password.md
+@@ -36,13 +36,21 @@ At this seam, "the browser shows its sign-in box, named "Staging"" passes when t
+ 
+ ### Rules 1 to 3: the Staging Password
+ 
+-- [ ] **No password, a page**: given a fresh browser opens `<site>/`; then 401, and the browser shows its sign-in box, named "Staging".
+-- [ ] **No password, the API**: given `curl <site>/api/todos`, with no password; then 401, with the body "Staging needs a password." No Todos come back.
+-- [ ] **Wrong password**: given the password `orange-dog`; then 401, and the sign-in box shows again.
+-- [ ] **Cancel**: given you press Cancel in the sign-in box; then the page shows "Staging needs a password.".
+-- [ ] **No password set yet**: given the KeyValueStore has no `password` key, and you type `orange-cat`; then 401.
+-- [ ] **The right password**: given you type any user name, such as `me`, or none, and `orange-cat`; then the Home Page shows the Todos from the staging table.
+-- [ ] **Normal use**: given after you sign in, you add the Todo "Buy milk", complete it, then press "Clear Completed"; then each change works, and no second sign-in box shows.
++- [x] **No password, a page**: given a fresh browser opens `<site>/`; then 401, and the browser shows its sign-in box, named "Staging".
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = true > answers a page request with no password with 401 and the sign-in box named Staging`
++- [x] **No password, the API**: given `curl <site>/api/todos`, with no password; then 401, with the body "Staging needs a password." No Todos come back.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = true > answers an API request with no password with 401 and the body, so no Todos come back`
++- [x] **Wrong password**: given the password `orange-dog`; then 401, and the sign-in box shows again.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = true > answers a wrong password with 401, so the sign-in box shows again`
++- [x] **Cancel**: given you press Cancel in the sign-in box; then the page shows "Staging needs a password.".
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = true > shows the page Staging needs a password. when the visitor presses Cancel in the sign-in box`
++- [x] **No password set yet**: given the KeyValueStore has no `password` key, and you type `orange-cat`; then 401.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = true > answers with 401 while the KeyValueStore has no password key, even for orange-cat`
++- [x] **The right password**: given you type any user name, such as `me`, or none, and `orange-cat`; then the Home Page shows the Todos from the staging table.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = true > sends the right password with any user name to the Home Page`
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = true > sends the right password with no user name to the Home Page`
++- [x] **Normal use**: given after you sign in, you add the Todo "Buy milk", complete it, then press "Clear Completed"; then each change works, and no second sign-in box shows.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = true > passes the app's own API requests with the right password on unchanged, so no second sign-in box shows`
+ 
+ ## Acceptance criteria
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index 8106607..5bcfce5 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -295,10 +295,11 @@ to-do-list/
+ │   │               └── clear-completed-todos.ts  DELETE /api/todos?completed=true: deletes every Completed
+ │   │                                             Todo
+ │   ├── cloudfront-function/  code that runs in CloudFront, not in Lambda; not part of the bundle
+-│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): sends
+-│   │                       a page path without a file extension to /index.html, and passes /api/ paths
+-│   │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled} with
+-│   │                       templatefile()
++│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): when
++│   │                       basic_auth_enabled is on, answers 401 without the Staging Password from the
++│   │                       KeyValueStore; then sends a page path without a file extension to
++│   │                       /index.html, and passes /api/ paths and file paths on unchanged; Terraform
++│   │                       fills ${basic_auth_enabled} with templatefile()
+ │   ├── dev/                the tools that run only on your machine, never in Lambda
+ │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
+ │   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or dev,
+@@ -322,8 +323,9 @@ to-do-list/
+ │       ├── fixtures/
+ │       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
+ │       ├── cloudfront-function/
+-│       │   └── viewer-request.test.ts   the function's path rewrites, run in a Node vm sandbox with
+-│       │                     basic_auth_enabled filled as Terraform fills it
++│       │   └── viewer-request.test.ts   the function's Staging Password check and path rewrites, run
++│       │                     in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
++│       │                     it, and a stand-in KeyValueStore
+ │       ├── database/
+ │       │   └── dynamodb-client-config.test.ts   the client's endpoint for local, dev and no DATABASE
+ │       ├── router/

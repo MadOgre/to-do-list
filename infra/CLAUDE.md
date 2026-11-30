@@ -7,7 +7,7 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
 | `account/` | The monthly cost budget and its email alerts | S3, `account/terraform.tfstate` |
 | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
-| `envs/dev/` | The dev environment: uses `modules/app` once and sets the tags | S3, `envs/dev/terraform.tfstate` |
+| `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on, and sets the tags | S3, `envs/staging/terraform.tfstate` |
 
 ## Where to find, in `modules/app/`
 
@@ -21,6 +21,18 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | Routes (one per entry in `api/routes.json`) | `aws_apigatewayv2_route.api` in `main.tf` |
 | Throttling and the access log format | `aws_apigatewayv2_stage.default` in `main.tf` |
 | Log retention | `aws_cloudwatch_log_group.api`, `aws_cloudwatch_log_group.api_access` in `main.tf` |
+| The site bucket, which holds the built frontend, and its public access block | `aws_s3_bucket.site`, `aws_s3_bucket_public_access_block.site` in `site.tf` |
+| Who can read the site bucket (only the distribution, through Origin Access Control) | `aws_s3_bucket_policy.site`, `aws_cloudfront_origin_access_control.site` in `site.tf` |
+| The distribution: its origin, cache policy, viewer protocol policy and price class | `aws_cloudfront_distribution.site` in `site.tf` |
+| The `/api/*` behavior (the API as a second origin, no caching, the same function) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
+| The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+| The KeyValueStore that holds the Staging Password | `aws_cloudfront_key_value_store.password` in `site.tf` |
+| The password check on or off | `variable "basic_auth_enabled"` in `variables.tf` |
+| The site's own domain and its Route 53 zone (only staging sets it) | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` |
+| The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
+| The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |
+| The existing `msemko.com` zone, which Terraform only looks up and never owns | `data.aws_route53_zone.site` in `domain.tf` |
+| The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
 
-- `pnpm deploy:dev` (repo root) builds the API, then runs `terraform apply` in `envs/dev/`.
+- `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-staging-site.sh`, which uploads `frontend/dist/` to the site bucket and invalidates the distribution. See `docs/local-development.md`.
 - `modules/app/dynamodb.tf` holds one DynamoDB table per resource. A new resource adds its table there. See `docs/adding-and-removing-resources.md`.

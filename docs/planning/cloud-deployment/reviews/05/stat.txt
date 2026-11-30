@@ -1,0 +1,10 @@
+ .env.example                                      |  7 ++++---
+ api/CLAUDE.md                                     |  4 ++--
+ api/dev/dev-database.ts                           | 10 +++++++++
+ api/dev/server.ts                                 | 12 ++++-------
+ api/src/database/dynamodb-client-config.ts        | 10 ++++++---
+ api/tests/database/dev-database.test.ts           | 25 +++++++++++++++++++++++
+ api/tests/database/dynamodb-client-config.test.ts |  4 ++--
+ docs/local-development.md                         |  8 ++++----
+ docs/structure.md                                 | 12 +++++++----
+ 9 files changed, 66 insertions(+), 26 deletions(-)

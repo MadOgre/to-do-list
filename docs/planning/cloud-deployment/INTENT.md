@@ -1,0 +1,12 @@
+User provided description: okay as the next step, what I want to do is deploy my frontend to S3. That S3 should be configured to serve a website, which means that I would need to put whatever I need in the infrastructure Terraform. It should create a bucket and package and deploy somehow all of my stuff, my frontend stuff, into that bucket.
+That bucket should run and be fully accessible to the public, fully accessible to the internet. Then I would probably want to have a CloudFront in front of it so that the CloudFront can have a proxy for my API and for the website. Everything runs all smoothly like that and eventually there will be a domain and a certificate hooked up to that. Right now we can just do a naked CloudFront without that. It can use the Amazon-type URL and not the domain URL, which is fine.
+Also it should be protected by basic authentication, a very very basic password. This is not meant to be high security or anything like that. It's just meant to prevent random people from accessing the staging site.
+Oh almost forgot: there will be a staging site, online, right? Sorry about that. Just treat this as a brain dump, right? There should be environments now. By doing this we are creating a staging environment. We're creating a production environment. First the staging environment.
+- There should be a staging environment which should have a basic authentication password, which should only happen in staging.
+- There should be a `deploy staging` command in PNPM, which I can use to deploy to staging.
+- I'm actually not sure whether to have a dev site. I don't think there should be a dev site. I think a staging site is plenty enough. There should be a staging site.
+- We don't have to worry about production quite yet although we could possibly also make a production environment separately in this same ticket, same sort of body of work.
+- There should be a script to seed staging with demo to-dos but it shouldn't be as part of a regular seed. It should be a completely separate script that you can run, called `seed staging`, and we can get that ready. That should show a warning that you're about to modify AWS or whatever.
+- Staging and production should be living in the infra environment, like they're supposed to. Go ahead and explore and figure that one out.
+- The staging password should be stored in secrets on AWS.
+That's what we're drilling for right now. That's what we're doing. also feel free to push back on the scope on this task if you think that something should be separated into a later ticket. Let me know.

@@ -1,0 +1,10 @@
+bin/upload-staging-site.sh
+docs/local-development.md
+docs/structure.md
+infra/CLAUDE.md
+infra/envs/staging/.terraform.lock.hcl
+infra/envs/staging/main.tf
+infra/modules/app/outputs.tf
+infra/modules/app/site.tf
+infra/modules/app/variables.tf
+package.json

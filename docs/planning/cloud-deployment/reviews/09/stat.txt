@@ -1,0 +1,9 @@
+ docs/local-development.md      |  4 +--
+ docs/structure.md              | 17 +++++++----
+ infra/CLAUDE.md                |  5 ++++
+ infra/envs/staging/main.tf     | 23 ++++++++++++++
+ infra/modules/app/domain.tf    | 68 ++++++++++++++++++++++++++++++++++++++++++
+ infra/modules/app/outputs.tf   |  4 +--
+ infra/modules/app/site.tf      |  8 ++++-
+ infra/modules/app/variables.tf |  9 ++++++
+ 8 files changed, 128 insertions(+), 10 deletions(-)

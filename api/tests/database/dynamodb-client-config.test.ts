@@ -11,8 +11,8 @@ describe("dynamoDbClientConfig", () => {
     });
   });
 
-  it("leaves the client on the real DynamoDB in AWS for dev", () => {
-    expect(dynamoDbClientConfig("dev")).toEqual({});
+  it("sends the client to the real DynamoDB in us-east-1 for staging", () => {
+    expect(dynamoDbClientConfig("staging")).toEqual({ region: "us-east-1" });
   });
 
   it("leaves the client on the real DynamoDB in AWS when no database is set, as in the deployed Lambda", () => {

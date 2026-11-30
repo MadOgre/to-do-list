@@ -1,0 +1,8 @@
+api/CLAUDE.md
+api/dev/seed-staging.ts
+api/package.json
+api/tests/database/seed-staging.test.ts
+docs/local-development.md
+docs/planning/cloud-deployment/tickets/07-seed-staging.md
+docs/structure.md
+package.json

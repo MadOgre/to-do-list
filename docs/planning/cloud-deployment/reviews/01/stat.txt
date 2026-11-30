@@ -1,0 +1,5 @@
+ api/cloudfront-function/viewer-request.js          |  24 +++++
+ .../cloudfront-function/viewer-request.test.ts     | 111 +++++++++++++++++++++
+ .../tickets/01-function-rewrites-page-paths.md     |  21 ++--
+ docs/structure.md                                  |  11 +-
+ 4 files changed, 159 insertions(+), 8 deletions(-)

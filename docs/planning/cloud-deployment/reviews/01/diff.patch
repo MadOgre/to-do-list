@@ -1,0 +1,214 @@
+diff --git a/api/cloudfront-function/viewer-request.js b/api/cloudfront-function/viewer-request.js
+new file mode 100644
+index 0000000..ab8abe5
+--- /dev/null
++++ b/api/cloudfront-function/viewer-request.js
+@@ -0,0 +1,24 @@
++// The CloudFront Function on the viewer request, in the cloudfront-js-2.0 runtime. Terraform reads this file with
++// templatefile(), so a literal "${" or "%{" must be written "$${" or "%%{".
++
++// Terraform's templatefile() fills the placeholder with "true" or "false". Until the password check exists, the
++// function skips the password whatever the value.
++// eslint-disable-next-line @typescript-eslint/no-unused-vars
++const basicAuthEnabled = "${basic_auth_enabled}" === "true";
++
++// The runtime looks for a function declaration named handler, so this one can't be an arrow function.
++// eslint-disable-next-line func-style, @typescript-eslint/no-unused-vars
++async function handler(event) {
++  const { request } = event;
++  if (request.uri.startsWith("/api/")) {
++    return request;
++  }
++
++  // A page path loads index.html, and the browser keeps its URL, so the app's router reads the original path. A last
++  // segment with a dot looks like a file, and goes to the bucket as it is: a missing file gets 403 from the bucket.
++  const lastSegment = request.uri.split("/").pop();
++  if (!lastSegment.includes(".")) {
++    request.uri = "/index.html";
++  }
++  return request;
++}
+diff --git a/api/tests/cloudfront-function/viewer-request.test.ts b/api/tests/cloudfront-function/viewer-request.test.ts
+new file mode 100644
+index 0000000..fe41eec
+--- /dev/null
++++ b/api/tests/cloudfront-function/viewer-request.test.ts
+@@ -0,0 +1,111 @@
++import { readFileSync } from "node:fs";
++import vm from "node:vm";
++import { describe, expect, it } from "vitest";
++
++interface ViewerRequest {
++  method: string;
++  uri: string;
++  querystring: Record<string, { value: string }>;
++  headers: Record<string, { value: string }>;
++  cookies: Record<string, { value: string }>;
++}
++
++interface ViewerRequestEvent {
++  version: "1.0";
++  context: { eventType: "viewer-request" };
++  viewer: { ip: string };
++  request: ViewerRequest;
++}
++
++type ViewerRequestHandler = (event: ViewerRequestEvent) => Promise<ViewerRequest>;
++
++const functionSource = readFileSync(new URL("../../cloudfront-function/viewer-request.js", import.meta.url), "utf8");
++
++// A CloudFront Function can't use `export`, so the test runs the source as a script and takes `handler` from its globals.
++// The test fills the placeholder as Terraform's templatefile() does, which writes a bool as "true" or "false".
++const loadHandler = (basicAuthEnabled: boolean): ViewerRequestHandler => {
++  const filledSource = functionSource.replaceAll("${basic_auth_enabled}", String(basicAuthEnabled));
++  const sandbox: { handler?: ViewerRequestHandler } = {};
++  vm.runInNewContext(filledSource, sandbox);
++  if (sandbox.handler === undefined) {
++    throw new Error("The function's source defines no handler");
++  }
++  return sandbox.handler;
++};
++
++const viewerRequest = (uri: string, querystring: ViewerRequest["querystring"] = {}): ViewerRequestEvent => ({
++  version: "1.0",
++  context: { eventType: "viewer-request" },
++  viewer: { ip: "198.51.100.7" },
++  request: { method: "GET", uri, querystring, headers: {}, cookies: {} },
++});
++
++describe("the CloudFront Function on the viewer request", () => {
++  const handler = loadHandler(false);
++
++  it("sends the home path to index.html, so the Home Page loads", async () => {
++    const request = await handler(viewerRequest("/"));
++
++    expect(request.uri).toBe("/index.html");
++  });
++
++  it("sends an unknown page path to index.html, so the app shows its NotFound Page", async () => {
++    const request = await handler(viewerRequest("/anything"));
++
++    expect(request.uri).toBe("/index.html");
++  });
++
++  it("sends the home path to index.html again on a reload", async () => {
++    await handler(viewerRequest("/"));
++    const reloadRequest = await handler(viewerRequest("/"));
++
++    expect(reloadRequest.uri).toBe("/index.html");
++  });
++
++  it("sends /api with no slash to index.html, because only paths under /api/ go to the API", async () => {
++    const request = await handler(viewerRequest("/api"));
++
++    expect(request.uri).toBe("/index.html");
++  });
++
++  it("passes a missing file on unchanged, so the bucket answers 403 and not index.html", async () => {
++    const request = await handler(viewerRequest("/assets/missing.js"));
++
++    expect(request.uri).toBe("/assets/missing.js");
++  });
++
++  it("passes a page path with a dot on unchanged, because a dot looks like a file extension", async () => {
++    const request = await handler(viewerRequest("/my.page"));
++
++    expect(request.uri).toBe("/my.page");
++  });
++
++  it("sends a page path to index.html when only an earlier segment has a dot", async () => {
++    const request = await handler(viewerRequest("/v1.2/anything"));
++
++    expect(request.uri).toBe("/index.html");
++  });
++
++  it("passes a path under /api/ on unchanged, with its query string", async () => {
++    const request = await handler(viewerRequest("/api/todos", { completed: { value: "true" } }));
++
++    expect(request).toEqual({
++      method: "GET",
++      uri: "/api/todos",
++      querystring: { completed: { value: "true" } },
++      headers: {},
++      cookies: {},
++    });
++  });
++});
++
++describe("the CloudFront Function with basic_auth_enabled = false", () => {
++  it("skips the password and still sends a page path to index.html, so no sign-in box shows", async () => {
++    const handlerWithoutCheck = loadHandler(false);
++
++    const result = await handlerWithoutCheck(viewerRequest("/anything"));
++
++    expect(result).not.toHaveProperty("statusCode");
++    expect(result.uri).toBe("/index.html");
++  });
++});
+diff --git a/docs/planning/cloud-deployment/tickets/01-function-rewrites-page-paths.md b/docs/planning/cloud-deployment/tickets/01-function-rewrites-page-paths.md
+index d40b8d8..c7d89eb 100644
+--- a/docs/planning/cloud-deployment/tickets/01-function-rewrites-page-paths.md
++++ b/docs/planning/cloud-deployment/tickets/01-function-rewrites-page-paths.md
+@@ -31,16 +31,23 @@ At this seam, a scenario whose Then is a Page passes when the returned URI is `/
+ 
+ ### Rules 5 to 8: the paths
+ 
+-- [ ] **The home path**: given `<site>/`; then the Home Page.
+-- [ ] **An unknown page**: given `<site>/anything`; then the app's NotFound Page.
+-- [ ] **A reload**: given you press F5 on `<site>/`; then the Home Page again.
+-- [ ] **`/api` with no slash**: given `<site>/api`; then the app's NotFound Page, because `/api` with no slash isn't under `/api/`.
+-- [ ] **A missing file**: given `<site>/assets/missing.js`; then 403 from the bucket, not `index.html`.
+-- [ ] **A page path with a dot**: given `<site>/my.page`; then 403, because a dot looks like a file extension. The app has no such Page today.
++- [x] **The home path**: given `<site>/`; then the Home Page.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > sends the home path to index.html, so the Home Page loads`
++- [x] **An unknown page**: given `<site>/anything`; then the app's NotFound Page.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > sends an unknown page path to index.html, so the app shows its NotFound Page`
++- [x] **A reload**: given you press F5 on `<site>/`; then the Home Page again.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > sends the home path to index.html again on a reload`
++- [x] **`/api` with no slash**: given `<site>/api`; then the app's NotFound Page, because `/api` with no slash isn't under `/api/`.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > sends /api with no slash to index.html, because only paths under /api/ go to the API`
++- [x] **A missing file**: given `<site>/assets/missing.js`; then 403 from the bucket, not `index.html`.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > passes a missing file on unchanged, so the bucket answers 403 and not index.html`
++- [x] **A page path with a dot**: given `<site>/my.page`; then 403, because a dot looks like a file extension. The app has no such Page today.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function on the viewer request > passes a page path with a dot on unchanged, because a dot looks like a file extension`
+ 
+ ### Rules 19 and 20: the check can be turned off, and dev is gone
+ 
+-- [ ] **The check turned off**: given `basic_auth_enabled = false`, no password, `<site>/anything`; then the app's NotFound Page with no sign-in box. The function still rewrites the path, and only skips the password.
++- [x] **The check turned off**: given `basic_auth_enabled = false`, no password, `<site>/anything`; then the app's NotFound Page with no sign-in box. The function still rewrites the path, and only skips the password.
++  Test: `api/tests/cloudfront-function/viewer-request.test.ts::the CloudFront Function with basic_auth_enabled = false > skips the password and still sends a page path to index.html, so no sign-in box shows`
+ 
+ ## Acceptance criteria
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index d90fe14..8106607 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -294,6 +294,11 @@ to-do-list/
+ │   │               │                             such Todo
+ │   │               └── clear-completed-todos.ts  DELETE /api/todos?completed=true: deletes every Completed
+ │   │                                             Todo
++│   ├── cloudfront-function/  code that runs in CloudFront, not in Lambda; not part of the bundle
++│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): sends
++│   │                       a page path without a file extension to /index.html, and passes /api/ paths
++│   │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled} with
++│   │                       templatefile()
+ │   ├── dev/                the tools that run only on your machine, never in Lambda
+ │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
+ │   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or dev,
+@@ -311,10 +316,14 @@ to-do-list/
+ │   │       │               The dev server doesn't restart when one changes
+ │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
+ │   │                       and clear-completed-todos-missing-query.json
+-│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
++│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/, and
++│       │                   cloudfront-function/. No test
+ │       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
+ │       ├── fixtures/
+ │       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
++│       ├── cloudfront-function/
++│       │   └── viewer-request.test.ts   the function's path rewrites, run in a Node vm sandbox with
++│       │                     basic_auth_enabled filled as Terraform fills it
+ │       ├── database/
+ │       │   └── dynamodb-client-config.test.ts   the client's endpoint for local, dev and no DATABASE
+ │       ├── router/

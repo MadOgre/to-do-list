@@ -1,0 +1,269 @@
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index 91bc32f..3e737ce 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -29,4 +29,5 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ | How the dev server differs from Lambda | `docs/local-development.md` |
+ | Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`), `dev/sample-events/` |
+ | Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
++| Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
+ | Test a route handler | `tests/resources/<resource>/route-handlers/<name>.test.ts`, with `tests/fixtures/events.ts` |
+diff --git a/api/dev/seed-staging.ts b/api/dev/seed-staging.ts
+new file mode 100644
+index 0000000..c8f9af6
+--- /dev/null
++++ b/api/dev/seed-staging.ts
+@@ -0,0 +1,98 @@
++// Seed Staging: deletes every Todo in the staging table in AWS, then writes the Seed.
++// It asks for yes first, because it changes Staging's real data. It never reaches DynamoDB Local.
++// Usage, from the repo root: pnpm seed:staging
++import { DescribeTableCommand, DynamoDBClient, ResourceNotFoundException } from "@aws-sdk/client-dynamodb";
++import { DeleteCommand, DynamoDBDocumentClient, paginateScan } from "@aws-sdk/lib-dynamodb";
++import { createInterface } from "node:readline";
++
++import { dynamoDbClientConfig } from "../src/database/dynamodb-client-config.ts";
++import { writeTodosSeed } from "./seeds/write-todos-seed.ts";
++
++// Named here, not read from TODOS_TABLE in the root .env: that setting usually names the local table.
++const STAGING_TABLE = "tdl-staging-todos";
++
++export const SEED_STAGING_WARNING =
++  "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:";
++
++const NOT_LOGGED_IN_MESSAGE = "Not logged in to AWS. Run aws login, then run pnpm seed:staging again.";
++const NO_TABLE_MESSAGE = "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first.";
++
++// The first name: the credentials can't be loaded. The others: AWS rejects them.
++// The same names as the dev server's check in dev/server.ts.
++const CREDENTIALS_ERROR_NAMES = ["CredentialsProviderError", "ExpiredTokenException", "UnrecognizedClientException"];
++
++// Takes the typed line without its line ending, or undefined when the input closed with no line.
++// Only exactly yes continues: no spaces are trimmed, and case counts.
++export const confirmsSeedStaging = (typedLine: string | undefined) => typedLine === "yes";
++
++// Runs before the warning, so that a missing login or table stops Seed Staging before anything is deleted.
++const checkLoginAndTable = async (client: DynamoDBClient) => {
++  try {
++    await client.config.credentials();
++    await client.send(new DescribeTableCommand({ TableName: STAGING_TABLE }));
++  } catch (error) {
++    if (error instanceof ResourceNotFoundException) {
++      throw new Error(NO_TABLE_MESSAGE, { cause: error });
++    }
++    if (error instanceof Error && CREDENTIALS_ERROR_NAMES.includes(error.name)) {
++      throw new Error(NOT_LOGGED_IN_MESSAGE, { cause: error });
++    }
++    throw error;
++  }
++};
++
++// Returns undefined when the input closes with no line.
++const readOneLine = async () => {
++  const lines = createInterface({ input: process.stdin });
++  try {
++    for await (const line of lines) {
++      return line;
++    }
++    return undefined;
++  } finally {
++    lines.close();
++  }
++};
++
++// Reads every page of the scan before the first delete, so that the deletes don't change the pages still to read.
++const deleteEveryTodo = async (documentClient: DynamoDBDocumentClient) => {
++  const keys: Record<string, unknown>[] = [];
++  const pages = paginateScan(
++    { client: documentClient },
++    { TableName: STAGING_TABLE, ProjectionExpression: "owner_id, todo_id" },
++  );
++  for await (const page of pages) {
++    keys.push(...(page.Items ?? []));
++  }
++  for (const key of keys) {
++    await documentClient.send(new DeleteCommand({ TableName: STAGING_TABLE, Key: key }));
++  }
++  return keys.length;
++};
++
++const seedStaging = async () => {
++  const client = new DynamoDBClient(dynamoDbClientConfig("staging"));
++  const documentClient = DynamoDBDocumentClient.from(client);
++
++  await checkLoginAndTable(client);
++
++  console.log(SEED_STAGING_WARNING);
++  if (!confirmsSeedStaging(await readOneLine())) {
++    console.log("Stopped. Nothing changed.");
++    return;
++  }
++
++  const todosDeleted = await deleteEveryTodo(documentClient);
++  const todosWritten = await writeTodosSeed(documentClient, STAGING_TABLE);
++  console.log(`Deleted ${todosDeleted} Todos. Wrote ${todosWritten} Todos.`);
++};
++
++// Only when run as a script: the test imports the confirmation step without an AWS call.
++if (import.meta.main) {
++  try {
++    await seedStaging();
++  } catch (error) {
++    console.error(error instanceof Error ? error.message : String(error));
++    process.exitCode = 1;
++  }
++}
+diff --git a/api/package.json b/api/package.json
+index 51b9c13..0402bb5 100644
+--- a/api/package.json
++++ b/api/package.json
+@@ -10,6 +10,7 @@
+     "lint": "eslint .",
+     "invoke": "node --env-file=../.env --enable-source-maps dev/invoke.ts",
+     "db:reset": "node --env-file=../.env dev/reset-local-db.ts",
++    "seed:staging": "node --env-file=../.env dev/seed-staging.ts",
+     "bundle": "esbuild src/index.ts --bundle --platform=node --format=esm --target=node26 --main-fields=module,main --sourcemap --outfile=dist/index.mjs",
+     "build": "pnpm typecheck && pnpm bundle",
+     "test": "vitest run"
+diff --git a/api/tests/database/seed-staging.test.ts b/api/tests/database/seed-staging.test.ts
+new file mode 100644
+index 0000000..b6c2519
+--- /dev/null
++++ b/api/tests/database/seed-staging.test.ts
+@@ -0,0 +1,26 @@
++import { describe, expect, it } from "vitest";
++
++import { confirmsSeedStaging, SEED_STAGING_WARNING } from "../../dev/seed-staging.ts";
++
++describe("Seed Staging's confirmation step", () => {
++  it("warns that it deletes every Todo in tdl-staging-todos and asks for yes", () => {
++    expect(SEED_STAGING_WARNING).toBe(
++      "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:",
++    );
++  });
++
++  it("stops at y, YES and an empty line", () => {
++    expect(confirmsSeedStaging("y")).toBe(false);
++    expect(confirmsSeedStaging("YES")).toBe(false);
++    expect(confirmsSeedStaging("")).toBe(false);
++  });
++
++  it("stops at yes with a space, and at closed input with no line", () => {
++    expect(confirmsSeedStaging("yes ")).toBe(false);
++    expect(confirmsSeedStaging(undefined)).toBe(false);
++  });
++
++  it("continues at exactly yes", () => {
++    expect(confirmsSeedStaging("yes")).toBe(true);
++  });
++});
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 2ec6cf9..c92f6bf 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -80,6 +80,25 @@ The reset works whether `pnpm dev` runs or not. If DynamoDB Local runs already,
+ 
+ The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials, whatever `DATABASE` says. So the reset never changes a table in AWS. It reads the table's name from `TODOS_TABLE` in `.env`.
+ 
++## Seed Staging
++
++`pnpm seed:staging`, from the repo root, deletes every Todo in the AWS table `tdl-staging-todos`, then writes the six Demo Todos from `api/dev/seeds/todos.ts`, with their fixed IDs. It changes Staging's real data, so it asks first. Each run leaves the same six Todos, with the same IDs.
++
++1. Run `aws login` first. Seed Staging uses your AWS login and the real DynamoDB in `us-east-1`, whatever `DATABASE` and `TODOS_TABLE` in `.env` say. It names `tdl-staging-todos` itself.
++2. Run `pnpm seed:staging`. It prints "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:".
++3. Type `yes`, then press Enter. Seed Staging prints "Deleted N Todos. Wrote 6 Todos.", where N is the number of Todos that it deleted.
++
++Only exactly `yes` continues. Anything else, such as `y`, `YES`, `yes ` with a space or an empty line, prints "Stopped. Nothing changed.", and the table stays as it was.
++
++Seed Staging stops with exit code 1, before the warning, and deletes nothing in these cases:
++
++- You aren't logged in to AWS: "Not logged in to AWS. Run aws login, then run pnpm seed:staging again."
++- Staging isn't deployed: "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first."
++
++On any other error, Seed Staging prints the AWS SDK's message, prints no counts, and exits with code 1. If the error comes after `yes`, for example a network drop, Staging can hold fewer Todos. Run `pnpm seed:staging` again to get the six Demo Todos.
++
++`pnpm db:reset` is a separate command, and never reaches AWS.
++
+ ## End-to-end tests
+ 
+ `pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local`. So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
+diff --git a/docs/planning/cloud-deployment/tickets/07-seed-staging.md b/docs/planning/cloud-deployment/tickets/07-seed-staging.md
+index 86c6c2a..1d733c0 100644
+--- a/docs/planning/cloud-deployment/tickets/07-seed-staging.md
++++ b/docs/planning/cloud-deployment/tickets/07-seed-staging.md
+@@ -40,9 +40,12 @@ Seam 3: Seed Staging's confirmation step, the exported function and the warning
+ 
+ ### Rules 14 to 17: Seed Staging
+ 
+-- [ ] **The warning**: given you run `pnpm seed:staging`; then the warning: "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:".
+-- [ ] **Not quite yes**: given you type `y`, or `YES`, or press Enter; then "Stopped. Nothing changed.", and the table stays as it was.
+-- [ ] **A space after yes**: given you type `yes ` (with a space), or the input closes with no line; then "Stopped. Nothing changed.", and the table stays as it was.
++- [x] **The warning**: given you run `pnpm seed:staging`; then the warning: "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:".
++  Test: `api/tests/database/seed-staging.test.ts::Seed Staging's confirmation step > warns that it deletes every Todo in tdl-staging-todos and asks for yes`
++- [x] **Not quite yes**: given you type `y`, or `YES`, or press Enter; then "Stopped. Nothing changed.", and the table stays as it was.
++  Test: `api/tests/database/seed-staging.test.ts::Seed Staging's confirmation step > stops at y, YES and an empty line`
++- [x] **A space after yes**: given you type `yes ` (with a space), or the input closes with no line; then "Stopped. Nothing changed.", and the table stays as it was.
++  Test: `api/tests/database/seed-staging.test.ts::Seed Staging's confirmation step > stops at yes with a space, and at closed input with no line`
+ - [ ] **Test Todos in staging**: given staging has the 6 Demo Todos and 3 test Todos, and you type `yes`; then "Deleted 9 Todos. Wrote 6 Todos.", and staging has the 6 Demo Todos only.
+ - [ ] **An empty table**: given staging has no Todos, and you type `yes`; then "Deleted 0 Todos. Wrote 6 Todos.".
+ - [ ] **Two runs**: given you run Seed Staging twice; then after each run, the same 6 Todos, with the same IDs from the Seed.
+diff --git a/docs/structure.md b/docs/structure.md
+index a62ae1b..3ed6289 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -23,7 +23,8 @@ to-do-list/
+ │                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm verify
+ │                           (the full check before a PR: install, lint, typecheck, build, test and
+ │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
+-│                           pnpm db:reset (the API's Reset Local Database), pnpm deploy:dev (build
++│                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
++│                           API's Seed Staging), pnpm deploy:dev (build
+ │                           the API, then terraform apply in infra/envs/dev), pnpm deploy:staging
+ │                           (build every package, terraform apply in infra/envs/staging, then
+ │                           bin/upload-staging-site.sh), and the tools every package shares
+@@ -244,7 +245,7 @@ to-do-list/
+ │   │                       Vitest), and its scripts: dev (runs dev:server, the API's dev server, and
+ │   │                       dev:db, DynamoDB Local on port 8000 with telemetry off, side by side),
+ │   │                       typecheck, lint,
+-│   │                       invoke, db:reset, bundle, build, test
++│   │                       invoke, db:reset, seed:staging, bundle, build, test
+ │   ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers src/,
+ │   │                       dev/, tests/ and vitest.config.ts
+ │   ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
+@@ -321,10 +322,13 @@ to-do-list/
+ │   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
+ │   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
+ │   │   │                   isn't running
++│   │   ├── seed-staging.ts  Seed Staging (pnpm seed:staging): checks the AWS login and the table
++│   │   │                   tdl-staging-todos, asks for exactly yes, then deletes every Todo in the
++│   │   │                   table and writes the Seed; exports the warning and the confirmation step
+ │   │   ├── seeds/
+ │   │   │   ├── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
+ │   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName): writes every Todo of the
+-│   │   │                   Seed and returns how many it wrote; Reset Local Database calls it
++│   │   │                   Seed and returns how many it wrote; Reset Local Database and Seed Staging call it
+ │   │   └── sample-events/  sample API Gateway events for pnpm invoke, one folder per resource.
+ │   │       │               The dev server doesn't restart when one changes
+ │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
+@@ -340,7 +344,9 @@ to-do-list/
+ │       │                     it, and a stand-in KeyValueStore
+ │       ├── database/
+ │       │   ├── dev-database.test.ts   the DATABASE check: local and staging pass, anything else throws
+-│       │   └── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
++│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
++│       │   └── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
++│       │                     yes continues
+ │       ├── router/
+ │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
+ │       └── resources/
+diff --git a/package.json b/package.json
+index 92e2b20..2ca0b7f 100644
+--- a/package.json
++++ b/package.json
+@@ -17,6 +17,7 @@
+     "verify": "pnpm install && pnpm lint && pnpm typecheck && pnpm build && pnpm test && node scripts/check-infra.js",
+     "check:dev-start": "node scripts/check-dev-start.js",
+     "db:reset": "pnpm --filter @to-do-list/api db:reset",
++    "seed:staging": "pnpm --filter @to-do-list/api seed:staging",
+     "deploy:dev": "pnpm --filter @to-do-list/api build && terraform -chdir=infra/envs/dev apply",
+     "deploy:staging": "pnpm build && terraform -chdir=infra/envs/staging apply && bin/upload-staging-site.sh"
+   },

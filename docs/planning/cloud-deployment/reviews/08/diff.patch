@@ -1,0 +1,288 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ed18c1a..cd9eab6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -46,7 +46,7 @@ Check work as [`docs/agents/verification.md`](docs/agents/verification.md) descr
+ 
+ ### AWS and Terraform
+ 
+-Anything that changes AWS waits for the developer's yes: `pnpm deploy:dev`, `terraform apply`, `import` and `state` commands, and requests that write data. Read-only commands, such as `terraform plan -lock=false`, need no yes. The API's rules live in `docs/`: [`local-development.md`](docs/local-development.md) (running both servers), [`adding-and-removing-resources.md`](docs/adding-and-removing-resources.md) (every place a resource touches, with code templates), and [`logging.md`](docs/logging.md) (the logs and the outcome codes). When a file or folder is added, moved or removed, update [`docs/structure.md`](docs/structure.md).
++Anything that changes AWS waits for the developer's yes: `pnpm deploy:staging`, `terraform apply`, `import` and `state` commands, and requests that write data. Read-only commands, such as `terraform plan -lock=false`, need no yes. The API's rules live in `docs/`: [`local-development.md`](docs/local-development.md) (running both servers), [`adding-and-removing-resources.md`](docs/adding-and-removing-resources.md) (every place a resource touches, with code templates), and [`logging.md`](docs/logging.md) (the logs and the outcome codes). When a file or folder is added, moved or removed, update [`docs/structure.md`](docs/structure.md).
+ 
+ ### Review until clean
+ 
+diff --git a/README.md b/README.md
+index 605d479..3b7e323 100644
+--- a/README.md
++++ b/README.md
+@@ -37,7 +37,7 @@ Run them from the repo root.
+ | `pnpm test` | Runs the unit tests (Vitest) of the API and the frontend, with no AWS and no browser |
+ | `pnpm test:verbose` | Runs the same tests, and lists every test by name, with no output cut short |
+ | `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. A failed test leaves a screenshot in `e2e/test-results/`, and `pnpm test:e2e --video` also leaves a video of it. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
+-| `pnpm deploy:dev` | Builds the API, then deploys the dev environment with `terraform apply` |
++| `pnpm deploy:staging` | Builds every package, deploys the staging environment with `terraform apply`, then uploads the site |
+ 
+ Each package has its own scripts too, such as `pnpm preview` in `frontend/` and `pnpm invoke` in `api/`.
+ 
+diff --git a/docs/adding-and-removing-resources.md b/docs/adding-and-removing-resources.md
+index 7a499cf..a4c5e34 100644
+--- a/docs/adding-and-removing-resources.md
++++ b/docs/adding-and-removing-resources.md
+@@ -255,7 +255,7 @@ Add the table's name to the function's `environment.variables` in `main.tf`:
+ 
+ ### 7. The local settings
+ 
+-Add the variable to `.env.example`, with a comment, and to your own `.env`, so `pnpm dev` and `pnpm invoke` have it. Locally, the code uses the dev environment's table:
++Add the variable to `.env.example`, with a comment, and to your own `.env`, so `pnpm dev` and `pnpm invoke` have it. Locally, the code uses a table in DynamoDB Local:
+ 
+ ```sh
+ # The articles table, named in infra/modules/app/dynamodb.tf.
+@@ -264,7 +264,7 @@ ARTICLES_TABLE=tdl-dev-articles
+ 
+ ### 8. Deploy
+ 
+-From the repo root: `pnpm deploy:dev`. Read the plan before answering `yes`. Expect the table, the policy, one route per new entry in `routes.json`, and the function updated. A policy change can take some minutes to reach the function: until then, its requests fail with `AccessDeniedException` (a 500). Wait and try again before you look for a mistake.
++From the repo root: `pnpm deploy:staging`. Read the plan before answering `yes`. Expect the table, the policy, one route per new entry in `routes.json`, and the function updated. A policy change can take some minutes to reach the function: until then, its requests fail with `AccessDeniedException` (a 500). Wait and try again before you look for a mistake.
+ 
+ ### 9. Try it
+ 
+@@ -290,7 +290,7 @@ Update `docs/structure.md`.
+ 
+ ### What catches mistakes
+ 
+-- `pnpm typecheck` (part of `pnpm deploy:dev`): a handler that doesn't match `RouteHandler`, or an outcome code that isn't in `RequestOutcomeCode`.
++- `pnpm typecheck` (part of `pnpm verify`): a handler that doesn't match `RouteHandler`, or an outcome code that isn't in `RequestOutcomeCode`.
+ - `pnpm test`: a route handler that gives the wrong response for a repository answer or a bad request.
+ - The startup check in `api/src/router/router.ts`: a `routes.json` entry whose handler isn't exported. Every route then answers 500, and the function's log says `routes.json: no handler named …`.
+ - The repository's startup check: a missing `ARTICLES_TABLE` stops the function, and every route answers 500.
+@@ -303,7 +303,7 @@ Update `docs/structure.md`.
+ 2. Delete `api/src/resources/articles/`, `api/tests/resources/articles/`, `api/dev/sample-events/articles/` and `common/src/articles.ts`, and remove its export lines from `common/src/index.ts`.
+ 3. In `api/src/route-handler-tools/outcome-codes.ts` and `common/src/error-body.ts`, remove the codes no other resource uses. TypeScript doesn't warn about unused codes: check each one with `grep -rn '"XXXXXXX"' api/src common/src frontend/src`, with the code in place of `XXXXXXX`.
+ 4. In `infra/modules/app/`, remove its table from `dynamodb.tf`, and its policy and its variable from `main.tf`. Remove the variable from `.env.example` and `.env` too.
+-5. Deploy: `pnpm deploy:dev`. Read the plan before answering `yes`: the table and the policy destroyed, one route destroyed per removed entry, and the function updated. **Destroying the table deletes every item in it.** No undo. See [Its data goes with the table](#its-data-goes-with-the-table).
++5. Deploy: `pnpm deploy:staging`. Read the plan before answering `yes`: the table and the policy destroyed, one route destroyed per removed entry, and the function updated. **Destroying the table deletes every item in it.** No undo. See [Its data goes with the table](#its-data-goes-with-the-table).
+ 6. If it was the last resource, also delete `infra/modules/app/dynamodb.tf`, and remove `@aws-sdk/lib-dynamodb` and `dynamodb-toolbox` from the API, with your dev server stopped: `pnpm --filter @to-do-list/api remove @aws-sdk/lib-dynamodb dynamodb-toolbox`.
+ 7. Update `docs/structure.md`.
+ 
+@@ -312,7 +312,7 @@ Update `docs/structure.md`.
+ A resource's items live only in its table, so removing the table removes the data. To keep a copy, save the items to a file before you deploy the removal:
+ 
+ ```sh
+-aws dynamodb scan --table-name tdl-dev-articles > articles-backup.json
++aws dynamodb scan --table-name tdl-staging-articles > articles-backup.json
+ ```
+ 
+ The file has the items in DynamoDB's typed JSON. To keep the data in AWS instead, keep the table: remove the code and the routes first, and the table in a later change.
+diff --git a/docs/local-development.md b/docs/local-development.md
+index b9baedf..0b36168 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -134,7 +134,7 @@ The frontend's settings are in `frontend/.env` (committed, with safe defaults).
+ - **Logs and limits.** No access log, no request limit (the stage's 10 per second, burst 20), no 10-second timeout, no 512 MB limit, no cold starts.
+ - **Some request details.** Request IDs are UUIDs, `requestContext.time` is in ISO format, cookies stay in `headers` (no `cookies` field), bodies over 6 MB get a 500, and only `text/*` bodies arrive unencoded (everything else is base64). Path variables must be plain `{name}`: a greedy `{name+}` isn't translated for Express.
+ 
+-Try every change against the deployed dev environment too (`pnpm deploy:dev`) before relying on it.
++Try every change against the deployed Staging too (`pnpm deploy:staging`) before relying on it.
+ 
+ ## Deploying Staging
+ 
+diff --git a/docs/logging.md b/docs/logging.md
+index 2c53ab9..a3c9a93 100644
+--- a/docs/logging.md
++++ b/docs/logging.md
+@@ -4,11 +4,11 @@ How the API's logs work, and how to follow one request through them.
+ 
+ ## The two log groups
+ 
+-Each environment has two, named after it. In the dev environment:
++Each environment has two, named after it. In the staging environment:
+ 
+-- `tdl-dev-api-access`: API Gateway's access log. One line per request, including
++- `tdl-staging-api-access`: API Gateway's access log. One line per request, including
+   requests that never reach the function, such as a 404 for a missing route or a 429.
+-- `/aws/lambda/tdl-dev-api`: the function's log. One outcome line per request, written
++- `/aws/lambda/tdl-staging-api`: the function's log. One outcome line per request, written
+   by Powertools Logger, plus Lambda's own records, such as `platform.start` and
+   `platform.report`.
+ 
+@@ -36,7 +36,7 @@ Both logs store it under the key `correlation_id`, so one filter finds the reque
+ 
+    ```sh
+    RID="PASTE-THE-ID"
+-   aws logs tail /aws/lambda/tdl-dev-api --since 1h --filter-pattern "{ \$.correlation_id = \"$RID\" }"
++   aws logs tail /aws/lambda/tdl-staging-api --since 1h --filter-pattern "{ \$.correlation_id = \"$RID\" }"
+    ```
+ 
+ To see Lambda's own `platform.start` and `platform.report` records for the same request,
+diff --git a/docs/structure.md b/docs/structure.md
+index 1447899..633b081 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -24,8 +24,7 @@ to-do-list/
+ │                           (the full check before a PR: install, lint, typecheck, build, test and
+ │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
+ │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
+-│                           API's Seed Staging), pnpm deploy:dev (build
+-│                           the API, then terraform apply in infra/envs/dev), pnpm deploy:staging
++│                           API's Seed Staging), pnpm deploy:staging
+ │                           (build every package, terraform apply in infra/envs/staging, then
+ │                           bin/upload-staging-site.sh), and the tools every package shares
+ │                           (TypeScript, ESLint and its plugins)
+@@ -456,12 +455,8 @@ to-do-list/
+     │                               otherwise the CloudFront URL), site_bucket_name,
+     │                               site_distribution_id and password_store_arn
+     │
+-    └── envs/               one folder per environment, each using the app module once
+-        ├── dev/            the dev environment
+-        │   ├── main.tf             state kept in S3, under envs/dev/terraform.tfstate; the tags
+-        │   │                       project = to-do-list and environment = dev on every resource
+-        │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
+-        └── staging/        the staging environment, behind the Staging Password
++    └── envs/               one folder per environment, using the app module once
++        └── staging/        the staging environment, the only cloud environment, behind the Staging Password
+             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
+             │                       project = to-do-list and environment = staging on every resource;
+             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index 6a45980..0cb1e64 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -7,7 +7,6 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
+ | `account/` | The monthly cost budget and its email alerts | S3, `account/terraform.tfstate` |
+ | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
+-| `envs/dev/` | The dev environment: uses `modules/app` once and sets the tags | S3, `envs/dev/terraform.tfstate` |
+ | `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on, and sets the tags | S3, `envs/staging/terraform.tfstate` |
+ 
+ ## Where to find, in `modules/app/`
+@@ -29,12 +28,11 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+ | The KeyValueStore that holds the Staging Password | `aws_cloudfront_key_value_store.password` in `site.tf` |
+ | The password check on or off | `variable "basic_auth_enabled"` in `variables.tf` |
+-| The site's own domain and its Route 53 zone (staging sets it, dev doesn't) | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` |
++| The site's own domain and its Route 53 zone (only staging sets it) | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` |
+ | The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
+ | The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |
+ | The existing `msemko.com` zone, which Terraform only looks up and never owns | `data.aws_route53_zone.site` in `domain.tf` |
+ | The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
+ 
+-- `pnpm deploy:dev` (repo root) builds the API, then runs `terraform apply` in `envs/dev/`.
+ - `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-staging-site.sh`, which uploads `frontend/dist/` to the site bucket and invalidates the distribution. See `docs/local-development.md`.
+ - `modules/app/dynamodb.tf` holds one DynamoDB table per resource. A new resource adds its table there. See `docs/adding-and-removing-resources.md`.
+diff --git a/infra/envs/dev/.terraform.lock.hcl b/infra/envs/dev/.terraform.lock.hcl
+deleted file mode 100644
+index 27c7a4d..0000000
+--- a/infra/envs/dev/.terraform.lock.hcl
++++ /dev/null
+@@ -1,47 +0,0 @@
+-# This file is maintained automatically by "terraform init".
+-# Manual edits may be lost in future updates.
+-
+-provider "registry.terraform.io/hashicorp/archive" {
+-  version     = "2.8.1"
+-  constraints = "~> 2.8"
+-  hashes = [
+-    "h1:KfIRyazppfpvRKIW5URe4sIVRPPdcbtt4ddkYd1Bw3Y=",
+-    "zh:03de290604114a89fcd45c2e5bc7787d5a1ebfc5f964fb5989306bea7a4c79ec",
+-    "zh:0a7d69dc9fbbc48960bc2f04588c8fb1bd92c78a8f306566b7fb17fc4a4f2058",
+-    "zh:4df1f3981379c35f1757da957470f7f7724496b57219da3485177cf1647bdf59",
+-    "zh:50f0e72ba53bfe6e11b03b7fc899e1f72536354381d302a743a274ae2a3f45f4",
+-    "zh:5c4e15a04c98e2a8cafb1cd9632b48ad318051e8462d105b1153006277985c35",
+-    "zh:66069e604bcf5c4af0278e15997d9e6bd755c54fb3801d78885838b889729c5f",
+-    "zh:78d5eefdd9e494defcb3c68d282b8f96630502cac21d1ea161f53cfe9bb483b3",
+-    "zh:979765db3f42601870ab377104ba70befb029547b278337ec4ada980e3582de6",
+-    "zh:b165254da774f49945a73fbccc3ef1b63d70ea00a98fa9e14716665ba80ecaad",
+-    "zh:c0bb2697b525da9fec4511f569ed2bd2b42f25d5c1f9fa00f8f3645b50cfc2e9",
+-    "zh:c48f6695d12df0d0fa5231f7c1b8d518a4feae91a733fdd35a5804af3a303831",
+-    "zh:d589954c93f075180c9f4e2ce91780d5edcb56dfd0d3cda8ba08e13c10b52249",
+-    "zh:f5792ed06da65d0daf7ca3711f5399ff78c7cb4400afe53fbce9a926fbde4477",
+-  ]
+-}
+-
+-provider "registry.terraform.io/hashicorp/aws" {
+-  version     = "6.73.0"
+-  constraints = "~> 6.68"
+-  hashes = [
+-    "h1:Jf7FuNLRB9cs3KvwJPMFGmE4C3lvwT/EuvQUo9gdDBc=",
+-    "zh:0f7403264fbfbcad526a5ddb9553be6ab12dba14e5901d0c2ccabc38d9ccf9a0",
+-    "zh:26be4e8afc94ef29c98b8219dc49b19ce21a04d3f2b4e5be6116e9526ece0355",
+-    "zh:2ba661a4a782fba053c411ce4d828dc148d7ed3998d073a28370a559400b1578",
+-    "zh:2c422d0edd37bf7470c84f1d1f76487f30948768878204a65a18189bf878467a",
+-    "zh:49f9d1486d48033d298977f7c288f8bbb22bb246f00926d1cb8b0bb98985451c",
+-    "zh:4f946cf11667e1f3bce53fd5ad92eccf47fafaa1bbaa68c742173db61773a1da",
+-    "zh:70beb5e13ddcdbeecb2a78be2b75d09a0fc6ce7e69b574c84a90924fd4262406",
+-    "zh:8c5b974104ff9a887b29fdb2700cdbb5e6fd2eceef1cc3b28f523beda4fd8dfb",
+-    "zh:9252068667bc6528ee6e83e837f3c2f901756136a33442455d61c6fa34e1160a",
+-    "zh:9b12af85486a96aedd8d7984b0ff811a4b42e3d88dad1a3fb4c0b580d04fa425",
+-    "zh:9d086b792598b43e87502d47c4a3f388465b3a21a6a6b2783e48c89dee1f0543",
+-    "zh:b5e6e77a43c1655285d99145b2cf0cc2da7a6c6ea3531d000cf8cca2c717693b",
+-    "zh:b7ebe893e5ec76b362b61ffb28c67b40d890e0f59f5f2f8829765b16ee3e53b0",
+-    "zh:c8c1e186839ad3cba37b427181af1e62eaf06c6daa5dca29105e1981dfaeb4c2",
+-    "zh:e988377e7aea51e1fefe0b52c78bc725a11327051e20a71f81069191ee077d2d",
+-    "zh:ee9188027919459a48bf9bac8f8f1dd172f5be198b88c2c47789b6daa8bb8bcb",
+-  ]
+-}
+diff --git a/infra/envs/dev/main.tf b/infra/envs/dev/main.tf
+deleted file mode 100644
+index 718a8f9..0000000
+--- a/infra/envs/dev/main.tf
++++ /dev/null
+@@ -1,46 +0,0 @@
+-# The dev environment: the app's module, deployed with the name dev.
+-# Deploy it from the repo's root with `pnpm deploy:dev`.
+-
+-terraform {
+-  required_version = "~> 1.16"
+-
+-  backend "s3" {
+-    bucket       = "to-do-list-tfstate-d9a7bc3a"
+-    key          = "envs/dev/terraform.tfstate"
+-    region       = "us-east-1"
+-    use_lockfile = true
+-    encrypt      = true
+-  }
+-
+-  required_providers {
+-    aws = {
+-      source  = "hashicorp/aws"
+-      version = "~> 6.68"
+-    }
+-    archive = {
+-      source  = "hashicorp/archive"
+-      version = "~> 2.8"
+-    }
+-  }
+-}
+-
+-provider "aws" {
+-  region = "us-east-1"
+-
+-  default_tags {
+-    tags = {
+-      project     = "to-do-list"
+-      environment = "dev"
+-    }
+-  }
+-}
+-
+-module "app" {
+-  source = "../../modules/app"
+-
+-  environment = "dev"
+-}
+-
+-output "api_url" {
+-  value = module.app.api_url
+-}
+diff --git a/package.json b/package.json
+index 2ca0b7f..25b8a1e 100644
+--- a/package.json
++++ b/package.json
+@@ -18,7 +18,6 @@
+     "check:dev-start": "node scripts/check-dev-start.js",
+     "db:reset": "pnpm --filter @to-do-list/api db:reset",
+     "seed:staging": "pnpm --filter @to-do-list/api seed:staging",
+-    "deploy:dev": "pnpm --filter @to-do-list/api build && terraform -chdir=infra/envs/dev apply",
+     "deploy:staging": "pnpm build && terraform -chdir=infra/envs/staging apply && bin/upload-staging-site.sh"
+   },
+   "devDependencies": {

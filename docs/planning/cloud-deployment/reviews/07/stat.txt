@@ -1,0 +1,9 @@
+ api/CLAUDE.md                                      |  1 +
+ api/dev/seed-staging.ts                            | 98 ++++++++++++++++++++++
+ api/package.json                                   |  1 +
+ api/tests/database/seed-staging.test.ts            | 26 ++++++
+ docs/local-development.md                          | 19 +++++
+ .../cloud-deployment/tickets/07-seed-staging.md    |  9 +-
+ docs/structure.md                                  | 14 +++-
+ package.json                                       |  1 +
+ 8 files changed, 162 insertions(+), 7 deletions(-)
