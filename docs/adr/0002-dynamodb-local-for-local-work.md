@@ -15,4 +15,4 @@ Until now, `pnpm dev` ran the API against the real `tdl-dev-todos` table in AWS,
 - A fresh DynamoDB Local has no tables. `pnpm db:reset` creates the todos table and writes the Demo Todos from `api/dev/seeds/todos.ts`.
 - The deployed Lambda never gets `DATABASE`, and uses the real DynamoDB. Only the dev server refuses to start without `DATABASE`.
 
-Update: the cloud-deployment feature (`docs/planning/cloud-deployment/`) replaces `DATABASE=dev` with `DATABASE=staging` (ADR-0005). The `.env` file now lives at the repo root.
+Update: the cloud-deployment feature (`docs/planning/cloud-deployment/`) replaces `DATABASE=dev` with `DATABASE=staging` (ADR-0006). The `.env` file now lives at the repo root.

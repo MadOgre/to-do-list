@@ -78,8 +78,16 @@ to-do-list/
 │   │   ├── 0001-mantine-components-with-scss-modules.md   Mantine provides the UI components, and
 │   │                                                       custom styles stay in SCSS modules, using
 │   │                                                       Mantine's Sass helpers
-│   │   └── 0003-e2e-tests-against-the-real-api.md   the e2e tests drive the real frontend, API and
+│   │   ├── 0003-e2e-tests-against-the-real-api.md   the e2e tests drive the real frontend, API and
 │   │                                                DynamoDB Local, in their own table, tdl-e2e-todos
+│   │   ├── 0004-staging-password-in-cloudfront-keyvaluestore.md   a CloudFront Function checks the
+│   │                                                              Staging Password, which lives in a
+│   │                                                              CloudFront KeyValueStore
+│   │   ├── 0005-private-bucket-behind-one-cloudfront-url.md   a private bucket that only CloudFront
+│   │                                                          reads, with the site and the API on
+│   │                                                          one CloudFront URL
+│   │   └── 0006-staging-is-the-only-cloud-environment.md   Staging replaces dev as the only cloud
+│   │                                                       Environment
 │   ├── agents/
 │   │   ├── domain.md       tells AI coding agents to read GLOSSARY.md and the ADRs before exploring,
 │   │   │                   and to use the glossary's terms

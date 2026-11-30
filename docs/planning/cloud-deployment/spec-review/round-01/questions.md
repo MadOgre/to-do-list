@@ -29,7 +29,7 @@ Reviewer A read only the spec and the project, and wrote this summary of what it
 ➡️ A. The paraphrase agrees with `decisions.md` on every point.
 
 **Answer:**
-
+A
 
 ---
 
@@ -43,7 +43,7 @@ Background: `decisions.md` (Rule 14) says that `y`, `YES` and an empty line stop
 ➡️ A. It matches "exactly `yes`" in Rule 14, and it is the safest choice for a command that deletes data in AWS.
 
 **Answer:**
-
+A
 
 ---
 
@@ -58,6 +58,6 @@ Background: dev's configuration (`infra/envs/dev/main.tf`) calls the same app mo
 ➡️ A. A forgotten setting then fails safe, as Rule 2 does for a missing password. Dev's configuration needs no edit before the destroy.
 
 **Answer:**
-
+A
 
 ---

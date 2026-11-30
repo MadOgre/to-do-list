@@ -43,10 +43,18 @@
 ### ADRs
 
 - **Question:** Which decisions should get an ADR in `docs/adr/`? Should ADR-0002 get one added line about `DATABASE=staging`?
-- **Decision:** Three ADRs: `0003-staging-password-in-cloudfront-keyvaluestore.md`, `0004-private-bucket-behind-one-cloudfront-url.md` and `0005-staging-is-the-only-cloud-environment.md`. ADR-0002 gets one update line at its end.
+- **Decision:** Three ADRs, first numbered 0003 to 0005 and now 0004 to 0006 (see The ADRs get the numbers 0004 to 0006). ADR-0002 gets one update line at its end.
 - **Why:** The developer accepted the recommendations. Each decision is hard to reverse, surprising without context, and the result of a real trade-off.
 - **Rejected:** An ADR for the upload with the AWS CLI: the upload is easy to change, and it isn't surprising.
 - **Source:** questions-round-06.md, Q2 and Q3. The developer confirmed the shared understanding in Q1 and Q4.
+
+### The ADRs get the numbers 0004 to 0006
+
+- **Question:** Should this feature's three ADRs get new numbers: 0004, 0005 and 0006?
+- **Decision:** Yes. The files are `0004-staging-password-in-cloudfront-keyvaluestore.md`, `0005-private-bucket-behind-one-cloudfront-url.md` and `0006-staging-is-the-only-cloud-environment.md`. Every reference uses the new numbers.
+- **Why:** The merge of `master` brought `0003-e2e-tests-against-the-real-api.md`, which `master` already cites as ADR 0003. This feature's ADRs existed only on this branch.
+- **Rejected:** Renumber `master`'s ADR: its references are already merged. Keep two files numbered 0003: a number then names two ADRs.
+- **Source:** Chat, after the merge of `master` (Q1).
 
 ## Invariants
 
@@ -61,6 +69,7 @@
   7. The monthly budget of 10 USD stays the same (`infra/account/main.tf`).
   8. The API's responses and outcome codes stay the same (`api/src/route-handler-tools/outcome-codes.ts`).
 - **Source:** questions-round-01.md, Q4
+- **Added after the merge of `master`:** 9. `pnpm test:e2e` keeps passing, with no change to the end-to-end tests. The tests run with `DATABASE=local` against their own table, `tdl-e2e-todos` (`e2e/playwright.config.ts`). Source: chat, after the merge of `master` (Q2).
 
 ## Frontend hosting
 
@@ -79,6 +88,14 @@
 - **Why:** The developer accepted the recommendation. The router in `frontend/src/routes.tsx` needs `index.html` to show a Page or the NotFound Page.
 - **Rejected:** A custom error response for the whole distribution: it also turns the API's own 404 into `index.html`. That breaks the invariant "The API's responses and outcome codes stay the same".
 - **Source:** questions-round-02.md, Q5
+
+### CloudFront redirects HTTP to HTTPS
+
+- **Question:** Should CloudFront redirect every `http://` request on the staging URL to `https://`?
+- **Decision:** Yes. Both behaviors use the viewer protocol policy `redirect-to-https`. A visitor who types `http://<site>` lands on `https://<site>`, and the browser sends the Staging Password only over HTTPS.
+- **Why:** The developer accepted the recommendation. Over plain HTTP, anyone on the same network can read the `Authorization` header. The CloudFront URL already has a certificate, so HTTPS needs no domain and no extra cost.
+- **Rejected:** HTTPS only (`https-only`): a typed `http://` URL gets 403, with no redirect. Allow both (`allow-all`): the password can travel over plain HTTP.
+- **Source:** spec-review round-02, Q1
 
 ## The Staging Password
 
@@ -123,6 +140,14 @@ Superseded by The Staging Password lives in a CloudFront KeyValueStore.
 - **Why:** The developer accepted the recommendation. Nobody gets the Todos through CloudFront without the password.
 - **Rejected:** Only the pages ask: anyone who guesses the CloudFront URL can read and change the Todos through `/api`.
 - **Source:** questions-round-02.md, Q3
+
+### `basic_auth_enabled` defaults to `true`
+
+- **Question:** Should the module's new `basic_auth_enabled` variable default to `true`?
+- **Decision:** Yes. Any Environment that doesn't say otherwise asks for the Staging Password. Dev's configuration stays as it is, and the final `terraform destroy` in `infra/envs/dev/` works without an edit.
+- **Why:** The developer accepted the recommendation. A forgotten setting then fails safe, as Rule 2 does for a missing password.
+- **Rejected:** No default: the last ticket must first add `basic_auth_enabled = true` to dev's configuration, or the destroy fails. A default of `false`: a forgotten setting serves the app without a password.
+- **Source:** spec-review round-01, Q3
 
 ## Deploy
 
@@ -179,6 +204,14 @@ Superseded by The Staging Password lives in a CloudFront KeyValueStore.
 - **Rejected:** None.
 - **Source:** questions-round-01.md, Q2 (the developer's note), and questions-round-02.md, Q7
 
+### `staging` always uses the region `us-east-1`
+
+- **Question:** Should Seed Staging and the dev server with `DATABASE=staging` always use the region `us-east-1`?
+- **Decision:** Yes, both. `dynamoDbClientConfig("staging")` returns `{ region: "us-east-1" }`, and Seed Staging makes its client with the same function. The deployed Lambda gets no `DATABASE`, so it keeps the SDK's defaults, and Lambda sets the region itself.
+- **Why:** The developer accepted the recommendation. Both commands then reach the staging table on any machine, whatever region the AWS profile names. The region lives in one place in the code.
+- **Rejected:** Only Seed Staging sets the region: the dev server fails with a profile in another region. Neither sets it: the docs must ask for a profile with `us-east-1`.
+- **Source:** spec-review round-03, Q1
+
 ## Seed Staging
 
 ### Seed Staging is its own term
@@ -196,6 +229,14 @@ Superseded by The Staging Password lives in a CloudFront KeyValueStore.
 - **Why:** The developer accepted the recommendation. Staging then always looks the same as the design after a run.
 - **Rejected:** Add the six and keep the rest: test Todos stay. Only into an empty table: the developer must clear staging some other way first.
 - **Source:** questions-round-03.md, Q2
+
+### Seed Staging continues only on exactly `yes`
+
+- **Question:** Should Seed Staging continue only when the typed line is exactly `yes`, after Node removes the line ending?
+- **Decision:** Yes. Node's `readline` removes the line ending (`\n` or `\r\n`). Seed Staging then compares the line with `yes`, and removes no spaces. A line with spaces, such as `yes `, stops Seed Staging. Closed input with no line also stops Seed Staging, with "Stopped. Nothing changed.".
+- **Why:** The developer accepted the recommendation. The choice matches "exactly `yes`" in Rule 14, and it is the safest choice for a command that deletes data in AWS.
+- **Rejected:** Remove the spaces around the line first, so that ` yes ` continues.
+- **Source:** spec-review round-01, Q2
 
 ## Deferred
 
@@ -288,7 +329,9 @@ A path under `/api/` goes to the API unchanged, with its query string. The API's
 | --- | --- | --- |
 | A query string | `DELETE <site>/api/todos?completed=true` | 204, and the Completed Todos are gone |
 | No query string | `DELETE <site>/api/todos` | 400, with the outcome `invalid_query`, the same as from the API Gateway URL |
-| An unknown ID | `PATCH <site>/api/todos/019ac000-9999-7000-8000-000000000000` | 404, with the outcome `not_found` |
+| An unknown ID | `PATCH <site>/api/todos/019ac000-9999-7000-8000-000000000000`, with the body `{"completed":true,"version":1}` | 404, with the outcome `not_found` |
+
+The body of "An unknown ID" came from spec-review round-03: the API checks the body before it looks up the Todo, so a PATCH with no body gets 400 `invalid_body` (`setTodoCompleted`, `readJsonBody`).
 | An unknown route | `GET <site>/api/nope` | 404, with API Gateway's own body `{"message":"Not Found"}`, not `index.html` |
 
 ### Rule 7: A missing file gets an error, not `index.html`
@@ -418,6 +461,7 @@ After the last step of the feature, dev's resources are gone from AWS, and `pnpm
 - **Source:** questions-round-05.md, Q6
 - **Unit tests:** the CloudFront Function's logic gets Vitest tests, with a stand-in for the KeyValueStore. The tests cover the password check (rules 1 to 3) and the path rewrite (rules 5, 7 and 19, and rule 6 for the paths under `/api/`). Seed Staging's warning and its stop on anything but `yes` (rule 14) get unit tests, with no AWS call. The `DATABASE` check (rule 18) gets a unit test.
 - **A manual check:** rules 4, 6 (through CloudFront), 8 to 13, 15 to 17, and 20 need real AWS. The spec turns them into one numbered checklist for the first deploy.
+- **No end-to-end test of Staging:** the end-to-end tests stay local, and the manual check stays the check for Staging. Why: the end-to-end fixture deletes every Todo through the API before each test, so a run against Staging deletes Staging's real Todos. Also, `docs/agents/verification.md` puts the end-to-end tests in CI, and deploys from CI are out of scope. Rejected: a small, read-only Playwright check of the staging URL, run by hand after a deploy. Source: chat, after the merge of `master` (Q3).
 
 ## Guarantees
 

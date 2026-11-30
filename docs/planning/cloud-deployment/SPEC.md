@@ -2,7 +2,7 @@
 
 **Status:** ready-for-agent
 
-Source: `INTENT.md`, `decisions.md` (rounds 1 to 6) and ADRs 0003, 0004 and 0005. Where this spec and `decisions.md` disagree, `decisions.md` wins: tell the developer.
+Source: `INTENT.md`, `decisions.md` (rounds 1 to 6) and ADRs 0004, 0005 and 0006. Where this spec and `decisions.md` disagree, `decisions.md` wins: tell the developer.
 
 ## Problem Statement
 
@@ -106,6 +106,7 @@ The developer accepted these 20 rules and their scenarios (`decisions.md`, Rules
 | No password, the API | `curl <site>/api/todos`, with no password | 401, with the body "Staging needs a password." No Todos come back |
 | Wrong password | the password `orange-dog` | 401, and the sign-in box shows again |
 | Cancel | you press Cancel in the sign-in box | the page shows "Staging needs a password." |
+| Plain HTTP | a fresh browser opens `http://<site>/` | CloudFront redirects to `https://<site>/`, and the browser then shows its sign-in box, named "Staging" |
 | No password set yet | the KeyValueStore has no `password` key, and you type `orange-cat` | 401 |
 | The right password | you type any user name, such as `me`, or none, and `orange-cat` | the Home Page shows the Todos from the staging table |
 | Normal use | after you sign in, you add the Todo "Buy milk", complete it, then press "Clear Completed" | each change works, and no second sign-in box shows |
@@ -120,8 +121,8 @@ The developer accepted these 20 rules and their scenarios (`decisions.md`, Rules
 
 ### Rules 5 to 8: the paths
 
-5. A page path without a file extension, such as `/` or `/anything`, loads `index.html`. The rewrite changes only the file that CloudFront fetches from the bucket. The browser keeps its URL, so the app's router reads the original path and shows the Page, or the NotFound Page. `/api` with no slash is a page path, because only paths that start with `/api/` go to the API.
-6. A path under `/api/` goes to the API unchanged, with its query string. The API's answers, its errors among them, come back as they do from the API Gateway URL. For example, Clear Completed Todos answers 204 with no body (`noContent` in the API's response helpers).
+5. A page path without a file extension, such as `/` or `/anything`, loads `index.html`. The rewrite changes only the file that CloudFront fetches from the bucket. The browser keeps its URL, so the app's router reads the original path and shows the Page, or the NotFound Page. `/api` with no slash is a page path, because only paths that start with `/api/` go to the API. So `<site>/api` loads `index.html`, and the app shows its NotFound Page, as for any unknown page.
+6. A path under `/api/` goes to the API unchanged, with its query string. The API's answers, its errors among them, come back as they do from the API Gateway URL. For example, Clear Completed Todos answers 204 with no body (`noContent` in the API's response helpers). A Todo ID that doesn't exist gets the API's 404, with the outcome `not_found`, if the rest of the request is valid. The API checks the body before it looks up the Todo, so a PATCH with no body gets 400 `invalid_body` first.
 7. A path with a file extension but no such file gets 403 from the bucket, not `index.html`. The bucket answers 403, not 404, because the bucket policy lets CloudFront read objects (`s3:GetObject`) but not list them.
 8. The bucket's own S3 URL answers "Access Denied".
 
@@ -133,7 +134,7 @@ The developer accepted these 20 rules and their scenarios (`decisions.md`, Rules
 | `/api` with no slash | `<site>/api` | the app's NotFound Page, because `/api` with no slash isn't under `/api/` |
 | A query string | `DELETE <site>/api/todos?completed=true` | 204, and the Completed Todos are gone |
 | No query string | `DELETE <site>/api/todos` | 400, with the outcome `invalid_query`, the same as from the API Gateway URL |
-| An unknown ID | `PATCH <site>/api/todos/019ac000-9999-7000-8000-000000000000` | 404, with the outcome `not_found` |
+| An unknown ID | `PATCH <site>/api/todos/019ac000-9999-7000-8000-000000000000`, with the body `{"completed":true,"version":1}` | 404, with the outcome `not_found` |
 | An unknown route | `GET <site>/api/nope` | 404, with API Gateway's own body `{"message":"Not Found"}`, not `index.html` |
 | A missing file | `<site>/assets/missing.js` | 403 from the bucket, not `index.html` |
 | A page path with a dot | `<site>/my.page` | 403, because a dot looks like a file extension. The app has no such Page today |
@@ -162,12 +163,13 @@ The developer accepted these 20 rules and their scenarios (`decisions.md`, Rules
 14. `pnpm seed:staging` first shows this warning: "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:". Then it waits for the developer to type `yes`. Anything else stops it with "Stopped. Nothing changed.", and nothing changes.
 15. After `yes`, Seed Staging deletes every Todo in the staging table, writes the six Demo Todos and prints "Deleted N Todos. Wrote 6 Todos.", where N is the number of Todos that it deleted.
 16. Two runs in a row leave the same six Demo Todos. The Demo Todos come from the Seed (`TODOS_SEED`, which Reset Local Database also uses), and each one has a fixed ID there.
-17. If the developer isn't logged in to AWS, or Staging isn't deployed yet, Seed Staging stops before the warning, and deletes nothing. With no login, it prints "Not logged in to AWS. Run aws login, then run pnpm seed:staging again.". With no table, it prints "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first.". On an AWS error after `yes`, it prints AWS's error message and exits with code 1. Staging can then hold fewer Todos, and a rerun gives the six Demo Todos.
+17. If the developer isn't logged in to AWS, or Staging isn't deployed yet, Seed Staging stops before the warning, and deletes nothing. With no login, it prints "Not logged in to AWS. Run aws login, then run pnpm seed:staging again.". With no table, it prints "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first.". On any other error, before or after `yes`, it prints the error's own message and exits with code 1. The error's message comes from the AWS SDK, which also reports network errors. Seed Staging then prints no counts. An error before `yes` deletes nothing. After an error that comes after `yes`, Staging can hold fewer Todos, and a rerun gives the six Demo Todos.
 
 | Scenario | Given | Then |
 | --- | --- | --- |
 | The warning | you run `pnpm seed:staging` | the warning: "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:" |
 | Not quite yes | you type `y`, or `YES`, or press Enter | "Stopped. Nothing changed.", and the table stays as it was |
+| A space after yes | you type `yes ` (with a space), or the input closes with no line | "Stopped. Nothing changed.", and the table stays as it was |
 | Test Todos in staging | staging has the 6 Demo Todos and 3 test Todos, and you type `yes` | "Deleted 9 Todos. Wrote 6 Todos.", and staging has the 6 Demo Todos only |
 | An empty table | staging has no Todos, and you type `yes` | "Deleted 0 Todos. Wrote 6 Todos." |
 | Two runs | you run Seed Staging twice | after each run, the same 6 Todos, with the same IDs from the Seed |
@@ -213,6 +215,7 @@ This feature keeps each of these behaviors unchanged:
 6. The state stays in the bucket `to-do-list-tfstate-d9a7bc3a`, with one key for each configuration.
 7. The monthly budget of 10 USD stays the same.
 8. The API's responses and outcome codes stay the same.
+9. `pnpm test:e2e` keeps passing, with no change to the end-to-end tests. The tests run with `DATABASE=local` against their own table, `tdl-e2e-todos`, and this feature keeps `local`.
 
 ## Implementation Decisions
 
@@ -225,16 +228,17 @@ This feature keeps each of these behaviors unchanged:
 
 ### The app module
 
-- A new variable, `basic_auth_enabled` (a boolean), turns the password check on or off. It doesn't turn off the path rewrite.
+- A new variable, `basic_auth_enabled` (a boolean), turns the password check on or off. It doesn't turn off the path rewrite. The variable defaults to `true`, so an Environment that doesn't set it asks for the Staging Password. Dev's configuration doesn't set it, and the final `terraform destroy` in `infra/envs/dev/` still works without an edit.
 - **The bucket.** A private S3 bucket holds the built frontend. Every public access is blocked. AWS adds a random suffix after `tdl-staging-site-`. The bucket policy lets only this CloudFront distribution read the bucket's objects (`s3:GetObject`), through Origin Access Control. The policy doesn't grant `s3:ListBucket`, so a missing file gets 403 (rule 7). No S3 website hosting.
 - **The distribution.** One CloudFront distribution with two behaviors:
   - The default behavior reads from the bucket, with `index.html` as the default root object.
   - The `/api/*` behavior sends requests to the HTTP API, with every method and no caching. The origin is the API's own domain, with no origin path, because the API uses the `$default` stage (`aws_apigatewayv2_stage.default`). The behavior forwards the query string and every viewer header except `Host`, so that API Gateway gets its own host name. AWS's managed policies `CachingDisabled` and `AllViewerExceptHostHeader` do this. The API has no authorizer, so it needs no `Authorization` header.
+  - Both behaviors use the viewer protocol policy `redirect-to-https`. CloudFront answers an `http://` request with a 301 redirect to the same path on `https://`, before the CloudFront Function runs. So the browser sends the Staging Password only over HTTPS.
   - Price class `PriceClass_100`. The CloudFront default certificate and URL: no domain.
   - No custom error response for the distribution. A custom error response would turn the API's own 404 into `index.html`.
 - **The CloudFront Function.** One function, on the viewer request of both behaviors. It uses the `cloudfront-js-2.0` runtime, which can read a KeyValueStore. In order, the function:
   1. If `basic_auth_enabled` is on, reads the key `password` from the KeyValueStore. It checks the password in the `Authorization: Basic …` header, and ignores the user name. The header's value is the scheme `Basic`, then base64 of `user:password`. The function splits at the first colon, because a user name can't hold a colon (RFC 7617), and a password can. The function returns 401 with `WWW-Authenticate: Basic realm="Staging"` and the plain-text body "Staging needs a password." in each of these cases:
-     - The header is missing, or its scheme isn't `Basic`, or its value isn't valid base64, or the decoded value has no colon.
+     - The header is missing, or its scheme isn't `Basic`, or its value isn't valid base64, or the decoded value has no colon. The function compares the scheme without regard to case, so `basic` also counts as `Basic` (RFC 7617).
      - The password doesn't match the stored value exactly.
      - The key is missing, the stored value is empty, or the read from the store fails. Rule 2 treats a missing password as a safe failure, so these cases let nobody in.
   2. If the path starts with `/api/`, passes the request on unchanged.
@@ -246,7 +250,7 @@ This feature keeps each of these behaviors unchanged:
 
 ### The deploy
 
-- The root `package.json` gets `deploy:staging`. It builds both packages (`pnpm build`, which checks the types), runs `terraform -chdir=infra/envs/staging apply` with Terraform's own prompt (no `-auto-approve`), then runs a new Bash script in `bin/`.
+- The root `package.json` gets `deploy:staging`. It builds both packages (`pnpm build`, which checks the types), runs `terraform -chdir=infra/envs/staging apply` with Terraform's own prompt (no `-auto-approve`), then runs a new Bash script in `bin/`. The command chains the three steps with `&&`. Terraform exits with code 1 after `no` at its prompt, so the chain stops there (rule 10). After a plan with "No changes", Terraform shows no prompt and exits with code 0, so a rerun goes on to the upload (rule 12).
 - The new script follows the style of `bin/setup-local-deps.sh` (named `bin/setup-local-db.sh` before `master` renamed it): `set -euo pipefail` and a usage comment at the top. It reads the bucket name, the distribution ID and `site_url` from the Terraform outputs. It then:
   1. Uploads `frontend/dist/` with `aws s3 sync --delete`. The fingerprinted files in `/assets/` get `Cache-Control` for one year. `index.html` gets `Cache-Control: no-cache`.
   2. Makes one CloudFront invalidation of `/*`.
@@ -256,24 +260,24 @@ This feature keeps each of these behaviors unchanged:
 ### Seed Staging
 
 - A new script, next to the Reset Local Database script, and a root `seed:staging` command that runs it in the API package.
-- The script names `tdl-staging-todos` itself, and never reads `TODOS_TABLE` from the root `.env`. It uses the real DynamoDB, never `dynamoDbClientConfig("local")`.
+- The script names `tdl-staging-todos` itself, and never reads `TODOS_TABLE` from the root `.env`. It uses the real DynamoDB in `us-east-1`: it makes its client with `dynamoDbClientConfig("staging")`, never `dynamoDbClientConfig("local")`.
 - In order, the script:
   1. Checks the AWS login. If the credentials can't load, or AWS rejects them, it prints "Not logged in to AWS. Run aws login, then run pnpm seed:staging again." and exits with code 1.
   2. Checks that the table exists. If not, it prints "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first." and exits with code 1.
   3. Prints "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:" and reads one line.
-  4. If the line isn't exactly `yes`, it prints "Stopped. Nothing changed." and exits.
+  4. If the line isn't exactly `yes`, it prints "Stopped. Nothing changed." and exits. Node's `readline` removes the line ending (`\n` or `\r\n`), and Seed Staging removes no spaces, so `yes ` stops it. Closed input with no line also stops it, with the same message.
   5. Deletes every Todo in the table, reading every page of the scan.
   6. Writes the Seed's Todos (`TODOS_SEED`, with their fixed IDs) with the same loop as Reset Local Database.
   7. Prints "Deleted N Todos. Wrote 6 Todos.", with the counts it found.
-- On any AWS error after `yes`, the script prints AWS's error message and exits with code 1.
+- On any other error, before or after `yes`, the script prints the error's own message and exits with code 1. The message comes from the AWS SDK, which also reports network errors. The script then prints no counts.
 - The confirmation step is an exported function: it takes the typed line and says whether to continue. The warning text is exported with it. The script runs its steps only when it is run as a script, so a test can import the confirmation step without an AWS call.
 - `GLOSSARY.md` already defines Seed Staging. Seed keeps its local meaning only.
 
 ### `DATABASE=staging`
 
 - `DATABASE` takes `local` or `staging`. A new exported function takes the `DATABASE` value and returns `local` or `staging`. For any other value, or no value, it throws "DATABASE must be local or staging (see .env.example)". The dev server calls this function in place of its own check.
-- The dev server's AWS login warning applies to `staging`, as it applies to `dev` today.
-- `dynamoDbClientConfig` keeps its behavior: only `local` changes the settings.
+- The dev server's AWS login warning applies to `staging`, as it applies to `dev` today. Today the dev server prints `NOT_LOGGED_IN_MESSAGE` in two places: at startup, and when a request fails with a credentials error (`isCredentialsError`). Both places then apply to `staging`.
+- `dynamoDbClientConfig` gets one new case: `staging` returns `{ region: "us-east-1" }`, the region of the staging table. So the dev server and Seed Staging reach the staging table whatever region the developer's AWS profile names. `local` keeps its settings. Any other value, and no value, still returns no settings: the deployed Lambda gets no `DATABASE`, and Lambda sets the region itself.
 - `.env.example` describes `staging`, says that the server then changes Staging's real data, and names `tdl-staging-todos` as the table for `DATABASE=staging`. `TODOS_TABLE` stays a separate setting. The dev server doesn't check that `TODOS_TABLE` fits `DATABASE`: the developer sets both.
 
 ### Replacing dev
@@ -287,7 +291,7 @@ This feature keeps each of these behaviors unchanged:
 - `docs/local-development.md`: `DATABASE=staging`, the deploy, the two password commands, and Seed Staging.
 - `docs/structure.md`: every added, moved or removed file.
 - `api/CLAUDE.md`: the `DATABASE` values, and Seed Staging in the "where to find" table.
-- ADRs 0003, 0004 and 0005 and the update line on ADR-0002 already exist. No new ADR.
+- ADRs 0004, 0005 and 0006 and the update line on ADR-0002 already exist. No new ADR. ADR-0003 belongs to the end-to-end tests.
 
 ### AWS
 
@@ -300,13 +304,14 @@ The developer approved four seams:
 
 1. **One manual check on real AWS.** It covers rules 4, 6 (through CloudFront), 8 to 13, 15 to 17, and 20. These rules need the real CloudFront, S3 and DynamoDB. The checklist below is the closing check.
 2. **The CloudFront Function's handler, in an API Vitest test.** The test loads the function's source file into a Node `vm` sandbox, because a CloudFront Function can't use `export`, so a test can't import the file. A stand-in replaces the `cloudfront` module's KeyValueStore: with a password, or with no `password` key. The test sets `basic_auth_enabled` to true or false the same way that Terraform does. The test gives the handler a CloudFront viewer-request event, and checks the returned request (its URI) or the 401 response (its status, its `WWW-Authenticate` header and its body). It covers rules 1 to 3, 5, 7 and 19, and the `/api/` paths of rule 6.
-3. **Seed Staging's confirmation step.** The exported function and the warning text. It covers rule 14: the warning's text, `yes` continues, and `y`, `YES` and an empty line stop. No AWS call.
-4. **The `DATABASE` check, as the new exported function.** It covers the refusals of rule 18: `local` and `staging` pass, and `dev`, any other value and no value throw the message. The test of `dynamoDbClientConfig` changes its `dev` case to `staging`.
+3. **Seed Staging's confirmation step.** The exported function and the warning text. It covers rule 14: the warning's text, `yes` continues, and `y`, `YES`, `yes ` (with a space), an empty line and no line (closed input) stop. No AWS call.
+4. **The `DATABASE` check, as the new exported function.** It covers the refusals of rule 18: `local` and `staging` pass, and `dev`, any other value and no value throw the message. The test of `dynamoDbClientConfig` changes its `dev` case to `staging`, which now expects `{ region: "us-east-1" }`. The test keeps its case for no value, which expects no settings.
 
 How much testing:
 
 - Each automated test checks external behavior only. The test drives a scenario's Given through the seam, and checks its Then as literal values.
 - The tests run in the existing Vitest setup of `api/`. No test reaches AWS. No frontend test, because the frontend doesn't change.
+- The end-to-end tests stay local. No Playwright test runs against the staging URL. The end-to-end fixture deletes every Todo through the API before each test, so a run against Staging would delete Staging's real Todos. Also, `docs/agents/verification.md` puts the end-to-end tests in CI, and deploys from CI are out of scope.
 
 Similar existing tests:
 
@@ -353,6 +358,6 @@ The rules that need an expired AWS session (rules 11 and 17) are checked only if
 ## Further Notes
 
 - **The Staging Password on `/api` will clash with logins.** Basic auth and a JWT both use the `Authorization` header. The login feature must change how the Staging Password covers `/api`. Nothing changes in this feature.
-- **`INTENT.md` asks for a public bucket and for Secrets Manager.** The developer replaced both: a private bucket (ADR-0004) and a CloudFront KeyValueStore (ADR-0003).
+- **`INTENT.md` asks for a public bucket and for Secrets Manager.** The developer replaced both: a private bucket (ADR-0005) and a CloudFront KeyValueStore (ADR-0004).
 - **Builder's discretion (the developer kept these values):** the function checks only the password; the KeyValueStore key is `password`; the sign-in box says "Staging", and the body is "Staging needs a password."; `index.html` gets `no-cache`, and `/assets/` gets one year; `PriceClass_100`; AWS adds the bucket's suffix; the `basic_auth_enabled` variable; the outputs `site_url` and `api_url`; Seed Staging names its table itself; the script sits next to the Reset Local Database script. Everything else, the builder decides alone, such as where the function's source file lives and how the docs find the store's ARN.
 - **Cost.** CloudFront's free tier covers staging's traffic. The first 1,000 invalidation paths each month are free, and `/*` counts as one path. The KeyValueStore and the function cost close to zero. The monthly budget of 10 USD stays.
