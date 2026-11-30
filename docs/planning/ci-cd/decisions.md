@@ -484,7 +484,7 @@ Why: a **Re-run jobs** click uses the run's old commit, and must never put Stagi
 
 - **Source:** questions-round-06.md, Q3. The developer accepted all ten values.
 - **Workflow file names:** `.github/workflows/pr-checks.yml`, `.github/workflows/deploy-staging.yml` and `.github/workflows/promote.yml`.
-- **Run titles in the Actions tab (`run-name:`):** "Deploy Staging: `<short commit>`", and "Promote: `<choice>`", such as "Promote: One release back".
+- **Run titles in the Actions tab (`run-name:`):** "Deploy Staging: `<full commit>`" (a `run-name` expression can't shorten the hash), and "Promote: `<choice>`", such as "Promote: One release back".
 - **Action versions:** each action by its major version tag, such as `actions/checkout@v5`. Only actions from GitHub, AWS, HashiCorp and pnpm. No other third-party action.
 - **Node, pnpm and Terraform versions:** Node from `engines` in the root `package.json`, pnpm from `packageManager`, and the same Terraform version that `terraform version` shows on the developer's laptop.
 - **Token permissions:** `contents: read` for every job. `id-token: write` only in the two deploy jobs. `contents: write` only in the Promote job, for the tag push. `actions: read` only in the Promote job, to read the Staging deploy runs (spec-review round-01, Q4: the developer accepted the recommendation).
@@ -501,3 +501,4 @@ Everything else, the builder decides alone.
 - **Source:** `/forge:implement`, ticket 03, 2026-11-30. See `rulings.md`.
 - **The ruleset blocks deleting `master`.** `.github/rulesets/master.json` has a `deletion` rule.
 - **The CI/CD doc gives the update command.** A changed `master.json` goes to GitHub with `gh api --method PUT repos/MadOgre/to-do-list/rulesets/<id>`. The doc says how to find the id.
+- **The Staging run title shows the full commit.** Source: ticket 04, 2026-11-30. A `run-name` expression can't shorten the hash, and GitHub shows the short commit in the run list.

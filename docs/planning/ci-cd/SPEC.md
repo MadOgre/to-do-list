@@ -339,7 +339,7 @@ The workflows are the first of their kind in the repo.
 ## Builder's Discretion
 
 - **Workflow file names:** `.github/workflows/pr-checks.yml`, `.github/workflows/deploy-staging.yml` and `.github/workflows/promote.yml`.
-- **Run titles in the Actions tab (`run-name:`):** "Deploy Staging: `<short commit>`", and "Promote: `<choice>`", such as "Promote: One release back".
+- **Run titles in the Actions tab (`run-name:`):** "Deploy Staging: `<full commit>`" (a `run-name` expression can't shorten the hash), and "Promote: `<choice>`", such as "Promote: One release back".
 - **Action versions:** each action by its major version tag, such as `actions/checkout@v5`. Only actions from GitHub, AWS, HashiCorp and pnpm. No other third-party action.
 - **Node, pnpm and Terraform versions:** Node from `engines` in the root `package.json`, pnpm from `packageManager`, and the same Terraform version that `terraform version` shows on the developer's laptop.
 - **Token permissions:** `contents: read` for every job. `id-token: write` only in the two deploy jobs. `contents: write` only in the Promote job, for the tag push. `actions: read` only in the Promote job, to read the Staging deploy runs.

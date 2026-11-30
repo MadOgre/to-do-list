@@ -1,6 +1,6 @@
 # CI/CD
 
-How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset that makes `master` accept only PRs with green checks. Today there is one workflow: the PR Checks.
+How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset that makes `master` accept only PRs with green checks. Today there are two workflows: the PR Checks and the Staging deploy.
 
 ## The PR Checks
 
@@ -73,9 +73,46 @@ If the checks can't pass for a reason outside the code, such as a GitHub outage,
 2. Merge the PR.
 3. Set **Enforcement status** back to **Active**, and save.
 
+## The Staging deploy
+
+`.github/workflows/deploy-staging.yml` runs on each push to `master`, so each merge deploys Staging with no action from you. The run's title in the Actions tab is "Deploy Staging: `<commit>`". The job runs `pnpm deploy:staging`, the same script as a laptop deploy. The PR Checks don't run again: the "up to date" rule of the ruleset makes the code on `master` the code that the checks passed.
+
+- **No prompt.** The job sets `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`, so `terraform apply` doesn't ask for `yes`. The plan prints in the job's log.
+- **The same `/version.json` as a laptop deploy.** The job checks out the full history with the tags, so `git describe` in `bin/upload-frontend.sh` gives the same value as on the laptop. `terraform init` keeps the lock file as committed, so the value has no `-dirty`.
+- **One deploy at a time.** A merge while a deploy runs waits, and shows "Waiting". A third merge cancels the waiting run, and its own run waits instead. A running deploy is never cancelled.
+- **A failed deploy stays red.** GitHub emails you, and nothing goes back automatically. When `terraform apply` fails, the upload never runs, so the site keeps the frontend of the last good deploy, but some AWS resources may already have changed. When the upload fails, the site may serve a mix of old and new frontend files. Fix the cause, then click **Re-run jobs**, or merge the fix.
+- **The AWS login.** The job runs in the GitHub environment `staging`, which allows only `master`. The job signs in through OIDC with the role in the environment variable `AWS_ROLE_ARN`, so GitHub stores no AWS key (ADR 0011). The role, `github-deploy-staging`, lives in `infra/account/`. Its policy allows only the services that `infra/modules/app/` uses. A new kind of resource there needs its service in the policy first, applied from the laptop. Until then, the deploy fails with an access error.
+
+The job has a 30-minute timeout. Only the deploy job has the `id-token: write` permission, for the AWS login.
+
 ## First-time setup
 
-Do these steps once, in order, from the repo root. Steps 1 and 2 come with the deploy workflows. You need admin rights on the repo, and a `gh` login (`gh auth status` shows it).
+Do these steps once, in order, from the repo root. You need admin rights on the repo, a `gh` login (`gh auth status` shows it), and an AWS login (`aws login`).
+
+1. Create the AWS login of the deploy workflows. The command creates the OIDC identity provider for GitHub, and the role `github-deploy-staging` with its policy. Terraform shows the plan and asks for `yes`:
+
+   ```sh
+   terraform -chdir=infra/account apply
+   ```
+
+   The plan adds only the provider, the role and the role's policy, and changes nothing in the budget. To check the result, run `terraform -chdir=infra/account output -raw staging_deploy_role_arn`. The command prints the role's ARN, which ends in `:role/github-deploy-staging`.
+
+2. Create the GitHub environment `staging`, which the Staging deploy runs in. The first command creates the environment and limits it to the branches in its list. The second command puts `master` in the list, as the only branch:
+
+   ```sh
+   echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
+     | gh api --method PUT repos/MadOgre/to-do-list/environments/staging --input -
+   gh api --method POST repos/MadOgre/to-do-list/environments/staging/deployment-branch-policies -f name=master -f type=branch
+   ```
+
+   Then put the role's ARN from step 1 into the environment's variable `AWS_ROLE_ARN`:
+
+   ```sh
+   gh variable set AWS_ROLE_ARN --env staging --body "$(terraform -chdir=infra/account output -raw staging_deploy_role_arn)"
+   ```
+
+   To check the result, open **Settings → Environments → staging** in the repo. **Deployment branches and tags** shows "Selected branches and tags" with the rule `master`, and **Environment variables** shows `AWS_ROLE_ARN` with the ARN. `gh variable list --env staging` shows the variable too.
+
 
 3. Send the ruleset to GitHub. The command creates the ruleset from `.github/rulesets/master.json`, and prints the new ruleset as JSON:
 

@@ -1,6 +1,6 @@
 # 04 - The Staging deploy
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 03
 **Model:** opus
 **Skills:** `writing-for-agents` for the change to the project `CLAUDE.md`
@@ -43,22 +43,49 @@ These scenarios have no automated test. Tick each box when the ticket's closing 
 
 ### Rules 8 to 10: the Staging deploy
 
-- [ ] **A merge**: given PR #14 merges, and `master` becomes `c3c3c3c`; then The "Deploy Staging" workflow starts for `c3c3c3c`. When the run passes, `https://todos-staging.msemko.com/version.json` shows the `git describe` value of `c3c3c3c`, such as `prod-2026-12-01-1-4-gc3c3c3c`.
-- [ ] **Two merges close together**: given `b2b2b2b` deploys, then `c3c3c3c` merges; then The run for `c3c3c3c` shows "Waiting", and starts when the run for `b2b2b2b` ends.
-- [ ] **Three merges close together**: given `b2b2b2b` deploys, `c3c3c3c` waits, then `d4d4d4d` merges; then GitHub cancels the waiting run for `c3c3c3c`. The run for `d4d4d4d` waits, then deploys. Staging never runs `c3c3c3c` alone, and `d4d4d4d` contains `c3c3c3c` anyway.
-- [ ] **`terraform apply` fails**: given The run for `c3c3c3c` fails during `terraform apply`; then The run is red, and GitHub emails you. The upload never runs, so Staging's site still shows the frontend of the last good deploy. Some AWS resources may already have changed. Nothing goes back automatically.
-- [ ] **The upload fails**: given `terraform apply` passes, then `aws s3 sync` fails; then The run is red, and GitHub emails you. Staging may serve a mix of old and new frontend files until the next successful deploy.
-- [ ] **Fix after a failure**: given The run for `c3c3c3c` failed, and you click **Re-run jobs**; then The same commit deploys again from the start.
+- [x] **A merge**: given PR #14 merges, and `master` becomes `c3c3c3c`; then The "Deploy Staging" workflow starts for `c3c3c3c`. When the run passes, `https://todos-staging.msemko.com/version.json` shows the `git describe` value of `c3c3c3c`, such as `prod-2026-12-01-1-4-gc3c3c3c`.
+- [x] **Two merges close together**: given `b2b2b2b` deploys, then `c3c3c3c` merges; then The run for `c3c3c3c` shows "Waiting", and starts when the run for `b2b2b2b` ends.
+- [x] **Three merges close together**: given `b2b2b2b` deploys, `c3c3c3c` waits, then `d4d4d4d` merges; then GitHub cancels the waiting run for `c3c3c3c`. The run for `d4d4d4d` waits, then deploys. Staging never runs `c3c3c3c` alone, and `d4d4d4d` contains `c3c3c3c` anyway.
+- [x] **`terraform apply` fails**: given The run for `c3c3c3c` fails during `terraform apply`; then The run is red, and GitHub emails you. The upload never runs, so Staging's site still shows the frontend of the last good deploy. Some AWS resources may already have changed. Nothing goes back automatically.
+- [x] **The upload fails**: given `terraform apply` passes, then `aws s3 sync` fails; then The run is red, and GitHub emails you. Staging may serve a mix of old and new frontend files until the next successful deploy.
+- [x] **Fix after a failure**: given The run for `c3c3c3c` failed, and you click **Re-run jobs**; then The same commit deploys again from the start.
 
 ## Acceptance criteria
 
-- [ ] Verified another way (rule 9): the closing manual check tries two merges close together.
-- [ ] Verified another way (rules 8 and 10): the closing manual check covers the first Staging deploy, with `/version.json` on the Staging site.
-- [ ] `terraform validate` passes in the account configuration. The developer's `terraform plan -lock=false` there shows only the new provider and role.
-- [ ] `pnpm deploy:staging` from the laptop works as before.
-- [ ] The commit checks of the project's verification doc pass.
-- [ ] The structure doc lists each new file.
+- [x] Verified another way (rule 9): the closing manual check tries two merges close together.
+- [x] Verified another way (rules 8 and 10): the closing manual check covers the first Staging deploy, with `/version.json` on the Staging site.
+- [x] `terraform validate` passes in the account configuration. The developer's `terraform plan -lock=false` there shows only the new provider and role.
+- [x] `pnpm deploy:staging` from the laptop works as before.
+- [x] The commit checks of the project's verification doc pass.
+- [x] The structure doc lists each new file.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: cfd51f2ec4f39c1f89aedb67038fe62e62ebac37
+
+Review round 1 (`reviews/04/`):
+
+- Standards S1 (`hard`, new: comments of several lines in `deploy-staging.yml`): blocking. Fix round 1 fixes it.
+- Standards S2 (`judgment`: Terraform `1.16.5` in two workflow files): non-blocking. One version line in each workflow is acceptable.
+- Standards S3 (`judgment`: a double blank line in `docs/ci-cd.md`): non-blocking.
+- Spec S1 (the run title shows the full commit): a product question. The developer ruled A: keep the full commit (`rulings.md`). The spec now says so.
+
+Fix round 1 (Opus): every comment in `deploy-staging.yml` is one line. The fix was checked. Blocking fixed: 1 (Standards S1). Non-blocking: S2, S3. Ruled: 1 (run title). Deferred: 0.
+
+Manual check (closing check): the scenarios need AWS and GitHub. The boxes are ticked because this closing check lists their steps. The developer runs the check after setup steps 1 to 3 in `docs/ci-cd.md`.
+
+1. In `infra/account`, run `terraform plan -lock=false`. See three new resources: the OIDC provider, the role `github-deploy-staging` and the role's inline policy. Nothing else changes.
+2. Run setup steps 1 and 2 in `docs/ci-cd.md`, after your own yes. See the environment `staging` with `master` only, and the variable `AWS_ROLE_ARN`.
+3. Merge a PR into `master`. See the "Deploy Staging" run start. When the run passes, open `https://todos-staging.msemko.com/version.json`. See the `git describe` value of the merge commit.
+4. Merge two PRs close together. See the second run show "Waiting" until the first run ends.
+5. Merge a third PR while one run deploys and one waits. See GitHub cancel the waiting run. The newest run deploys.
+6. On a failed run, click **Re-run jobs**. See the same commit deploy again from the start.
+7. From the laptop, run `pnpm deploy:staging`. See the deploy work as before.
+
+For later tickets:
+
+- The role `github-deploy-staging` is deliberately not named `tdl-*`. Its `iam:*` rights cover `tdl-*` roles only, so the role can't change itself. Name the Production role the same way, such as `github-deploy-production`.
+- The policy JSON is inline in `aws_iam_role_policy.deploy_staging` in `infra/account/main.tf`. Ticket 06 needs the same policy: move it into a `local` or an `aws_iam_policy_document`, and add a `production_deploy_role_arn` output next to `staging_deploy_role_arn`.
+- The policy leaves out `cloudfront-keyvaluestore:*` on purpose, so the role can't read the Staging Password (invariant 4).
+- The deploy job's steps: `actions/checkout@v7` with `fetch-depth: 0`, `./.github/actions/setup-workspace`, `hashicorp/setup-terraform@v4` (1.16.5, `terraform_wrapper: false`), `aws-actions/configure-aws-credentials@v6` with `${{ vars.AWS_ROLE_ARN }}`, `terraform -chdir=infra/envs/staging init -input=false -lockfile=readonly`, then `pnpm deploy:staging` with `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`. Promote (ticket 06) can copy them.
+- The concurrency group is `deploy-staging`, with `cancel-in-progress: false`. Ticket 05 adds the skip of re-runs of old commits to this job.

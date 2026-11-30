@@ -58,7 +58,7 @@ to-do-list/
 │                           the design can be read from the Figma file
 ├── .github/
 │   ├── actions/
-│   │   └── setup-workspace/action.yml   the steps every PR Check job runs after the checkout: pnpm
+│   │   └── setup-workspace/action.yml   the steps every PR Check and deploy job runs after the checkout: pnpm
 │   │                                    (packageManager) and Node (engines) in the root
 │   │                                    package.json's versions, then pnpm install --frozen-lockfile
 │   ├── rulesets/
@@ -66,9 +66,12 @@ to-do-list/
 │   │                       the newest push, the branch up to date, merge commits only, no bypass;
 │   │                       GitHub doesn't read it by itself: see docs/ci-cd.md, first-time setup
 │   └── workflows/
-│       └── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
-│                           typecheck, build, unit-tests, terraform, e2e), each its own check; a new
-│                           push cancels the checks that still run; see docs/ci-cd.md
+│       ├── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
+│       │                   typecheck, build, unit-tests, terraform, e2e), each its own check; a new
+│       │                   push cancels the checks that still run; see docs/ci-cd.md
+│       └── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
+│                           no prompt, in the GitHub environment staging, signed in to AWS through
+│                           OIDC; one deploy at a time; see docs/ci-cd.md
 ├── .vscode/
 │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
@@ -101,7 +104,7 @@ to-do-list/
 │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
 │   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
 │   │                       and what a failed check shows; the ruleset on master, what to do in an
-│   │                       emergency, and the first-time setup
+│   │                       emergency; the Staging deploy; and the first-time setup
 │   ├── logging.md          how the API's two logs work and how to follow one request through both
 │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
 │   │                                      remove one, and a code template for each file
@@ -474,7 +477,9 @@ to-do-list/
     │   ├── main.tf                 state kept in a local file, which git ignores
     │   └── .terraform.lock.hcl     the exact provider versions this folder uses
     │
-    ├── account/            account-wide settings: the monthly cost budget and its email alerts
+    ├── account/            account-wide settings: the monthly cost budget and its email alerts, and
+    │                       the AWS login of the deploy workflows (the OIDC provider for GitHub and
+    │                       the role github-deploy-staging); applied from the laptop only
     │   ├── main.tf                 state kept in S3, under account/terraform.tfstate
     │   ├── terraform.tfvars.example   the variables this folder needs, with placeholders; committed
     │   ├── terraform.tfvars        your own copy, with the alert email address; gitignored

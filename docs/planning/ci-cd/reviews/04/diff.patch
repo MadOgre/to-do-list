@@ -1,0 +1,278 @@
+diff --git a/.github/workflows/deploy-staging.yml b/.github/workflows/deploy-staging.yml
+new file mode 100644
+index 0000000..a0c0ef4
+--- /dev/null
++++ b/.github/workflows/deploy-staging.yml
+@@ -0,0 +1,47 @@
++# The Staging deploy: each push to master runs pnpm deploy:staging, the same script as a laptop deploy, with no prompt.
++# A failed run stays red and changes nothing back. See docs/ci-cd.md.
++name: Deploy Staging
++# A run-name expression can't shorten the commit, so the title shows the full SHA.
++run-name: "Deploy Staging: ${{ github.sha }}"
++
++on:
++  push:
++    branches: [master]
++
++# One Staging deploy at a time, and the running deploy is never cancelled. GitHub keeps only the newest waiting run,
++# so a third merge cancels the run that waits.
++concurrency:
++  group: deploy-staging
++  cancel-in-progress: false
++
++jobs:
++  deploy:
++    runs-on: ubuntu-latest
++    timeout-minutes: 30
++    # The environment allows only master, and holds the variable AWS_ROLE_ARN. The role trusts only this environment.
++    environment: staging
++    permissions:
++      contents: read
++      # The OIDC token that the AWS login trades for keys.
++      id-token: write
++    steps:
++      # bin/upload-frontend.sh writes git describe into version.json, which needs the full history and the tags.
++      - uses: actions/checkout@v7
++        with:
++          fetch-depth: 0
++      - uses: ./.github/actions/setup-workspace
++      - uses: hashicorp/setup-terraform@v4
++        with:
++          terraform_version: 1.16.5
++          # The wrapper adds text to terraform output, which bin/upload-frontend.sh reads.
++          terraform_wrapper: false
++      - uses: aws-actions/configure-aws-credentials@v6
++        with:
++          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
++          aws-region: us-east-1
++      # The lock file stays as committed, so git describe shows no -dirty.
++      - run: terraform -chdir=infra/envs/staging init -input=false -lockfile=readonly
++      - run: pnpm deploy:staging
++        env:
++          TF_CLI_ARGS_apply: -auto-approve
++          TF_INPUT: 0
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8c36826..d4edfb2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -46,7 +46,7 @@ Check work as [`docs/agents/verification.md`](docs/agents/verification.md) descr
+ 
+ ### AWS and Terraform
+ 
+-Anything that changes AWS waits for the developer's yes: `pnpm deploy:staging`, `pnpm deploy:prod`, `terraform apply`, `import` and `state` commands, and requests that write data. Read-only commands, such as `terraform plan -lock=false`, need no yes. The API's rules live in `docs/`: [`local-development.md`](docs/local-development.md) (running both servers), [`adding-and-removing-resources.md`](docs/adding-and-removing-resources.md) (every place a resource touches, with code templates), and [`logging.md`](docs/logging.md) (the logs and the outcome codes). When a file or folder is added, moved or removed, update [`docs/structure.md`](docs/structure.md).
++Anything that changes AWS waits for the developer's yes: `pnpm deploy:staging`, `pnpm deploy:prod`, `terraform apply`, `import` and `state` commands, and requests that write data. The deploy workflows in `.github/workflows/` change AWS too, so these commands wait for the yes as well: `gh workflow run` of a deploy workflow, `gh run rerun` of a deploy run, a push of a Production Tag, and `gh pr merge`, because a merge into `master` deploys Staging. Read-only commands, such as `terraform plan -lock=false`, need no yes. The API's rules live in `docs/`: [`local-development.md`](docs/local-development.md) (running both servers), [`adding-and-removing-resources.md`](docs/adding-and-removing-resources.md) (every place a resource touches, with code templates), and [`logging.md`](docs/logging.md) (the logs and the outcome codes). When a file or folder is added, moved or removed, update [`docs/structure.md`](docs/structure.md).
+ 
+ ### Review until clean
+ 
+diff --git a/docs/ci-cd.md b/docs/ci-cd.md
+index ee8ad0d..76ba01e 100644
+--- a/docs/ci-cd.md
++++ b/docs/ci-cd.md
+@@ -1,6 +1,6 @@
+ # CI/CD
+ 
+-How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset that makes `master` accept only PRs with green checks. Today there is one workflow: the PR Checks.
++How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset that makes `master` accept only PRs with green checks. Today there are two workflows: the PR Checks and the Staging deploy.
+ 
+ ## The PR Checks
+ 
+@@ -73,9 +73,46 @@ If the checks can't pass for a reason outside the code, such as a GitHub outage,
+ 2. Merge the PR.
+ 3. Set **Enforcement status** back to **Active**, and save.
+ 
++## The Staging deploy
++
++`.github/workflows/deploy-staging.yml` runs on each push to `master`, so each merge deploys Staging with no action from you. The run's title in the Actions tab is "Deploy Staging: `<commit>`". The job runs `pnpm deploy:staging`, the same script as a laptop deploy. The PR Checks don't run again: the "up to date" rule of the ruleset makes the code on `master` the code that the checks passed.
++
++- **No prompt.** The job sets `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`, so `terraform apply` doesn't ask for `yes`. The plan prints in the job's log.
++- **The same `/version.json` as a laptop deploy.** The job checks out the full history with the tags, so `git describe` in `bin/upload-frontend.sh` gives the same value as on the laptop. `terraform init` keeps the lock file as committed, so the value has no `-dirty`.
++- **One deploy at a time.** A merge while a deploy runs waits, and shows "Waiting". A third merge cancels the waiting run, and its own run waits instead. A running deploy is never cancelled.
++- **A failed deploy stays red.** GitHub emails you, and nothing goes back automatically. When `terraform apply` fails, the upload never runs, so the site keeps the frontend of the last good deploy, but some AWS resources may already have changed. When the upload fails, the site may serve a mix of old and new frontend files. Fix the cause, then click **Re-run jobs**, or merge the fix.
++- **The AWS login.** The job runs in the GitHub environment `staging`, which allows only `master`. The job signs in through OIDC with the role in the environment variable `AWS_ROLE_ARN`, so GitHub stores no AWS key (ADR 0011). The role, `github-deploy-staging`, lives in `infra/account/`. Its policy allows only the services that `infra/modules/app/` uses. A new kind of resource there needs its service in the policy first, applied from the laptop. Until then, the deploy fails with an access error.
++
++The job has a 30-minute timeout. Only the deploy job has the `id-token: write` permission, for the AWS login.
++
+ ## First-time setup
+ 
+-Do these steps once, in order, from the repo root. Steps 1 and 2 come with the deploy workflows. You need admin rights on the repo, and a `gh` login (`gh auth status` shows it).
++Do these steps once, in order, from the repo root. You need admin rights on the repo, a `gh` login (`gh auth status` shows it), and an AWS login (`aws login`).
++
++1. Create the AWS login of the deploy workflows. The command creates the OIDC identity provider for GitHub, and the role `github-deploy-staging` with its policy. Terraform shows the plan and asks for `yes`:
++
++   ```sh
++   terraform -chdir=infra/account apply
++   ```
++
++   The plan adds only the provider, the role and the role's policy, and changes nothing in the budget. To check the result, run `terraform -chdir=infra/account output -raw staging_deploy_role_arn`. The command prints the role's ARN, which ends in `:role/github-deploy-staging`.
++
++2. Create the GitHub environment `staging`, which the Staging deploy runs in. The first command creates the environment and limits it to the branches in its list. The second command puts `master` in the list, as the only branch:
++
++   ```sh
++   echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
++     | gh api --method PUT repos/MadOgre/to-do-list/environments/staging --input -
++   gh api --method POST repos/MadOgre/to-do-list/environments/staging/deployment-branch-policies -f name=master -f type=branch
++   ```
++
++   Then put the role's ARN from step 1 into the environment's variable `AWS_ROLE_ARN`:
++
++   ```sh
++   gh variable set AWS_ROLE_ARN --env staging --body "$(terraform -chdir=infra/account output -raw staging_deploy_role_arn)"
++   ```
++
++   To check the result, open **Settings → Environments → staging** in the repo. **Deployment branches and tags** shows "Selected branches and tags" with the rule `master`, and **Environment variables** shows `AWS_ROLE_ARN` with the ARN. `gh variable list --env staging` shows the variable too.
++
+ 
+ 3. Send the ruleset to GitHub. The command creates the ruleset from `.github/rulesets/master.json`, and prints the new ruleset as JSON:
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index 1332300..e3974c6 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -58,7 +58,7 @@ to-do-list/
+ │                           the design can be read from the Figma file
+ ├── .github/
+ │   ├── actions/
+-│   │   └── setup-workspace/action.yml   the steps every PR Check job runs after the checkout: pnpm
++│   │   └── setup-workspace/action.yml   the steps every PR Check and deploy job runs after the checkout: pnpm
+ │   │                                    (packageManager) and Node (engines) in the root
+ │   │                                    package.json's versions, then pnpm install --frozen-lockfile
+ │   ├── rulesets/
+@@ -66,9 +66,12 @@ to-do-list/
+ │   │                       the newest push, the branch up to date, merge commits only, no bypass;
+ │   │                       GitHub doesn't read it by itself: see docs/ci-cd.md, first-time setup
+ │   └── workflows/
+-│       └── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
+-│                           typecheck, build, unit-tests, terraform, e2e), each its own check; a new
+-│                           push cancels the checks that still run; see docs/ci-cd.md
++│       ├── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
++│       │                   typecheck, build, unit-tests, terraform, e2e), each its own check; a new
++│       │                   push cancels the checks that still run; see docs/ci-cd.md
++│       └── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
++│                           no prompt, in the GitHub environment staging, signed in to AWS through
++│                           OIDC; one deploy at a time; see docs/ci-cd.md
+ ├── .vscode/
+ │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
+ │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
+@@ -101,7 +104,7 @@ to-do-list/
+ │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
+ │   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
+ │   │                       and what a failed check shows; the ruleset on master, what to do in an
+-│   │                       emergency, and the first-time setup
++│   │                       emergency; the Staging deploy; and the first-time setup
+ │   ├── logging.md          how the API's two logs work and how to follow one request through both
+ │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
+ │   │                                      remove one, and a code template for each file
+@@ -474,7 +477,9 @@ to-do-list/
+     │   ├── main.tf                 state kept in a local file, which git ignores
+     │   └── .terraform.lock.hcl     the exact provider versions this folder uses
+     │
+-    ├── account/            account-wide settings: the monthly cost budget and its email alerts
++    ├── account/            account-wide settings: the monthly cost budget and its email alerts, and
++    │                       the AWS login of the deploy workflows (the OIDC provider for GitHub and
++    │                       the role github-deploy-staging); applied from the laptop only
+     │   ├── main.tf                 state kept in S3, under account/terraform.tfstate
+     │   ├── terraform.tfvars.example   the variables this folder needs, with placeholders; committed
+     │   ├── terraform.tfvars        your own copy, with the alert email address; gitignored
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index 6c29173..413f95a 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -7,7 +7,7 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | Folder | Holds | State |
+ | --- | --- | --- |
+ | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
+-| `account/` | The monthly cost budget and its email alerts | S3, `account/terraform.tfstate` |
++| `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the Staging deploy's role `github-deploy-staging` with its policy. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
+ | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
+ | `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on, and sets the tags | S3, `envs/staging/terraform.tfstate` |
+ | `envs/prod/` | Production: uses `modules/app` once, with the password check off and the table's deletion protection and point-in-time recovery on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
+@@ -40,4 +40,5 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
+ 
+ - `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-frontend.sh staging`, which writes `version.json` into `frontend/dist/`, uploads `frontend/dist/` to the site bucket and invalidates the distribution. `pnpm deploy:prod` runs the same steps in `envs/prod/`, with `bin/upload-frontend.sh prod`. See `docs/local-development.md`.
++- A new kind of AWS resource in `modules/app/` needs its service in the policy of `aws_iam_role_policy.deploy_staging` in `account/main.tf` first. Otherwise the Staging deploy in CI fails with an access error.
+ - `modules/app/dynamodb.tf` holds one DynamoDB table per resource. A new resource adds its table there. See `docs/adding-and-removing-resources.md`.
+diff --git a/infra/account/main.tf b/infra/account/main.tf
+index 4494cea..4431e2d 100644
+--- a/infra/account/main.tf
++++ b/infra/account/main.tf
+@@ -1,4 +1,6 @@
+-# Settings for the whole AWS account, not for one environment: the monthly cost budget and its alerts.
++# Settings for the whole AWS account, not for one environment: the monthly cost budget and its alerts, and the AWS
++# login of the deploy workflows in .github/workflows/. Apply it from the laptop only, so a CI role never changes its own
++# permissions (ADR 0011).
+ 
+ terraform {
+   required_version = "~> 1.16"
+@@ -51,3 +53,71 @@ resource "aws_budgets_budget" "monthly" {
+     subscriber_email_addresses = [var.alert_email]
+   }
+ }
++
++# Lets GitHub Actions jobs sign in to AWS with the short-lived token that GitHub gives each job. One per account.
++resource "aws_iam_openid_connect_provider" "github" {
++  url            = "https://token.actions.githubusercontent.com"
++  client_id_list = ["sts.amazonaws.com"]
++}
++
++# The role of the Staging deploy (.github/workflows/deploy-staging.yml). Its name doesn't start with tdl-, so the role
++# can't change itself through the IAM rights of its own policy.
++resource "aws_iam_role" "deploy_staging" {
++  name = "github-deploy-staging"
++
++  # Only jobs from this repo in the GitHub environment staging, which allows only master, can take the role.
++  assume_role_policy = jsonencode({
++    Version = "2012-10-17"
++    Statement = [
++      {
++        Effect    = "Allow"
++        Principal = { Federated = aws_iam_openid_connect_provider.github.arn }
++        Action    = "sts:AssumeRoleWithWebIdentity"
++        Condition = {
++          StringEquals = {
++            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
++            "token.actions.githubusercontent.com:sub" = "repo:MadOgre/to-do-list:environment:staging"
++          }
++        }
++      }
++    ]
++  })
++}
++
++# The services that Terraform and bin/upload-frontend.sh use, and IAM only on the app's roles (tdl-*). The policy
++# stops mistakes; the trust policy above is the main protection. A new kind of resource in infra/modules/app/ needs
++# its service here first. cloudfront-keyvaluestore stays out, so the role can't read the Staging Password (ADR 0004).
++resource "aws_iam_role_policy" "deploy_staging" {
++  name = "deploy"
++  role = aws_iam_role.deploy_staging.name
++
++  policy = jsonencode({
++    Version = "2012-10-17"
++    Statement = [
++      {
++        Effect = "Allow"
++        Action = [
++          "acm:*",
++          "apigateway:*",
++          "cloudfront:*",
++          "dynamodb:*",
++          "lambda:*",
++          "logs:*",
++          "route53:*",
++          "s3:*",
++        ]
++        Resource = "*"
++      },
++      {
++        Effect   = "Allow"
++        Action   = "iam:*"
++        Resource = "arn:aws:iam::*:role/tdl-*"
++      }
++    ]
++  })
++}
++
++# Step 2 of the first-time setup in docs/ci-cd.md puts this ARN into the GitHub environment staging.
++output "staging_deploy_role_arn" {
++  value = aws_iam_role.deploy_staging.arn
++}
