@@ -88,6 +88,7 @@ resource "aws_cloudfront_distribution" "site" {
   comment             = "${local.prefix}-site"
   default_root_object = "index.html"
   price_class         = "PriceClass_100"
+  aliases             = local.has_domain ? [var.domain.name] : []
 
   origin {
     origin_id                = "site-bucket"
@@ -146,7 +147,13 @@ resource "aws_cloudfront_distribution" "site" {
     }
   }
 
+  # With a domain, its certificate, served by SNI only, which costs nothing. Without one, CloudFront's default
+  # certificate, for the CloudFront URL only, which always allows TLSv1. The CloudFront URL works in both cases.
   viewer_certificate {
-    cloudfront_default_certificate = true
+    cloudfront_default_certificate = !local.has_domain
+    acm_certificate_arn            = local.has_domain ? aws_acm_certificate_validation.site[0].certificate_arn : null
+    ssl_support_method             = local.has_domain ? "sni-only" : null
+    minimum_protocol_version       = local.has_domain ? "TLSv1.2_2021" : "TLSv1"
   }
+  tags = var.site_distribution_tags
 }

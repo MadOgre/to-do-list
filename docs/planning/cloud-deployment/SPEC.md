@@ -357,7 +357,7 @@ The rules that need an expired AWS session (rules 11 and 17) are checked only if
 ## Out of Scope
 
 - Production. The `basic_auth_enabled` variable only keeps room for it.
-- A domain and a certificate.
+- A domain and a certificate for any Environment other than Staging. Staging has `todos-staging.msemko.com` (rulings 05 and 09).
 - Deploys from CI.
 - Logins for Users.
 - Real security for Staging, such as AWS WAF or IP limits.

@@ -4,8 +4,8 @@ output "api_url" {
 }
 
 output "site_url" {
-  description = "The site's CloudFront URL"
-  value       = "https://${aws_cloudfront_distribution.site.domain_name}"
+  description = "The site's URL: its own domain when var.domain is set, otherwise its CloudFront URL"
+  value       = local.has_domain ? "https://${var.domain.name}" : "https://${aws_cloudfront_distribution.site.domain_name}"
 }
 
 output "site_bucket_name" {

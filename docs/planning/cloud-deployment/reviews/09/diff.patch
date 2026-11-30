@@ -1,0 +1,246 @@
+diff --git a/docs/local-development.md b/docs/local-development.md
+index c92f6bf..b9baedf 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -138,7 +138,7 @@ Try every change against the deployed dev environment too (`pnpm deploy:dev`) be
+ 
+ ## Deploying Staging
+ 
+-Staging is the app in AWS, at one CloudFront URL, behind the Staging Password. Its Terraform is in `infra/envs/staging/`. To deploy it, sign in with `aws login`, then run from the repo root:
++Staging is the app in AWS, at `https://todos-staging.msemko.com`, behind the Staging Password. Its CloudFront URL, `https://d214kmg6sg3gm9.cloudfront.net`, works too. Its Terraform is in `infra/envs/staging/`. To deploy it, sign in with `aws login`, then run from the repo root:
+ 
+ ```sh
+ pnpm deploy:staging
+@@ -148,7 +148,7 @@ The deploy runs three steps, and a failed step stops every later step:
+ 
+ 1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
+ 2. `terraform apply` in `infra/envs/staging/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
+-3. `bin/upload-staging-site.sh` uploads `frontend/dist/` to the private site bucket with `aws s3 sync --delete`, so the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` gets `no-cache`. Then the script clears CloudFront's saved copies (one invalidation of `/*`), and prints `Staging: <site URL>`. Visitors get the new version within a few minutes.
++3. `bin/upload-staging-site.sh` uploads `frontend/dist/` to the private site bucket with `aws s3 sync --delete`, so the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` gets `no-cache`. Then the script clears CloudFront's saved copies (one invalidation of `/*`), and prints `Staging: https://todos-staging.msemko.com`. Visitors get the new version within a few minutes.
+ 
+ If the upload or the invalidation fails, run `pnpm deploy:staging` again. Terraform shows "No changes", and the script copies no file in `assets/` that the bucket already has. It uploads `index.html` and the other files outside `assets/` again, because the build wrote them again, and it clears the saved copies again.
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index a1f26d4..1447899 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -437,7 +437,8 @@ to-do-list/
+     │       │               snake_case, the request ID as correlation_id) and a request limit of 10 per
+     │       │               second (burst 20); the permission that lets API Gateway call the
+     │       │               function; and the site: a private bucket, one CloudFront distribution and
+-    │       │               the CloudFront Function with its KeyValueStore
++    │       │               the CloudFront Function with its KeyValueStore; and, when an environment
++    │       │               sets a domain, its certificate and its records in an existing Route 53 zone
+     │       ├── main.tf             the function, its role and its policies (logs, and the todos table), and the HTTP API
+     │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key todo_id
+     │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
+@@ -446,9 +447,13 @@ to-do-list/
+     │       │                       response); the CloudFront Function, made from
+     │       │                       api/cloudfront-function/viewer-request.js on the viewer request; and
+     │       │                       the empty KeyValueStore for the Staging Password
+-    │       ├── variables.tf        the module's inputs: environment, and basic_auth_enabled (the
+-    │       │                       password check, on by default)
+-    │       └── outputs.tf          the module's outputs: api_url, site_url, site_bucket_name,
++    │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
++    │       │                       its DNS validation record and the alias record to the distribution,
++    │       │                       in the existing zone, which Terraform only looks up
++    │       ├── variables.tf        the module's inputs: environment, basic_auth_enabled (the
++    │       │                       password check, on by default), and domain (none by default)
++    │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
++    │                               otherwise the CloudFront URL), site_bucket_name,
+     │                               site_distribution_id and password_store_arn
+     │
+     └── envs/               one folder per environment, each using the app module once
+@@ -459,7 +464,9 @@ to-do-list/
+         └── staging/        the staging environment, behind the Staging Password
+             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
+             │                       project = to-do-list and environment = staging on every resource;
+-            │                       basic_auth_enabled = true; outputs the site's and the API's URLs,
++            │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
++            │                       zone msemko.com; the import blocks that took over the console's
++            │                       certificate and records; outputs the site's and the API's URLs,
+             │                       and what bin/upload-staging-site.sh and the password commands read
+             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
+ ```
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index 844981b..6a45980 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -29,6 +29,11 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+ | The KeyValueStore that holds the Staging Password | `aws_cloudfront_key_value_store.password` in `site.tf` |
+ | The password check on or off | `variable "basic_auth_enabled"` in `variables.tf` |
++| The site's own domain and its Route 53 zone (staging sets it, dev doesn't) | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` |
++| The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
++| The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |
++| The existing `msemko.com` zone, which Terraform only looks up and never owns | `data.aws_route53_zone.site` in `domain.tf` |
++| The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
+ 
+ - `pnpm deploy:dev` (repo root) builds the API, then runs `terraform apply` in `envs/dev/`.
+ - `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-staging-site.sh`, which uploads `frontend/dist/` to the site bucket and invalidates the distribution. See `docs/local-development.md`.
+diff --git a/infra/envs/staging/main.tf b/infra/envs/staging/main.tf
+index 822be19..9af1d4e 100644
+--- a/infra/envs/staging/main.tf
++++ b/infra/envs/staging/main.tf
+@@ -40,6 +40,29 @@ module "app" {
+ 
+   environment        = "staging"
+   basic_auth_enabled = true
++  domain = {
++    name      = "todos-staging.msemko.com"
++    zone_name = "msemko.com"
++  }
++}
++
++# The developer made these three for staging.msemko.com in the AWS console. The first apply imports them, then replaces
++# them with todos-staging.msemko.com. After that apply, Terraform skips these blocks, because the state holds the
++# addresses already.
++import {
++  to = module.app.aws_acm_certificate.site[0]
++  id = "arn:aws:acm:us-east-1:491043015123:certificate/77785ff7-68dd-45c1-99f8-2c98d9752f53"
++}
++
++# A record's import ID is <zone ID>_<record name>_<type>.
++import {
++  to = module.app.aws_route53_record.site_certificate_validation[0]
++  id = "Z02782663TI347Z0A0O6C__46a5d71b7777c4ab5e56b326b66edb18.staging.msemko.com_CNAME"
++}
++
++import {
++  to = module.app.aws_route53_record.site[0]
++  id = "Z02782663TI347Z0A0O6C_staging.msemko.com_A"
+ }
+ 
+ output "api_url" {
+diff --git a/infra/modules/app/domain.tf b/infra/modules/app/domain.tf
+new file mode 100644
+index 0000000..fc9b244
+--- /dev/null
++++ b/infra/modules/app/domain.tf
+@@ -0,0 +1,68 @@
++# The site's own domain, only when var.domain is set: a certificate for it, and two records in the existing Route 53
++# zone. Terraform only looks the zone up, so a terraform destroy never deletes the zone or its other records.
++
++locals {
++  has_domain = var.domain != null
++}
++
++data "aws_route53_zone" "site" {
++  count = local.has_domain ? 1 : 0
++
++  name         = var.domain.zone_name
++  private_zone = false
++}
++
++# CloudFront takes certificates only from us-east-1, the provider's region. create_before_destroy makes a new name
++# create the new certificate first, move the distribution to it, and only then delete the old one, which ACM refuses to
++# delete while the distribution still uses it.
++resource "aws_acm_certificate" "site" {
++  count = local.has_domain ? 1 : 0
++
++  domain_name       = var.domain.name
++  validation_method = "DNS"
++
++  lifecycle {
++    create_before_destroy = true
++  }
++}
++
++# The CNAME that proves to ACM that this account owns the domain. A certificate for one name has one.
++resource "aws_route53_record" "site_certificate_validation" {
++  count = local.has_domain ? 1 : 0
++
++  zone_id = data.aws_route53_zone.site[0].zone_id
++  name    = one(aws_acm_certificate.site[0].domain_validation_options).resource_record_name
++  type    = one(aws_acm_certificate.site[0].domain_validation_options).resource_record_type
++  records = [one(aws_acm_certificate.site[0].domain_validation_options).resource_record_value]
++  ttl     = 300
++
++  lifecycle {
++    create_before_destroy = true
++  }
++}
++
++# Creates nothing in AWS: it waits until ACM issues the certificate, because CloudFront rejects one that isn't issued.
++resource "aws_acm_certificate_validation" "site" {
++  count = local.has_domain ? 1 : 0
++
++  certificate_arn         = aws_acm_certificate.site[0].arn
++  validation_record_fqdns = [aws_route53_record.site_certificate_validation[0].fqdn]
++}
++
++resource "aws_route53_record" "site" {
++  count = local.has_domain ? 1 : 0
++
++  zone_id = data.aws_route53_zone.site[0].zone_id
++  name    = var.domain.name
++  type    = "A"
++
++  alias {
++    name                   = aws_cloudfront_distribution.site.domain_name
++    zone_id                = aws_cloudfront_distribution.site.hosted_zone_id
++    evaluate_target_health = false
++  }
++
++  lifecycle {
++    create_before_destroy = true
++  }
++}
+diff --git a/infra/modules/app/outputs.tf b/infra/modules/app/outputs.tf
+index 9964b1f..5a4f5d7 100644
+--- a/infra/modules/app/outputs.tf
++++ b/infra/modules/app/outputs.tf
+@@ -4,8 +4,8 @@ output "api_url" {
+ }
+ 
+ output "site_url" {
+-  description = "The site's CloudFront URL"
+-  value       = "https://${aws_cloudfront_distribution.site.domain_name}"
++  description = "The site's URL: its own domain when var.domain is set, otherwise its CloudFront URL"
++  value       = local.has_domain ? "https://${var.domain.name}" : "https://${aws_cloudfront_distribution.site.domain_name}"
+ }
+ 
+ output "site_bucket_name" {
+diff --git a/infra/modules/app/site.tf b/infra/modules/app/site.tf
+index a950311..c8612fb 100644
+--- a/infra/modules/app/site.tf
++++ b/infra/modules/app/site.tf
+@@ -88,6 +88,7 @@ resource "aws_cloudfront_distribution" "site" {
+   comment             = "${local.prefix}-site"
+   default_root_object = "index.html"
+   price_class         = "PriceClass_100"
++  aliases             = local.has_domain ? [var.domain.name] : []
+ 
+   origin {
+     origin_id                = "site-bucket"
+@@ -146,7 +147,12 @@ resource "aws_cloudfront_distribution" "site" {
+     }
+   }
+ 
++  # With a domain, its certificate, served by SNI only, which costs nothing. Without one, CloudFront's default
++  # certificate, for the CloudFront URL only, which always allows TLSv1. The CloudFront URL works in both cases.
+   viewer_certificate {
+-    cloudfront_default_certificate = true
++    cloudfront_default_certificate = !local.has_domain
++    acm_certificate_arn            = local.has_domain ? aws_acm_certificate_validation.site[0].certificate_arn : null
++    ssl_support_method             = local.has_domain ? "sni-only" : null
++    minimum_protocol_version       = local.has_domain ? "TLSv1.2_2021" : "TLSv1"
+   }
+ }
+diff --git a/infra/modules/app/variables.tf b/infra/modules/app/variables.tf
+index 5c9168a..43b1034 100644
+--- a/infra/modules/app/variables.tf
++++ b/infra/modules/app/variables.tf
+@@ -8,3 +8,12 @@ variable "basic_auth_enabled" {
+   default     = true
+   description = "Whether the CloudFront Function asks for the Staging Password. It never turns off the path rewrite."
+ }
++
++variable "domain" {
++  type = object({
++    name      = string
++    zone_name = string
++  })
++  default     = null
++  description = "The site's own domain, such as todos-staging.msemko.com, in an existing Route 53 zone. Null keeps only the CloudFront URL."
++}

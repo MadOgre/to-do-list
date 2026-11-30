@@ -437,7 +437,8 @@ to-do-list/
     │       │               snake_case, the request ID as correlation_id) and a request limit of 10 per
     │       │               second (burst 20); the permission that lets API Gateway call the
     │       │               function; and the site: a private bucket, one CloudFront distribution and
-    │       │               the CloudFront Function with its KeyValueStore
+    │       │               the CloudFront Function with its KeyValueStore; and, when an environment
+    │       │               sets a domain, its certificate and its records in an existing Route 53 zone
     │       ├── main.tf             the function, its role and its policies (logs, and the todos table), and the HTTP API
     │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key todo_id
     │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
@@ -446,9 +447,13 @@ to-do-list/
     │       │                       response); the CloudFront Function, made from
     │       │                       api/cloudfront-function/viewer-request.js on the viewer request; and
     │       │                       the empty KeyValueStore for the Staging Password
-    │       ├── variables.tf        the module's inputs: environment, and basic_auth_enabled (the
-    │       │                       password check, on by default)
-    │       └── outputs.tf          the module's outputs: api_url, site_url, site_bucket_name,
+    │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
+    │       │                       its DNS validation record and the alias record to the distribution,
+    │       │                       in the existing zone, which Terraform only looks up
+    │       ├── variables.tf        the module's inputs: environment, basic_auth_enabled (the
+    │       │                       password check, on by default), and domain (none by default)
+    │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
+    │                               otherwise the CloudFront URL), site_bucket_name,
     │                               site_distribution_id and password_store_arn
     │
     └── envs/               one folder per environment, each using the app module once
@@ -459,7 +464,9 @@ to-do-list/
         └── staging/        the staging environment, behind the Staging Password
             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
             │                       project = to-do-list and environment = staging on every resource;
-            │                       basic_auth_enabled = true; outputs the site's and the API's URLs,
+            │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
+            │                       zone msemko.com; the import blocks that took over the console's
+            │                       certificate and records; outputs the site's and the API's URLs,
             │                       and what bin/upload-staging-site.sh and the password commands read
             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
 ```

@@ -1,6 +1,6 @@
 # 09 - Staging answers at `todos-staging.msemko.com`
 
-**Status:** todo
+**Status:** done
 **Blocked by:** None
 **Model:** opus
 **Skills:** `signing-in-to-aws` for an expired AWS session during `terraform plan -lock=false`
@@ -35,20 +35,35 @@ Seam 1: a manual check on real AWS. Each step that changes AWS waits for the dev
 
 ### Rule 21: Staging answers at its own domain
 
-- [ ] **The custom domain**: given a fresh browser opens `https://todos-staging.msemko.com/`; then the browser shows no certificate warning, and shows the sign-in box, named "Staging".
-- [ ] **Plain HTTP on the domain**: given `http://todos-staging.msemko.com/`; then a 301 redirect to `https://todos-staging.msemko.com/`.
-- [ ] **The deploy's URL**: given `pnpm deploy:staging` ends; then the line `Staging: https://todos-staging.msemko.com`.
-- [ ] **The CloudFront URL**: given `https://d214kmg6sg3gm9.cloudfront.net/`; then the sign-in box, named "Staging", as before.
-- [ ] **The old name**: given `staging.msemko.com`, after the deploy; then the name doesn't resolve.
+- [x] **The custom domain**: given a fresh browser opens `https://todos-staging.msemko.com/`; then the browser shows no certificate warning, and shows the sign-in box, named "Staging".
+- [x] **Plain HTTP on the domain**: given `http://todos-staging.msemko.com/`; then a 301 redirect to `https://todos-staging.msemko.com/`.
+- [x] **The deploy's URL**: given `pnpm deploy:staging` ends; then the line `Staging: https://todos-staging.msemko.com`.
+- [x] **The CloudFront URL**: given `https://d214kmg6sg3gm9.cloudfront.net/`; then the sign-in box, named "Staging", as before.
+- [x] **The old name**: given `staging.msemko.com`, after the deploy; then the name doesn't resolve.
 
 ## Acceptance criteria
 
-- [ ] Before the apply, the builder estimates the monthly cost of the change, and tells the developer.
-- [ ] `terraform plan -lock=false` in the staging folder shows the three imports, the replaced record, certificate and validation record, and the change to the distribution. The plan destroys nothing else.
-- [ ] A second `terraform plan -lock=false` after the deploy shows "No changes".
-- [ ] The manual check passes, written out with the project's real values. The developer runs `pnpm deploy:staging` in their own terminal.
-- [ ] The full checks of `docs/agents/verification.md` pass, because this ticket changes `infra/`.
+- [x] Before the apply, the builder estimates the monthly cost of the change, and tells the developer.
+- [x] `terraform plan -lock=false` in the staging folder shows the three imports, the replaced record, certificate and validation record, and the change to the distribution. The plan destroys nothing else.
+- [x] A second `terraform plan -lock=false` after the deploy shows "No changes".
+- [x] The manual check passes, written out with the project's real values. The developer runs `pnpm deploy:staging` in their own terminal.
+- [x] The full checks of `docs/agents/verification.md` pass, because this ticket changes `infra/`.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: e01acac402f433f8c620df49cb3e1b42192d5eeb
+
+Review (round one fixed everything that blocked; reports in `reviews/09/`):
+- Fixed: the console tag `Name = "ToDoList Staging"`. The first plan removed the tag. Ruling 09 keeps the tag on staging only, through the module input `site_distribution_tags`.
+- Fixed in the same round, non-blocking: Standards S1 (the import comment now stays true after the apply) and S2 (a local names the validation option once).
+- Spec review: no findings.
+- Deferred: 0.
+- Checks: the developer's deploy showed `Plan: 3 to import, 4 to add, 2 to change, 3 to destroy.` The second change was the Lambda's new bundle from ticket 05. The developer passed the manual check. The plan after the deploy shows "No changes". `staging.msemko.com` has no record on the zone's name server. `pnpm verify` and `pnpm check:dev-start` passed.
+- Spec fix: "Out of Scope" now excludes a domain only for an Environment other than Staging.
+
+Handoff for later tickets:
+- Staging answers at `https://todos-staging.msemko.com`. The CloudFront URL `https://d214kmg6sg3gm9.cloudfront.net` still works. `site_url` is the custom domain.
+- The domain is optional in the module (`domain`, default null). Dev sets no domain, so ticket 08's destroy has no domain resources.
+- The three `import` blocks in `infra/envs/staging/main.tf` now do nothing. A later ticket may remove them, and the plan stays the same.
+- A plan that you compare with the deploy needs `pnpm build` first, because the deploy builds a new Lambda bundle.
+- The editor's Terraform extension can miss files that WSL creates. "Terraform: Restart Language Server" fixes stale errors.
