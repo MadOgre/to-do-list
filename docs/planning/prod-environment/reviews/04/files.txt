@@ -1,0 +1,8 @@
+CLAUDE.md
+README.md
+docs/local-development.md
+docs/structure.md
+infra/CLAUDE.md
+infra/envs/prod/.terraform.lock.hcl
+infra/envs/prod/main.tf
+package.json

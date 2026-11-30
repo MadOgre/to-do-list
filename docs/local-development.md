@@ -168,6 +168,46 @@ aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs_arn" --key password --value
 
 A change takes effect within seconds, with no deploy. An open tab then shows the browser's sign-in box again. The sign-in box accepts any user name, or none.
 
+## Deploying Production
+
+Production is the app in AWS for everyone, at `https://todos.msemko.com`, with no password. Its Terraform is in `infra/envs/prod/`, with its own state, and its resources are named `tdl-prod-*`. To deploy it, sign in with `aws login`, then run from the repo root:
+
+```sh
+pnpm deploy:prod
+```
+
+The deploy asks no extra question, so check what you deploy before you run it. It runs the same three steps as `pnpm deploy:staging`, and a failed step stops every later step:
+
+1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
+2. `terraform apply` in `infra/envs/prod/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
+3. `bin/upload-frontend.sh prod` writes `frontend/dist/version.json`, uploads `frontend/dist/` to Production's site bucket and clears CloudFront's saved copies, as in Staging's step 3. The script prints `Production: https://todos.msemko.com`.
+
+If the upload or the invalidation fails, run `pnpm deploy:prod` again. Terraform shows "No changes", and the script uploads and clears the saved copies again, as for Staging.
+
+`terraform -chdir=infra/envs/prod output` prints the site URL, the API's URL, the bucket's name and the distribution's ID.
+
+Production has no seed script. Nothing writes the Demo Todos, or any other prepared data, to the Production table.
+
+### Deleting Production
+
+The Production table has deletion protection and point-in-time recovery. Point-in-time recovery lets AWS restore the table to any second of the last 35 days.
+
+Because of the deletion protection, `terraform destroy` in `infra/envs/prod/` fails at the table. Terraform deletes resources in parallel, so other resources can already be gone when it fails. The site bucket has no `force_destroy`, so `terraform destroy` also fails at the bucket while the bucket holds the built frontend.
+
+To delete Production on purpose, run these steps from the repo root, after `aws login`:
+
+1. In `infra/envs/prod/main.tf`, set `deletion_protection_enabled = false`.
+2. Run `terraform -chdir=infra/envs/prod apply`, and type `yes`.
+3. Empty the site bucket:
+
+   ```sh
+   aws s3 rm "s3://$(terraform -chdir=infra/envs/prod output -raw site_bucket_name)" --recursive
+   ```
+
+4. Run `terraform -chdir=infra/envs/prod destroy`, and type `yes`.
+
+The module doesn't change for any of these steps.
+
 ## On WSL 1
 
 A second server on a port that's already in use doesn't fail on WSL 1: both seem to listen. Stop the old one before starting another.

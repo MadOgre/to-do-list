@@ -26,7 +26,9 @@ to-do-list/
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
 │                           API's Seed Staging), pnpm deploy:staging
 │                           (build every package, terraform apply in infra/envs/staging, then
-│                           bin/upload-frontend.sh staging), and the tools every package shares
+│                           bin/upload-frontend.sh staging), pnpm deploy:prod (the same three
+│                           steps for Production, in infra/envs/prod, with no extra question), and
+│                           the tools every package shares
 │                           (TypeScript, ESLint and its plugins)
 ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
 │                           skips (esbuild's and @parcel/watcher's), with why each is safe to skip,
@@ -64,8 +66,8 @@ to-do-list/
 │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
 │   │                         Ubuntu only. Run it after
 │   │                         pnpm install. No package.json script runs it
-│   └── upload-frontend.sh   the last step of pnpm deploy:staging; takes staging or prod: writes
-│                             frontend/dist/version.json with the git describe value, uploads
+│   └── upload-frontend.sh   the last step of pnpm deploy:staging and pnpm deploy:prod; takes staging
+│                             or prod: writes frontend/dist/version.json with the git describe value, uploads
 │                             frontend/dist/ to the Environment's site bucket with aws s3 sync --delete
 │                             (assets/ cached for a year, index.html and version.json no-cache),
 │                             invalidates /* on the distribution and prints the site's URL; reads
@@ -95,8 +97,15 @@ to-do-list/
 │   │   ├── 0005-private-bucket-behind-one-cloudfront-url.md   a private bucket that only CloudFront
 │   │                                                          reads, with the site and the API on
 │   │                                                          one CloudFront URL
-│   │   └── 0006-staging-is-the-only-cloud-environment.md   Staging replaces dev as the only cloud
-│   │                                                       Environment
+│   │   ├── 0006-staging-is-the-only-cloud-environment.md   Staging replaces dev as the only cloud
+│   │   │                                                   Environment; superseded by ADR 0007
+│   │   ├── 0007-staging-and-production-are-the-cloud-environments.md   Staging and Production are the
+│   │   │                                                               cloud Environments, each a folder
+│   │   │                                                               in infra/envs/ with its own state
+│   │   ├── 0008-database-chooses-the-aws-table.md   for AWS, DATABASE chooses the table, and the local
+│   │   │                                            tools can reach Production
+│   │   └── 0009-public-version-json.md   each deploy writes a public /version.json with the git
+│   │                                     describe value
 │   ├── agents/
 │   │   ├── domain.md       tells AI coding agents to read GLOSSARY.md and the ADRs before exploring,
 │   │   │                   and to use the glossary's terms
@@ -478,7 +487,15 @@ to-do-list/
     │                               is no KeyValueStore)
     │
     └── envs/               one folder per environment, using the app module once
-        └── staging/        the staging environment, the only cloud environment, behind the Staging Password
+        ├── prod/           Production, open to everyone with no password
+        │   ├── main.tf             state kept in S3, under envs/prod/terraform.tfstate; the tags
+        │   │                       project = to-do-list and environment = prod on every resource;
+        │   │                       basic_auth_enabled = false; the domain todos.msemko.com in the
+        │   │                       zone msemko.com; the todos table's deletion protection and
+        │   │                       point-in-time recovery on; outputs the site's and the API's URLs,
+        │   │                       and what bin/upload-frontend.sh reads
+        │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
+        └── staging/        the staging environment, behind the Staging Password
             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
             │                       project = to-do-list and environment = staging on every resource;
             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the

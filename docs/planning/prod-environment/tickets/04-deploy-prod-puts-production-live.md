@@ -1,6 +1,6 @@
 # 04 - `pnpm deploy:prod` puts Production live
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 02, 03
 **Model:** opus
 **Skills:** `domain-modeling` for the check of ADRs 0006 and 0007.
@@ -46,21 +46,34 @@ Seam 2: the deployed Environments, seen over HTTPS and through `terraform plan`.
 - [ ] **Rule 1**: `pnpm deploy:prod` builds every package, runs `terraform -chdir=infra/envs/prod apply`, and then runs `bin/upload-frontend.sh prod`. Each step runs only when the step before it succeeds, as in `pnpm deploy:staging`. Its last line is `Production: https://todos.msemko.com`.
 - [ ] **Rule 2**: `pnpm deploy:prod` asks no extra question and has no guard. When the Terraform plan has no changes, Terraform doesn't ask for `yes`, and the deploy puts the new frontend live with no question.
 - [ ] **Rule 3**: Production asks for no password, on the pages and on `/api/*`.
-- [ ] **Rule 4**: Production has its own resources, with names that start with `tdl-prod-`, and its own Terraform state.
-- [ ] **Rule 5**: Nothing writes the Demo Todos, or any other prepared data, to the Production table. Production has no seed script.
-- [ ] **Rule 14**: The Production table has deletion protection and point-in-time recovery. The Staging table has neither.
-- [ ] **Rule 15**: The module creates the KeyValueStore only when the password check is on. Staging keeps its store, with its Staging Password. Production has no store.
-- [ ] **Rule 16**: "Deploying Production" in `docs/local-development.md` says that `terraform destroy` in `infra/envs/prod/` fails at the table, because of deletion protection. Terraform deletes resources in parallel, so other resources can already be gone. The site bucket has no `force_destroy`, so `terraform destroy` also fails at the bucket while the bucket holds the built frontend. The section gives the steps to delete Production on purpose: set `deletion_protection_enabled = false`, and run `terraform apply`. Then empty the site bucket with `aws s3 rm s3://<bucket> --recursive`, with the bucket name from `terraform output -raw site_bucket_name`. Then run `terraform destroy`. The module doesn't change.
+- [x] **Rule 4**: Production has its own resources, with names that start with `tdl-prod-`, and its own Terraform state.
+- [x] **Rule 5**: Nothing writes the Demo Todos, or any other prepared data, to the Production table. Production has no seed script.
+- [x] **Rule 14**: The Production table has deletion protection and point-in-time recovery. The Staging table has neither.
+- [x] **Rule 15**: The module creates the KeyValueStore only when the password check is on. Staging keeps its store, with its Staging Password. Production has no store.
+- [x] **Rule 16**: "Deploying Production" in `docs/local-development.md` says that `terraform destroy` in `infra/envs/prod/` fails at the table, because of deletion protection. Terraform deletes resources in parallel, so other resources can already be gone. The site bucket has no `force_destroy`, so `terraform destroy` also fails at the bucket while the bucket holds the built frontend. The section gives the steps to delete Production on purpose: set `deletion_protection_enabled = false`, and run `terraform apply`. Then empty the site bucket with `aws s3 rm s3://<bucket> --recursive`, with the bucket name from `terraform output -raw site_bucket_name`. Then run `terraform destroy`. The module doesn't change.
 
 ## Acceptance criteria
 
 - [ ] Seam 2, step 1: `pnpm deploy:prod` ends with `Production: https://todos.msemko.com`.
 - [ ] Seam 2, step 2: `https://todos.msemko.com` shows the app with no password prompt, and the Todos routes work.
 - [ ] Seam 2, step 3, against Production: `https://todos.msemko.com/version.json` shows the `git describe` value of the deployed commit.
-- [ ] Seam 2, step 6, again: `terraform plan -lock=false` in `infra/envs/staging/` still shows no change other than the KeyValueStore's move.
-- [ ] ADRs 0006 and 0007 match the code. `docs/structure.md`, `infra/CLAUDE.md`, `README.md` and the root `CLAUDE.md` name Production and `pnpm deploy:prod`.
-- [ ] `node scripts/check-infra.js` passes, with `terraform validate` in `infra/envs/prod/`.
+- [x] Seam 2, step 6, again: `terraform plan -lock=false` in `infra/envs/staging/` still shows no change other than the KeyValueStore's move.
+- [x] ADRs 0006 and 0007 match the code. `docs/structure.md`, `infra/CLAUDE.md`, `README.md` and the root `CLAUDE.md` name Production and `pnpm deploy:prod`.
+- [x] `node scripts/check-infra.js` passes, with `terraform validate` in `infra/envs/prod/`.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: 5698c10e638c6196589ca7705a8744a8623e2d65
+
+Review (reports in `docs/planning/prod-environment/reviews/04/`): Spec found nothing. No fix round ran. Deferred: 0.
+- Accepted, S1 (`judgment`): the style of the `prod/` tree branch in `docs/structure.md` is cosmetic.
+- Accepted, S2 (`judgment`): the `upload-frontend.sh` line in `docs/structure.md` wraps unevenly.
+- Accepted, S3 (`judgment`): `infra/envs/prod/main.tf` repeats `infra/envs/staging/main.tf`. ADR 0007 chose one folder for each Environment, and the reviewer recommends leaving it.
+
+Checks:
+- The builder ran `node scripts/check-infra.js`, and it passed, with `terraform validate` in `infra/envs/prod/`.
+- The builder ran `terraform plan -lock=false` in `infra/envs/staging/`. The plan showed only the KeyValueStore's move.
+- The builder ran `terraform plan -lock=false` in `infra/envs/prod/`. The plan showed 26 to add, 0 to change and 0 to destroy. Every name starts with `tdl-prod-`. The table has deletion protection and point-in-time recovery. The plan has no KeyValueStore.
+- Rules 4, 14 and 15 are ticked from the plans. The deploy shows them in AWS.
+- Open: rules 1, 2 and 3, and seam 2, steps 1, 2 and 3, wait for the developer's `pnpm deploy:prod`.
+- `infra/modules/app/site.tf` line 4 still says "pnpm deploy:staging uploads the frontend". The ticket forbids changes to the module.
