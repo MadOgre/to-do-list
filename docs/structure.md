@@ -460,8 +460,7 @@ to-do-list/
             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
             │                       project = to-do-list and environment = staging on every resource;
             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
-            │                       zone msemko.com; the import blocks that took over the console's
-            │                       certificate and records; outputs the site's and the API's URLs,
+            │                       zone msemko.com; outputs the site's and the API's URLs,
             │                       and what bin/upload-staging-site.sh and the password commands read
             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
 ```

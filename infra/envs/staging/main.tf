@@ -50,24 +50,6 @@ module "app" {
   }
 }
 
-# The three resources that the AWS console made for staging.msemko.com, so that Terraform owns them in place of
-# duplicates. Terraform skips an import block when the state holds its address already.
-import {
-  to = module.app.aws_acm_certificate.site[0]
-  id = "arn:aws:acm:us-east-1:491043015123:certificate/77785ff7-68dd-45c1-99f8-2c98d9752f53"
-}
-
-# A record's import ID is <zone ID>_<record name>_<type>.
-import {
-  to = module.app.aws_route53_record.site_certificate_validation[0]
-  id = "Z02782663TI347Z0A0O6C__46a5d71b7777c4ab5e56b326b66edb18.staging.msemko.com_CNAME"
-}
-
-import {
-  to = module.app.aws_route53_record.site[0]
-  id = "Z02782663TI347Z0A0O6C_staging.msemko.com_A"
-}
-
 output "api_url" {
   value = module.app.api_url
 }
