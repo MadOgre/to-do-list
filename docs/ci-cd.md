@@ -11,7 +11,7 @@ How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset t
 | `lint` | `pnpm lint` |
 | `typecheck` | `pnpm typecheck` |
 | `build` | `pnpm build` |
-| `unit-tests` | `pnpm test --reporter=verbose --reporter=github-actions`: the unit tests of every package with a `test` script, in one job |
+| `unit-tests` | `pnpm -r --reporter-hide-prefix test --reporter=verbose --reporter=github-actions`: the unit tests of every package with a `test` script, in one job. The command is `pnpm test` without the package prefix on each line, so GitHub reads each `::error` line |
 | `terraform` | `node scripts/check-infra.js` |
 | `e2e` | `pnpm test:e2e` |
 
