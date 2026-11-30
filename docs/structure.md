@@ -66,6 +66,10 @@ to-do-list/
 │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
 │   │                         Ubuntu only. Run it after
 │   │                         pnpm install. No package.json script runs it
+│   ├── guard-deploy-prod.sh   the first step of pnpm deploy:prod: runs git fetch origin master, then
+│   │                         refuses (message, exit 1, nothing changed in AWS) when the fetch fails, the
+│   │                         working folder has uncommitted or untracked files (ignored files don't
+│   │                         count), or HEAD isn't part of origin/master
 │   └── upload-frontend.sh   the last step of pnpm deploy:staging and pnpm deploy:prod; takes staging
 │                             or prod: writes frontend/dist/version.json with the git describe value, uploads
 │                             frontend/dist/ to the Environment's site bucket with aws s3 sync --delete
@@ -425,7 +429,7 @@ to-do-list/
 │                           lasts after a reload
 │
 └── infra/                  Terraform, one folder per separate configuration, and the package
-    │                       @to-do-list/infra for the CloudFront Function's test.
+    │                       @to-do-list/infra for the CloudFront Function's test and the deploy:prod guard's test.
     │                       Each has its own state and is planned and applied on its own.
     │
     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
@@ -442,6 +446,9 @@ to-do-list/
     │                       rules for .ts files, and Node globals; lints the function's file too, and
     │                       skips the .terraform/ folders
     ├── tests/
+    │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
+    │   │                   real temporary git repo with a local origin: each refusal's message and exit
+    │   │                   code, and the guard's place in the package.json scripts
     │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
     │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
     │                       it, and a stand-in KeyValueStore

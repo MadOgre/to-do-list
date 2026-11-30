@@ -176,7 +176,13 @@ Production is the app in AWS for everyone, at `https://todos.msemko.com`, with n
 pnpm deploy:prod
 ```
 
-The deploy asks no extra question, so check what you deploy before you run it. It runs the same three steps as `pnpm deploy:staging`, and a failed step stops every later step:
+The deploy asks no extra question, so check what you deploy before you run it. Before anything else, a guard (`bin/guard-deploy-prod.sh`) checks the working folder, so Production never gets code that isn't in `master`. The guard runs `git fetch origin master`, then refuses, prints its message, exits with an error and changes nothing in AWS in three cases:
+
+- The fetch fails: "deploy:prod refused: can't fetch origin/master."
+- The working folder has uncommitted changes or untracked files: "deploy:prod refused: the working folder has uncommitted changes." The build bundles an untracked file, so it counts as a change. Files that git ignores, such as `.env`, `node_modules` and `dist`, don't count.
+- The commit isn't part of `origin/master`: "deploy:prod refused: <commit> isn't part of origin/master. Push it through a PR first." The tip of `origin/master` and every older commit pass, so a checkout of an older Production Tag deploys.
+
+`pnpm deploy:staging` has no guard. After the guard passes, the deploy runs the same three steps as `pnpm deploy:staging`, and a failed step stops every later step:
 
 1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
 2. `terraform apply` in `infra/envs/prod/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.

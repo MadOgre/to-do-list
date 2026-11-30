@@ -1,0 +1,6 @@
+bin/guard-deploy-prod.sh
+docs/local-development.md
+docs/planning/ci-cd/tickets/01-deploy-prod-guard.md
+docs/structure.md
+infra/tests/deploy-prod-guard.test.ts
+package.json

@@ -1,0 +1,291 @@
+diff --git a/bin/guard-deploy-prod.sh b/bin/guard-deploy-prod.sh
+new file mode 100755
+index 0000000..f7eb6c5
+--- /dev/null
++++ b/bin/guard-deploy-prod.sh
+@@ -0,0 +1,21 @@
++#!/usr/bin/env bash
++# The guard on pnpm deploy:prod: refuses to go on unless the working folder is clean and its commit is part of
++# origin/master, so Production never gets code that isn't in master. Files that git ignores don't count.
++# The Promote workflow runs pnpm deploy:prod too, so this script is the only guard.
++# Usage, from the repo root: bin/guard-deploy-prod.sh
++set -euo pipefail
++
++refuse() {
++  echo "deploy:prod refused: $1" >&2
++  exit 1
++}
++
++git fetch --quiet origin master || refuse "can't fetch origin/master."
++
++if [[ -n "$(git status --porcelain)" ]]; then
++  refuse "the working folder has uncommitted changes."
++fi
++
++if ! git merge-base --is-ancestor HEAD origin/master; then
++  refuse "$(git rev-parse --short HEAD) isn't part of origin/master. Push it through a PR first."
++fi
+diff --git a/docs/local-development.md b/docs/local-development.md
+index db18bed..f4270b1 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -176,7 +176,13 @@ Production is the app in AWS for everyone, at `https://todos.msemko.com`, with n
+ pnpm deploy:prod
+ ```
+ 
+-The deploy asks no extra question, so check what you deploy before you run it. It runs the same three steps as `pnpm deploy:staging`, and a failed step stops every later step:
++The deploy asks no extra question, so check what you deploy before you run it. Before anything else, a guard (`bin/guard-deploy-prod.sh`) checks the working folder, so Production never gets code that isn't in `master`. The guard runs `git fetch origin master`, then refuses, prints its message, exits with an error and changes nothing in AWS in three cases:
++
++- The fetch fails: "deploy:prod refused: can't fetch origin/master."
++- The working folder has uncommitted changes or untracked files: "deploy:prod refused: the working folder has uncommitted changes." The build bundles an untracked file, so it counts as a change. Files that git ignores, such as `.env`, `node_modules` and `dist`, don't count.
++- The commit isn't part of `origin/master`: "deploy:prod refused: <commit> isn't part of origin/master. Push it through a PR first." The tip of `origin/master` and every older commit pass, so a checkout of an older Production Tag deploys.
++
++`pnpm deploy:staging` has no guard. After the guard passes, the deploy runs the same three steps as `pnpm deploy:staging`, and a failed step stops every later step:
+ 
+ 1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
+ 2. `terraform apply` in `infra/envs/prod/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
+diff --git a/docs/planning/ci-cd/tickets/01-deploy-prod-guard.md b/docs/planning/ci-cd/tickets/01-deploy-prod-guard.md
+index 19eaa23..9eccf02 100644
+--- a/docs/planning/ci-cd/tickets/01-deploy-prod-guard.md
++++ b/docs/planning/ci-cd/tickets/01-deploy-prod-guard.md
+@@ -1,6 +1,6 @@
+ # 01 - The guard on `pnpm deploy:prod`
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** None
+ **Model:** sonnet
+ **Skills:** `tdd` for the test-first loop at seam 2
+@@ -31,23 +31,32 @@ Seam 2: the `deploy:prod` guard, run as a command against a temporary git repo w
+ 
+ ### Rules 17 to 19: other branches and the laptop
+ 
+-- [ ] **A clean laptop deploy**: given On the laptop, `master` at `c3c3c3c` matches `origin/master`, with no changes. `pnpm deploy:prod`; then The deploy runs as today.
+-- [ ] **Uncommitted changes**: given `api/src/index.ts` has an unsaved edit in git. `pnpm deploy:prod`; then Refused before the build: "deploy:prod refused: the working folder has uncommitted changes." Nothing in AWS changes.
+-- [ ] **An untracked file**: given A new file `api/src/new-route.ts`, never added to git. `pnpm deploy:prod`; then Refused, with the same message. The build would bundle the file, so the file counts as a change.
+-- [ ] **An unpushed commit**: given Local `master` has `e5e5e5e`, which isn't on `origin/master` yet; then Refused: "deploy:prod refused: e5e5e5e isn't part of origin/master. Push it through a PR first."
+-- [ ] **A Production Tag on the laptop**: given `git checkout prod-2026-12-01-1`, then `pnpm deploy:prod`; then The deploy runs: the tag's commit is part of `origin/master`.
+-- [ ] **No network**: given `git fetch origin master` fails; then Refused: "deploy:prod refused: can't fetch origin/master."
+-- [ ] **Staging from a branch**: given On `feature/x`, with uncommitted changes. `pnpm deploy:staging`; then The deploy runs, with no guard, as today. The next merge to `master` replaces it on Staging.
++- [x] **A clean laptop deploy**: given On the laptop, `master` at `c3c3c3c` matches `origin/master`, with no changes. `pnpm deploy:prod`; then The deploy runs as today.
++  Test: `infra/tests/deploy-prod-guard.test.ts::the guard on pnpm deploy:prod passes on a clean master that matches origin/master`
++- [x] **Uncommitted changes**: given `api/src/index.ts` has an unsaved edit in git. `pnpm deploy:prod`; then Refused before the build: "deploy:prod refused: the working folder has uncommitted changes." Nothing in AWS changes.
++  Test: `infra/tests/deploy-prod-guard.test.ts::the guard on pnpm deploy:prod refuses when a tracked file has uncommitted changes`
++- [x] **An untracked file**: given A new file `api/src/new-route.ts`, never added to git. `pnpm deploy:prod`; then Refused, with the same message. The build would bundle the file, so the file counts as a change.
++  Test: `infra/tests/deploy-prod-guard.test.ts::the guard on pnpm deploy:prod refuses when a file is untracked`
++- [x] **An unpushed commit**: given Local `master` has `e5e5e5e`, which isn't on `origin/master` yet; then Refused: "deploy:prod refused: e5e5e5e isn't part of origin/master. Push it through a PR first."
++  Test: `infra/tests/deploy-prod-guard.test.ts::the guard on pnpm deploy:prod refuses a commit that isn't on origin/master yet`
++- [x] **A Production Tag on the laptop**: given `git checkout prod-2026-12-01-1`, then `pnpm deploy:prod`; then The deploy runs: the tag's commit is part of `origin/master`.
++  Test: `infra/tests/deploy-prod-guard.test.ts::the guard on pnpm deploy:prod passes on a Production Tag that is an older commit of origin/master`
++- [x] **No network**: given `git fetch origin master` fails; then Refused: "deploy:prod refused: can't fetch origin/master."
++  Test: `infra/tests/deploy-prod-guard.test.ts::the guard on pnpm deploy:prod refuses when origin/master can't be fetched`
++- [x] **Staging from a branch**: given On `feature/x`, with uncommitted changes. `pnpm deploy:staging`; then The deploy runs, with no guard, as today. The next merge to `master` replaces it on Staging.
++  Test: `infra/tests/deploy-prod-guard.test.ts::the scripts in package.json has no guard in deploy:staging`
+ 
+ At seam 2, "The deploy runs" means that the guard passes with exit code 0. "Staging from a branch" comes from the `deploy:staging` script line, which has no guard (rule 19).
+ 
+ ## Acceptance criteria
+ 
+-- [ ] An ignored file, such as `.env`, doesn't make the guard refuse.
+-- [ ] `pnpm deploy:prod` runs the guard before `pnpm build`.
+-- [ ] The commit checks of the project's verification doc pass.
+-- [ ] The structure doc lists each new file.
++- [x] An ignored file, such as `.env`, doesn't make the guard refuse.
++  Test: `infra/tests/deploy-prod-guard.test.ts::the guard on pnpm deploy:prod passes when the only extra files are ignored by git`
++- [x] `pnpm deploy:prod` runs the guard before `pnpm build`.
++  Test: `infra/tests/deploy-prod-guard.test.ts::the scripts in package.json runs the guard before the build in deploy:prod`
++- [x] The commit checks of the project's verification doc pass.
++- [x] The structure doc lists each new file.
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++Base: 510268bca4e0c7d95456776e8f439f34fb4d1a18
+diff --git a/docs/structure.md b/docs/structure.md
+index 2ba6268..c7fadec 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -66,6 +66,10 @@ to-do-list/
+ │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
+ │   │                         Ubuntu only. Run it after
+ │   │                         pnpm install. No package.json script runs it
++│   ├── guard-deploy-prod.sh   the first step of pnpm deploy:prod: runs git fetch origin master, then
++│   │                         refuses (message, exit 1, nothing changed in AWS) when the fetch fails, the
++│   │                         working folder has uncommitted or untracked files (ignored files don't
++│   │                         count), or HEAD isn't part of origin/master
+ │   └── upload-frontend.sh   the last step of pnpm deploy:staging and pnpm deploy:prod; takes staging
+ │                             or prod: writes frontend/dist/version.json with the git describe value, uploads
+ │                             frontend/dist/ to the Environment's site bucket with aws s3 sync --delete
+@@ -425,7 +429,7 @@ to-do-list/
+ │                           lasts after a reload
+ │
+ └── infra/                  Terraform, one folder per separate configuration, and the package
+-    │                       @to-do-list/infra for the CloudFront Function's test.
++    │                       @to-do-list/infra for the CloudFront Function's test and the deploy:prod guard's test.
+     │                       Each has its own state and is planned and applied on its own.
+     │
+     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
+@@ -442,6 +446,9 @@ to-do-list/
+     │                       rules for .ts files, and Node globals; lints the function's file too, and
+     │                       skips the .terraform/ folders
+     ├── tests/
++    │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
++    │   │                   real temporary git repo with a local origin: each refusal's message and exit
++    │   │                   code, and the guard's place in the package.json scripts
+     │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
+     │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
+     │                       it, and a stand-in KeyValueStore
+diff --git a/infra/tests/deploy-prod-guard.test.ts b/infra/tests/deploy-prod-guard.test.ts
+new file mode 100644
+index 0000000..009ac52
+--- /dev/null
++++ b/infra/tests/deploy-prod-guard.test.ts
+@@ -0,0 +1,135 @@
++import { execFileSync, spawnSync } from "node:child_process";
++import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import path from "node:path";
++import { afterEach, beforeEach, describe, expect, it } from "vitest";
++
++const guardPath = path.resolve(import.meta.dirname, "../../bin/guard-deploy-prod.sh");
++
++let sandbox: string;
++let origin: string;
++let work: string;
++
++const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, {
++  cwd,
++  encoding: "utf8",
++  stdio: ["ignore", "pipe", "pipe"],
++  env: {
++    ...process.env,
++    GIT_AUTHOR_NAME: "Test",
++    GIT_AUTHOR_EMAIL: "test@example.com",
++    GIT_COMMITTER_NAME: "Test",
++    GIT_COMMITTER_EMAIL: "test@example.com",
++  },
++}).trim();
++
++const commitFile = (file: string, content: string): string => {
++  mkdirSync(path.dirname(path.join(work, file)), { recursive: true });
++  writeFileSync(path.join(work, file), content);
++  git(work, "add", file);
++  git(work, "commit", "-m", `Change ${file}`);
++  return git(work, "rev-parse", "--short", "HEAD");
++};
++
++const runGuard = (): { status: number | null; output: string } => {
++  const result = spawnSync("bash", [guardPath], { cwd: work, encoding: "utf8" });
++  return { status: result.status, output: result.stdout + result.stderr };
++};
++
++beforeEach(() => {
++  sandbox = mkdtempSync(path.join(tmpdir(), "deploy-prod-guard-"));
++  origin = path.join(sandbox, "origin.git");
++  work = path.join(sandbox, "work");
++  git(sandbox, "init", "--bare", "--initial-branch=master", origin);
++  git(sandbox, "clone", origin, work);
++  git(work, "checkout", "-b", "master");
++  commitFile("api/src/index.ts", "export const a = 1;\n");
++  git(work, "push", "origin", "master");
++});
++
++afterEach(() => {
++  rmSync(sandbox, { recursive: true, force: true });
++});
++
++describe("the guard on pnpm deploy:prod", () => {
++  it("passes on a clean master that matches origin/master", () => {
++    const { status } = runGuard();
++
++    expect(status).toBe(0);
++  });
++
++  it("refuses when a tracked file has uncommitted changes", () => {
++    writeFileSync(path.join(work, "api/src/index.ts"), "export const a = 2;\n");
++
++    const { status, output } = runGuard();
++
++    expect(status).toBe(1);
++    expect(output).toContain("deploy:prod refused: the working folder has uncommitted changes.");
++  });
++
++  it("refuses when a file is untracked", () => {
++    writeFileSync(path.join(work, "api/src/new-route.ts"), "export const b = 1;\n");
++
++    const { status, output } = runGuard();
++
++    expect(status).toBe(1);
++    expect(output).toContain("deploy:prod refused: the working folder has uncommitted changes.");
++  });
++
++  it("passes when the only extra files are ignored by git", () => {
++    commitFile(".gitignore", ".env\nnode_modules\ndist\n");
++    git(work, "push", "origin", "master");
++    writeFileSync(path.join(work, ".env"), "SECRET=1\n");
++    mkdirSync(path.join(work, "node_modules"));
++    writeFileSync(path.join(work, "node_modules/x.js"), "x\n");
++    mkdirSync(path.join(work, "dist"));
++    writeFileSync(path.join(work, "dist/y.js"), "y\n");
++
++    const { status } = runGuard();
++
++    expect(status).toBe(0);
++  });
++
++  it("refuses a commit that isn't on origin/master yet", () => {
++    const unpushed = commitFile("api/src/other.ts", "export const c = 1;\n");
++
++    const { status, output } = runGuard();
++
++    expect(status).toBe(1);
++    expect(output).toContain(`deploy:prod refused: ${unpushed} isn't part of origin/master. Push it through a PR first.`);
++  });
++
++  it("passes on a Production Tag that is an older commit of origin/master", () => {
++    git(work, "tag", "prod-2026-12-01-1");
++    commitFile("api/src/newer.ts", "export const d = 1;\n");
++    git(work, "push", "origin", "master");
++    git(work, "checkout", "--quiet", "prod-2026-12-01-1");
++
++    const { status } = runGuard();
++
++    expect(status).toBe(0);
++  });
++
++  it("refuses when origin/master can't be fetched", () => {
++    git(work, "remote", "set-url", "origin", path.join(sandbox, "missing.git"));
++
++    const { status, output } = runGuard();
++
++    expect(status).toBe(1);
++    expect(output).toContain("deploy:prod refused: can't fetch origin/master.");
++  });
++});
++
++describe("the scripts in package.json", () => {
++  const { scripts } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../package.json"), "utf8")) as {
++    scripts: Record<string, string>;
++  };
++
++  it("runs the guard before the build in deploy:prod", () => {
++    expect(scripts["deploy:prod"]).toMatch(/^bin\/guard-deploy-prod\.sh && pnpm build /);
++  });
++
++  it("has no guard in deploy:staging", () => {
++    expect(scripts["deploy:staging"]).not.toContain("guard");
++  });
++});
+diff --git a/package.json b/package.json
+index ef8f9e2..2b18e6d 100644
+--- a/package.json
++++ b/package.json
+@@ -19,7 +19,7 @@
+     "db:reset": "pnpm --filter @to-do-list/api db:reset",
+     "seed:staging": "pnpm --filter @to-do-list/api seed:staging",
+     "deploy:staging": "pnpm build && terraform -chdir=infra/envs/staging apply && bin/upload-frontend.sh staging",
+-    "deploy:prod": "pnpm build && terraform -chdir=infra/envs/prod apply && bin/upload-frontend.sh prod"
++    "deploy:prod": "bin/guard-deploy-prod.sh && pnpm build && terraform -chdir=infra/envs/prod apply && bin/upload-frontend.sh prod"
+   },
+   "devDependencies": {
+     "@eslint/js": "^10.0.1",
