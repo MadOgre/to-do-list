@@ -11,3 +11,4 @@ The project has two cloud Environments, Staging and Production, and they replace
 - Production has no seed script. Nothing writes the Demo Todos, or any other prepared data, to the Production table.
 - The Production table has deletion protection, so `terraform destroy` in `infra/envs/prod/` fails at the table until somebody turns the protection off (`docs/local-development.md`).
 - `pnpm deploy:prod` has no guard and no extra question, so a later CI job can run the deploy. The CI feature adds the guard.
+  - Note: the ci-cd feature (`docs/planning/ci-cd/`) adds the guard. `pnpm deploy:prod` refuses uncommitted changes, untracked files, a commit that isn't part of `origin/master`, and a failed fetch. The Promote workflow (ADR 0010) runs the same script.
