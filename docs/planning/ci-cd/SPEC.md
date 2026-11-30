@@ -240,7 +240,7 @@ Other constraints:
 **The merge block**
 
 - A JSON file in the repo holds every rule of the ruleset on `master`, so a change to the rules goes through a reviewed PR.
-- The ruleset requires a PR, the six checks, and an up-to-date branch. The ruleset allows only merge commits, and has an empty bypass list.
+- The ruleset requires a PR, the six checks, and an up-to-date branch. The ruleset blocks deleting `master`. The ruleset allows only merge commits, and has an empty bypass list. The CI/CD doc gives the `POST` command for the first setup and the `PUT` command for a later change.
 - A doc gives the one `gh api` command that sends the file to GitHub. The developer runs the command.
 
 **The Staging deploy**

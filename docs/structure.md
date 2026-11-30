@@ -61,6 +61,10 @@ to-do-list/
 │   │   └── setup-workspace/action.yml   the steps every PR Check job runs after the checkout: pnpm
 │   │                                    (packageManager) and Node (engines) in the root
 │   │                                    package.json's versions, then pnpm install --frozen-lockfile
+│   ├── rulesets/
+│   │   └── master.json     the ruleset on master: a PR for every change, the six PR Checks green on
+│   │                       the newest push, the branch up to date, merge commits only, no bypass;
+│   │                       GitHub doesn't read it by itself: see docs/ci-cd.md, first-time setup
 │   └── workflows/
 │       └── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
 │                           typecheck, build, unit-tests, terraform, e2e), each its own check; a new
@@ -96,7 +100,8 @@ to-do-list/
 │   ├── structure.md        this file
 │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
 │   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
-│   │                       and what a failed check shows
+│   │                       and what a failed check shows; the ruleset on master, what to do in an
+│   │                       emergency, and the first-time setup
 │   ├── logging.md          how the API's two logs work and how to follow one request through both
 │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
 │   │                                      remove one, and a code template for each file

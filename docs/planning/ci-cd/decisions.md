@@ -495,3 +495,9 @@ Why: a **Re-run jobs** click uses the run's old commit, and must never put Stagi
 - **No linter for the workflow files.** `actionlint` is deferred to a later feature.
 
 Everything else, the builder decides alone.
+
+## Rulings during implementation
+
+- **Source:** `/forge:implement`, ticket 03, 2026-11-30. See `rulings.md`.
+- **The ruleset blocks deleting `master`.** `.github/rulesets/master.json` has a `deletion` rule.
+- **The CI/CD doc gives the update command.** A changed `master.json` goes to GitHub with `gh api --method PUT repos/MadOgre/to-do-list/rulesets/<id>`. The doc says how to find the id.
