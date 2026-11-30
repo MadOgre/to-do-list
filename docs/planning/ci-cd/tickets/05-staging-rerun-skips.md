@@ -1,6 +1,6 @@
 # 05 - A re-run of an old Staging deploy skips
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 04
 **Model:** opus
 **Skills:** `codebase-design` for the deploy decision module's interface; `tdd` for the test-first loop at seam 1
@@ -28,16 +28,37 @@ Seam 1: the deploy decision module, driven through its exported functions. A tes
 
 ### Rule 21: a re-run of an old Staging deploy
 
-- [ ] **Re-run of an old run**: given `master` is `d4d4d4d`. You re-run the failed Staging deploy for `c3c3c3c`; then The run passes with nothing deployed. Its summary says: "Skipped: master is now d4d4d4d, and its own deploy covers c3c3c3c."
-- [ ] **Re-run of the newest run**: given `master` is `c3c3c3c`. You re-run its failed Staging deploy; then The run deploys `c3c3c3c`.
+- [x] **Re-run of an old run**: given `master` is `d4d4d4d`. You re-run the failed Staging deploy for `c3c3c3c`; then The run passes with nothing deployed. Its summary says: "Skipped: master is now d4d4d4d, and its own deploy covers c3c3c3c."
+  Test: `infra/tests/deploy-decision.test.ts::the Staging deploy's decision skips a re-run of an old Staging deploy and names the newer master commit`
+- [x] **Re-run of the newest run**: given `master` is `c3c3c3c`. You re-run its failed Staging deploy; then The run deploys `c3c3c3c`.
+  Test: `infra/tests/deploy-decision.test.ts::the Staging deploy's decision deploys a re-run of the newest master commit`
 
 ## Acceptance criteria
 
-- [ ] The skip happens before the job signs in to AWS.
-- [ ] `pnpm test` from the repo root runs the module's tests.
-- [ ] The commit checks of the project's verification doc pass.
-- [ ] The structure doc lists each new file.
+- [x] The skip happens before the job signs in to AWS.
+- [x] `pnpm test` from the repo root runs the module's tests.
+- [x] The commit checks of the project's verification doc pass.
+- [x] The structure doc lists each new file.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: ac87251c4c57d64d641c350ebc5708799f7000ce
+
+Review (`reviews/05/`): the Spec reviewer reported no findings. The Standards reviewer reported two `judgment` findings. Blocking fixed: 0. Deferred: 0.
+
+- Non-blocking S1: the comment at `deploy-staging.yml:31` cites "rule 21" with no explanation, and gives reasoning in a config comment.
+- Non-blocking S2: the `commit` field on the deploy result is unused, and the name `DeployDecision` reads as the whole decision. Ticket 06 extends the types and can rename them.
+
+Manual check (closing check), after the Staging setup of ticket 04:
+
+1. Let two merges deploy, so that `master` moves past an older commit.
+2. Open the older commit's "Deploy Staging" run, and click **Re-run jobs**. See the run pass with no AWS step, and the summary "Skipped: master is now <newer>, and its own deploy covers <older>."
+3. Re-run the newest commit's run. See the run deploy as usual.
+
+For later tickets:
+
+- The deploy decision module is `infra/deploy-decision/deploy-decision.ts`, with `decideStagingDeploy({ commit, newestMasterCommit })`. It returns `{ outcome: "deploy", commit }` or `{ outcome: "skip", summary }`. The result types aren't exported yet. Add Promote's function and a refusal type next to it, and add a tag field when Promote needs it.
+- The module compares full commits and shortens them to seven characters only in the summary.
+- The workflow step `id: decision` runs `infra/deploy-decision/decide-staging-deploy.ts` with Node 26, which runs `.ts` as it is. The script reads `COMMIT` and `NEWEST_MASTER_COMMIT`, writes `outcome` to `$GITHUB_OUTPUT`, and writes a skip to `$GITHUB_STEP_SUMMARY`. The AWS steps check `if: steps.decision.outputs.outcome == 'deploy'`. Promote can copy the pattern, and a refusal can exit non-zero.
+- The step reads the newest `master` with `git ls-remote origin refs/heads/master`.
+- `infra/tsconfig.json` includes `deploy-decision`.

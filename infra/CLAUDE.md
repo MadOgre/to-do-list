@@ -2,7 +2,7 @@
 
 A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
 
-`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`).
+`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node.
 
 | Folder | Holds | State |
 | --- | --- | --- |

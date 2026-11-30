@@ -71,7 +71,8 @@ to-do-list/
 │       │                   push cancels the checks that still run; see docs/ci-cd.md
 │       └── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
 │                           no prompt, in the GitHub environment staging, signed in to AWS through
-│                           OIDC; one deploy at a time; see docs/ci-cd.md
+│                           OIDC; one deploy at a time; a re-run of a commit that isn't the newest
+│                           master skips before the AWS login; see docs/ci-cd.md
 ├── .vscode/
 │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
@@ -449,7 +450,8 @@ to-do-list/
 │                           lasts after a reload
 │
 └── infra/                  Terraform, one folder per separate configuration, and the package
-    │                       @to-do-list/infra for the CloudFront Function's test and the deploy:prod guard's test.
+    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test
+    │                       and the deploy decision module.
     │                       Each has its own state and is planned and applied on its own.
     │
     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
@@ -458,14 +460,22 @@ to-do-list/
     ├── package.json        the package @to-do-list/infra, for the CloudFront Function's test: its tools
     │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
     │                       test. It has no dev and no build
-    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers tests/ and
-    │                       vitest.config.ts, not the function's file
+    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers
+    │                       deploy-decision/, tests/ and vitest.config.ts, not the function's file
     ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
     │                       each test
     ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
     │                       rules for .ts files, and Node globals; lints the function's file too, and
     │                       skips the .terraform/ folders
+    ├── deploy-decision/    the deploy decision module, which decides before AWS what a deploy run deploys
+    │   ├── deploy-decision.ts   the decision from facts that the workflow gathers: a Staging deploy whose
+    │   │                   commit isn't the newest master skips, with the summary that names master
+    │   └── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
+    │                       reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
+    │                       summary, and the outcome (deploy or skip) to the step's outputs
     ├── tests/
+    │   ├── deploy-decision.test.ts   the deploy decision module, driven through its exported functions
+    │   │                   with fake facts: a skip with its summary, or a deploy
     │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
     │   │                   real temporary git repo with a local origin: each refusal's message and exit
     │   │                   code, and the guard's place in the package.json scripts

@@ -28,18 +28,27 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-workspace
-      - uses: hashicorp/setup-terraform@v4
+      # A re-run of an old commit skips, so Staging never goes behind master (rule 21).
+      - id: decision
+        run: NEWEST_MASTER_COMMIT="$(git ls-remote origin refs/heads/master | cut -f1)" node infra/deploy-decision/decide-staging-deploy.ts
+        env:
+          COMMIT: ${{ github.sha }}
+      - if: steps.decision.outputs.outcome == 'deploy'
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.16.5
           # The wrapper adds text to the terraform output that bin/upload-frontend.sh reads.
           terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v6
+      - if: steps.decision.outputs.outcome == 'deploy'
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: us-east-1
       # Keep the lock file as committed, so git describe shows no -dirty.
-      - run: terraform -chdir=infra/envs/staging init -input=false -lockfile=readonly
-      - run: pnpm deploy:staging
+      - if: steps.decision.outputs.outcome == 'deploy'
+        run: terraform -chdir=infra/envs/staging init -input=false -lockfile=readonly
+      - if: steps.decision.outputs.outcome == 'deploy'
+        run: pnpm deploy:staging
         env:
           TF_CLI_ARGS_apply: -auto-approve
           TF_INPUT: 0
