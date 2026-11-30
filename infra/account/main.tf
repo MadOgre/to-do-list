@@ -61,6 +61,7 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 # Only jobs from this repo in the named GitHub environment, which allows only master, can take a deploy role.
+# The repo sends immutable subjects: "<owner>@<owner id>/<repo>@<repo id>", so a new repo with the same name can't match.
 locals {
   github_trust_policy = {
     for environment in ["staging", "production"] : environment => jsonencode({
@@ -73,7 +74,7 @@ locals {
           Condition = {
             StringEquals = {
               "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-              "token.actions.githubusercontent.com:sub" = "repo:MadOgre/to-do-list:environment:${environment}"
+              "token.actions.githubusercontent.com:sub" = "repo:MadOgre@2278723/to-do-list@1394103704:environment:${environment}"
             }
           }
         }
