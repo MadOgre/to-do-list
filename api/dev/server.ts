@@ -9,23 +9,26 @@ import { randomUUID } from "node:crypto";
 import { handler } from "../src/index.ts";
 import { type HttpMethod, routes } from "../src/router/routes.ts";
 import { isCredentialsError } from "./aws-credentials-error.ts";
-import { devDatabase } from "./dev-database.ts";
+import { devDatabase, usesAws } from "./dev-database.ts";
 import { makeLocalContext } from "./local-context.ts";
 
 // A fixed port, as Vite's 9000 and DynamoDB Local's 8000 are. Vite's proxy (frontend/vite.config.ts) names it too.
 const API_PORT = 3000;
 
 const DATABASE = devDatabase(process.env.DATABASE);
+const NEEDS_AWS_LOGIN = usesAws(DATABASE);
 
-// Only the staging database needs an AWS login: DynamoDB Local takes fake credentials.
-const usesAws = DATABASE === "staging";
+// A warning, not a typed yes: a prompt would block pnpm dev, which runs this server next to Vite and DynamoDB Local.
+if (DATABASE === "prod") {
+  console.warn("DATABASE=prod: the todos routes read and change Production's real data.");
+}
 
 const NOT_LOGGED_IN_MESSAGE =
   "Not logged in to AWS. Run `aws login` in another terminal, then try your request again. If it still fails, restart the server.";
 
 // Warn at startup when AWS credentials can't be loaded, and keep running: logging in usually fixes it without a restart.
 // This only loads them: no request goes to AWS.
-if (usesAws) {
+if (NEEDS_AWS_LOGIN) {
   try {
     await new DynamoDBClient().config.credentials();
   } catch {
@@ -166,7 +169,7 @@ app.use((req: Request, res: Response) => {
 // A login can also end while the server runs: isCredentialsError recognizes the errors that say so.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
-  if (usesAws && isCredentialsError(error)) {
+  if (NEEDS_AWS_LOGIN && isCredentialsError(error)) {
     console.error(NOT_LOGGED_IN_MESSAGE);
   } else {
     console.error(error);

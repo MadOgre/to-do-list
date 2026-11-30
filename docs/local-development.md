@@ -30,7 +30,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
 6. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
-7. **Only for `DATABASE=staging`: sign in to AWS** with `aws login`. With `staging`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table in DynamoDB (`tdl-staging-todos`, set in `TODOS_TABLE`). If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
+7. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
 
 ## Running it
 
@@ -58,7 +58,7 @@ The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api`
 
 `api/dev/server.ts` plays API Gateway's part: it matches each request against `api/routes.json`, builds the event API Gateway would send, calls the function's own router (`api/src/router/router.ts`), and turns the result into an HTTP response. A request that matches no route gets API Gateway's own answer: a 404 and `{"message":"Not Found"}`.
 
-`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `staging`, they use the real Staging table in AWS, and change Staging's real data, with your own credentials: if you're not signed in, the server says so when it starts and when a request fails for that reason. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local or staging (see .env.example)`, and waits until you save `.env` with a valid value.
+`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `staging`, they use the real Staging table in AWS, `tdl-staging-todos`, and change Staging's real data, with your own credentials. With `prod`, they use the real Production table in AWS, `tdl-prod-todos`, and change Production's real data: the server prints `DATABASE=prod: the todos routes read and change Production's real data.` at each startup, and keeps running. Use `prod` only to debug Production in an emergency. With `staging` or `prod`, the server ignores `TODOS_TABLE`, and needs none. If you're not signed in, the server says so when it starts and when a request fails for that reason. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local, staging or prod (see .env.example)`, and waits until you save `.env` with a valid value.
 
 Send requests from another terminal:
 
@@ -70,7 +70,7 @@ Saving a `.ts` or `.json` file in `api/src/` or `api/dev/` (except the sample ev
 
 The function's log lines print in the terminal, indented (`POWERTOOLS_DEV=true` in `.env`), with the same keys as in CloudWatch. Each response's `apigw-requestid` header is the `correlation_id` of its lines, as in AWS (see [logging.md](logging.md)).
 
-`pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`.
+`pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`. `pnpm invoke` runs only with `DATABASE=local`, so it reads and writes only DynamoDB Local, in the table that `TODOS_TABLE` names. With any other `DATABASE`, or none, it stops with `pnpm invoke runs only with DATABASE=local (see .env.example)` before it runs the function. To debug with real data, use the dev server.
 
 ## Reset Local Database
 
@@ -120,8 +120,8 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
 | --- | --- |
 | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
 | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
-| `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `staging` for the real Staging table in AWS, after `aws login`. `TODOS_TABLE` is a separate setting: for `staging`, use `tdl-staging-todos`. The server doesn't check that the two fit. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
-| `TODOS_TABLE` | The todos table's name. For `DATABASE=local`, use `tdl-dev-todos`, the table that `pnpm db:reset` fills in DynamoDB Local. For `DATABASE=staging`, use `tdl-staging-todos`, the real Staging table in AWS. |
+| `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+| `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
 
 When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
 
@@ -148,7 +148,7 @@ The deploy runs three steps, and a failed step stops every later step:
 
 1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
 2. `terraform apply` in `infra/envs/staging/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
-3. `bin/upload-staging-site.sh` uploads `frontend/dist/` to the private site bucket with `aws s3 sync`. The new files in `assets/` go first, then `index.html`, and the script clears CloudFront's saved copies (one invalidation of `/*`). Only then does the script delete the old files in `assets/`, so a visitor during the deploy never loads a page whose files are gone. At the end, the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` gets `no-cache`. The script prints `Staging: https://todos-staging.msemko.com`. Visitors get the new version within a few minutes.
+3. `bin/upload-frontend.sh staging` writes `frontend/dist/version.json` with the `git describe --tags --always --dirty` value of the code, such as `v1.4.0-3-g1a448d0`. If `git describe` fails, the script stops before it uploads anything. Then the script uploads `frontend/dist/` to the private site bucket with `aws s3 sync`. The new files in `assets/` go first, then `index.html` and `version.json`, and the script clears CloudFront's saved copies (one invalidation of `/*`). Only then does the script delete the old files in `assets/`, so a visitor during the deploy never loads a page whose files are gone. At the end, the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` and `version.json` get `no-cache`. The script prints `Staging: https://todos-staging.msemko.com`. Visitors get the new version within a few minutes.
 
 If the upload or the invalidation fails, run `pnpm deploy:staging` again. Terraform shows "No changes", and the script copies no file in `assets/` that the bucket already has. It uploads `index.html` and the other files outside `assets/` again, because the build wrote them again, and it clears the saved copies again.
 
@@ -167,6 +167,46 @@ aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs_arn" --key password --value
 ```
 
 A change takes effect within seconds, with no deploy. An open tab then shows the browser's sign-in box again. The sign-in box accepts any user name, or none.
+
+## Deploying Production
+
+Production is the app in AWS for everyone, at `https://todos.msemko.com`, with no password. Its Terraform is in `infra/envs/prod/`, with its own state, and its resources are named `tdl-prod-*`. To deploy it, sign in with `aws login`, then run from the repo root:
+
+```sh
+pnpm deploy:prod
+```
+
+The deploy asks no extra question, so check what you deploy before you run it. It runs the same three steps as `pnpm deploy:staging`, and a failed step stops every later step:
+
+1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
+2. `terraform apply` in `infra/envs/prod/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
+3. `bin/upload-frontend.sh prod` writes `frontend/dist/version.json`, uploads `frontend/dist/` to Production's site bucket and clears CloudFront's saved copies, as in Staging's step 3. The script prints `Production: https://todos.msemko.com`.
+
+If the upload or the invalidation fails, run `pnpm deploy:prod` again. Terraform shows "No changes", and the script uploads and clears the saved copies again, as for Staging.
+
+`terraform -chdir=infra/envs/prod output` prints the site URL, the API's URL, the bucket's name and the distribution's ID.
+
+Production has no seed script. Nothing writes the Demo Todos, or any other prepared data, to the Production table.
+
+### Deleting Production
+
+The Production table has deletion protection and point-in-time recovery. Point-in-time recovery lets AWS restore the table to any second of the last 35 days.
+
+Because of the deletion protection, `terraform destroy` in `infra/envs/prod/` fails at the table. Terraform deletes resources in parallel, so other resources can already be gone when it fails. The site bucket has no `force_destroy`, so `terraform destroy` also fails at the bucket while the bucket holds the built frontend.
+
+To delete Production on purpose, run these steps from the repo root, after `aws login`:
+
+1. In `infra/envs/prod/main.tf`, set `deletion_protection_enabled = false`.
+2. Run `terraform -chdir=infra/envs/prod apply`, and type `yes`.
+3. Empty the site bucket:
+
+   ```sh
+   aws s3 rm "s3://$(terraform -chdir=infra/envs/prod output -raw site_bucket_name)" --recursive
+   ```
+
+4. Run `terraform -chdir=infra/envs/prod destroy`, and type `yes`.
+
+The module doesn't change for any of these steps.
 
 ## On WSL 1
 

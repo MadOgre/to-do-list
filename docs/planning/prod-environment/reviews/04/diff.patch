@@ -1,0 +1,309 @@
+diff --git a/CLAUDE.md b/CLAUDE.md
+index cd9eab6..8c36826 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -46,7 +46,7 @@ Check work as [`docs/agents/verification.md`](docs/agents/verification.md) descr
+ 
+ ### AWS and Terraform
+ 
+-Anything that changes AWS waits for the developer's yes: `pnpm deploy:staging`, `terraform apply`, `import` and `state` commands, and requests that write data. Read-only commands, such as `terraform plan -lock=false`, need no yes. The API's rules live in `docs/`: [`local-development.md`](docs/local-development.md) (running both servers), [`adding-and-removing-resources.md`](docs/adding-and-removing-resources.md) (every place a resource touches, with code templates), and [`logging.md`](docs/logging.md) (the logs and the outcome codes). When a file or folder is added, moved or removed, update [`docs/structure.md`](docs/structure.md).
++Anything that changes AWS waits for the developer's yes: `pnpm deploy:staging`, `pnpm deploy:prod`, `terraform apply`, `import` and `state` commands, and requests that write data. Read-only commands, such as `terraform plan -lock=false`, need no yes. The API's rules live in `docs/`: [`local-development.md`](docs/local-development.md) (running both servers), [`adding-and-removing-resources.md`](docs/adding-and-removing-resources.md) (every place a resource touches, with code templates), and [`logging.md`](docs/logging.md) (the logs and the outcome codes). When a file or folder is added, moved or removed, update [`docs/structure.md`](docs/structure.md).
+ 
+ ### Review until clean
+ 
+diff --git a/README.md b/README.md
+index 3b7e323..f76296d 100644
+--- a/README.md
++++ b/README.md
+@@ -38,6 +38,7 @@ Run them from the repo root.
+ | `pnpm test:verbose` | Runs the same tests, and lists every test by name, with no output cut short |
+ | `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. A failed test leaves a screenshot in `e2e/test-results/`, and `pnpm test:e2e --video` also leaves a video of it. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
+ | `pnpm deploy:staging` | Builds every package, deploys the staging environment with `terraform apply`, then uploads the site |
++| `pnpm deploy:prod` | Builds every package, deploys Production with `terraform apply`, then uploads the site. It asks no extra question |
+ 
+ Each package has its own scripts too, such as `pnpm preview` in `frontend/` and `pnpm invoke` in `api/`.
+ 
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 83d8397..db18bed 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -168,6 +168,46 @@ aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs_arn" --key password --value
+ 
+ A change takes effect within seconds, with no deploy. An open tab then shows the browser's sign-in box again. The sign-in box accepts any user name, or none.
+ 
++## Deploying Production
++
++Production is the app in AWS for everyone, at `https://todos.msemko.com`, with no password. Its Terraform is in `infra/envs/prod/`, with its own state, and its resources are named `tdl-prod-*`. To deploy it, sign in with `aws login`, then run from the repo root:
++
++```sh
++pnpm deploy:prod
++```
++
++The deploy asks no extra question, so check what you deploy before you run it. It runs the same three steps as `pnpm deploy:staging`, and a failed step stops every later step:
++
++1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
++2. `terraform apply` in `infra/envs/prod/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
++3. `bin/upload-frontend.sh prod` writes `frontend/dist/version.json`, uploads `frontend/dist/` to Production's site bucket and clears CloudFront's saved copies, as in Staging's step 3. The script prints `Production: https://todos.msemko.com`.
++
++If the upload or the invalidation fails, run `pnpm deploy:prod` again. Terraform shows "No changes", and the script uploads and clears the saved copies again, as for Staging.
++
++`terraform -chdir=infra/envs/prod output` prints the site URL, the API's URL, the bucket's name and the distribution's ID.
++
++Production has no seed script. Nothing writes the Demo Todos, or any other prepared data, to the Production table.
++
++### Deleting Production
++
++The Production table has deletion protection and point-in-time recovery. Point-in-time recovery lets AWS restore the table to any second of the last 35 days.
++
++Because of the deletion protection, `terraform destroy` in `infra/envs/prod/` fails at the table. Terraform deletes resources in parallel, so other resources can already be gone when it fails. The site bucket has no `force_destroy`, so `terraform destroy` also fails at the bucket while the bucket holds the built frontend.
++
++To delete Production on purpose, run these steps from the repo root, after `aws login`:
++
++1. In `infra/envs/prod/main.tf`, set `deletion_protection_enabled = false`.
++2. Run `terraform -chdir=infra/envs/prod apply`, and type `yes`.
++3. Empty the site bucket:
++
++   ```sh
++   aws s3 rm "s3://$(terraform -chdir=infra/envs/prod output -raw site_bucket_name)" --recursive
++   ```
++
++4. Run `terraform -chdir=infra/envs/prod destroy`, and type `yes`.
++
++The module doesn't change for any of these steps.
++
+ ## On WSL 1
+ 
+ A second server on a port that's already in use doesn't fail on WSL 1: both seem to listen. Stop the old one before starting another.
+diff --git a/docs/structure.md b/docs/structure.md
+index 685cfae..4aab0d7 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -26,7 +26,9 @@ to-do-list/
+ │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
+ │                           API's Seed Staging), pnpm deploy:staging
+ │                           (build every package, terraform apply in infra/envs/staging, then
+-│                           bin/upload-frontend.sh staging), and the tools every package shares
++│                           bin/upload-frontend.sh staging), pnpm deploy:prod (the same three
++│                           steps for Production, in infra/envs/prod, with no extra question), and
++│                           the tools every package shares
+ │                           (TypeScript, ESLint and its plugins)
+ ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
+ │                           skips (esbuild's and @parcel/watcher's), with why each is safe to skip,
+@@ -64,8 +66,8 @@ to-do-list/
+ │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
+ │   │                         Ubuntu only. Run it after
+ │   │                         pnpm install. No package.json script runs it
+-│   └── upload-frontend.sh   the last step of pnpm deploy:staging; takes staging or prod: writes
+-│                             frontend/dist/version.json with the git describe value, uploads
++│   └── upload-frontend.sh   the last step of pnpm deploy:staging and pnpm deploy:prod; takes staging
++│                             or prod: writes frontend/dist/version.json with the git describe value, uploads
+ │                             frontend/dist/ to the Environment's site bucket with aws s3 sync --delete
+ │                             (assets/ cached for a year, index.html and version.json no-cache),
+ │                             invalidates /* on the distribution and prints the site's URL; reads
+@@ -95,8 +97,15 @@ to-do-list/
+ │   │   ├── 0005-private-bucket-behind-one-cloudfront-url.md   a private bucket that only CloudFront
+ │   │                                                          reads, with the site and the API on
+ │   │                                                          one CloudFront URL
+-│   │   └── 0006-staging-is-the-only-cloud-environment.md   Staging replaces dev as the only cloud
+-│   │                                                       Environment
++│   │   ├── 0006-staging-is-the-only-cloud-environment.md   Staging replaces dev as the only cloud
++│   │   │                                                   Environment; superseded by ADR 0007
++│   │   ├── 0007-staging-and-production-are-the-cloud-environments.md   Staging and Production are the
++│   │   │                                                               cloud Environments, each a folder
++│   │   │                                                               in infra/envs/ with its own state
++│   │   ├── 0008-database-chooses-the-aws-table.md   for AWS, DATABASE chooses the table, and the local
++│   │   │                                            tools can reach Production
++│   │   └── 0009-public-version-json.md   each deploy writes a public /version.json with the git
++│   │                                     describe value
+ │   ├── agents/
+ │   │   ├── domain.md       tells AI coding agents to read GLOSSARY.md and the ADRs before exploring,
+ │   │   │                   and to use the glossary's terms
+@@ -478,7 +487,15 @@ to-do-list/
+     │                               is no KeyValueStore)
+     │
+     └── envs/               one folder per environment, using the app module once
+-        └── staging/        the staging environment, the only cloud environment, behind the Staging Password
++        ├── prod/           Production, open to everyone with no password
++        │   ├── main.tf             state kept in S3, under envs/prod/terraform.tfstate; the tags
++        │   │                       project = to-do-list and environment = prod on every resource;
++        │   │                       basic_auth_enabled = false; the domain todos.msemko.com in the
++        │   │                       zone msemko.com; the todos table's deletion protection and
++        │   │                       point-in-time recovery on; outputs the site's and the API's URLs,
++        │   │                       and what bin/upload-frontend.sh reads
++        │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
++        └── staging/        the staging environment, behind the Staging Password
+             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
+             │                       project = to-do-list and environment = staging on every resource;
+             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index b40d296..4505529 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -8,6 +8,7 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | `account/` | The monthly cost budget and its email alerts | S3, `account/terraform.tfstate` |
+ | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
+ | `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on, and sets the tags | S3, `envs/staging/terraform.tfstate` |
++| `envs/prod/` | Production: uses `modules/app` once, with the password check off and the table's deletion protection and point-in-time recovery on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
+ 
+ ## Where to find, in `modules/app/`
+ 
+@@ -29,11 +30,11 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+ | The KeyValueStore that holds the Staging Password (only when `basic_auth_enabled` is on) | `aws_cloudfront_key_value_store.password` in `site.tf` |
+ | The password check, and its KeyValueStore, on or off | `variable "basic_auth_enabled"` in `variables.tf` |
+-| The site's own domain and its Route 53 zone (only staging sets it) | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` |
++| The site's own domain and its Route 53 zone | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` and `envs/prod/main.tf` |
+ | The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
+ | The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |
+ | The existing `msemko.com` zone, which Terraform only looks up and never owns | `data.aws_route53_zone.site` in `domain.tf` |
+ | The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
+ 
+-- `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-frontend.sh staging`, which writes `version.json` into `frontend/dist/`, uploads `frontend/dist/` to the site bucket and invalidates the distribution. See `docs/local-development.md`.
++- `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-frontend.sh staging`, which writes `version.json` into `frontend/dist/`, uploads `frontend/dist/` to the site bucket and invalidates the distribution. `pnpm deploy:prod` runs the same steps in `envs/prod/`, with `bin/upload-frontend.sh prod`. See `docs/local-development.md`.
+ - `modules/app/dynamodb.tf` holds one DynamoDB table per resource. A new resource adds its table there. See `docs/adding-and-removing-resources.md`.
+diff --git a/infra/envs/prod/.terraform.lock.hcl b/infra/envs/prod/.terraform.lock.hcl
+new file mode 100644
+index 0000000..27c7a4d
+--- /dev/null
++++ b/infra/envs/prod/.terraform.lock.hcl
+@@ -0,0 +1,47 @@
++# This file is maintained automatically by "terraform init".
++# Manual edits may be lost in future updates.
++
++provider "registry.terraform.io/hashicorp/archive" {
++  version     = "2.8.1"
++  constraints = "~> 2.8"
++  hashes = [
++    "h1:KfIRyazppfpvRKIW5URe4sIVRPPdcbtt4ddkYd1Bw3Y=",
++    "zh:03de290604114a89fcd45c2e5bc7787d5a1ebfc5f964fb5989306bea7a4c79ec",
++    "zh:0a7d69dc9fbbc48960bc2f04588c8fb1bd92c78a8f306566b7fb17fc4a4f2058",
++    "zh:4df1f3981379c35f1757da957470f7f7724496b57219da3485177cf1647bdf59",
++    "zh:50f0e72ba53bfe6e11b03b7fc899e1f72536354381d302a743a274ae2a3f45f4",
++    "zh:5c4e15a04c98e2a8cafb1cd9632b48ad318051e8462d105b1153006277985c35",
++    "zh:66069e604bcf5c4af0278e15997d9e6bd755c54fb3801d78885838b889729c5f",
++    "zh:78d5eefdd9e494defcb3c68d282b8f96630502cac21d1ea161f53cfe9bb483b3",
++    "zh:979765db3f42601870ab377104ba70befb029547b278337ec4ada980e3582de6",
++    "zh:b165254da774f49945a73fbccc3ef1b63d70ea00a98fa9e14716665ba80ecaad",
++    "zh:c0bb2697b525da9fec4511f569ed2bd2b42f25d5c1f9fa00f8f3645b50cfc2e9",
++    "zh:c48f6695d12df0d0fa5231f7c1b8d518a4feae91a733fdd35a5804af3a303831",
++    "zh:d589954c93f075180c9f4e2ce91780d5edcb56dfd0d3cda8ba08e13c10b52249",
++    "zh:f5792ed06da65d0daf7ca3711f5399ff78c7cb4400afe53fbce9a926fbde4477",
++  ]
++}
++
++provider "registry.terraform.io/hashicorp/aws" {
++  version     = "6.73.0"
++  constraints = "~> 6.68"
++  hashes = [
++    "h1:Jf7FuNLRB9cs3KvwJPMFGmE4C3lvwT/EuvQUo9gdDBc=",
++    "zh:0f7403264fbfbcad526a5ddb9553be6ab12dba14e5901d0c2ccabc38d9ccf9a0",
++    "zh:26be4e8afc94ef29c98b8219dc49b19ce21a04d3f2b4e5be6116e9526ece0355",
++    "zh:2ba661a4a782fba053c411ce4d828dc148d7ed3998d073a28370a559400b1578",
++    "zh:2c422d0edd37bf7470c84f1d1f76487f30948768878204a65a18189bf878467a",
++    "zh:49f9d1486d48033d298977f7c288f8bbb22bb246f00926d1cb8b0bb98985451c",
++    "zh:4f946cf11667e1f3bce53fd5ad92eccf47fafaa1bbaa68c742173db61773a1da",
++    "zh:70beb5e13ddcdbeecb2a78be2b75d09a0fc6ce7e69b574c84a90924fd4262406",
++    "zh:8c5b974104ff9a887b29fdb2700cdbb5e6fd2eceef1cc3b28f523beda4fd8dfb",
++    "zh:9252068667bc6528ee6e83e837f3c2f901756136a33442455d61c6fa34e1160a",
++    "zh:9b12af85486a96aedd8d7984b0ff811a4b42e3d88dad1a3fb4c0b580d04fa425",
++    "zh:9d086b792598b43e87502d47c4a3f388465b3a21a6a6b2783e48c89dee1f0543",
++    "zh:b5e6e77a43c1655285d99145b2cf0cc2da7a6c6ea3531d000cf8cca2c717693b",
++    "zh:b7ebe893e5ec76b362b61ffb28c67b40d890e0f59f5f2f8829765b16ee3e53b0",
++    "zh:c8c1e186839ad3cba37b427181af1e62eaf06c6daa5dca29105e1981dfaeb4c2",
++    "zh:e988377e7aea51e1fefe0b52c78bc725a11327051e20a71f81069191ee077d2d",
++    "zh:ee9188027919459a48bf9bac8f8f1dd172f5be198b88c2c47789b6daa8bb8bcb",
++  ]
++}
+diff --git a/infra/envs/prod/main.tf b/infra/envs/prod/main.tf
+new file mode 100644
+index 0000000..4621ae6
+--- /dev/null
++++ b/infra/envs/prod/main.tf
+@@ -0,0 +1,73 @@
++# The production environment: the app's module, deployed with the name prod, open to everyone with no password.
++# Deploy it from the repo's root with `pnpm deploy:prod`.
++
++terraform {
++  required_version = "~> 1.16"
++
++  backend "s3" {
++    bucket       = "to-do-list-tfstate-d9a7bc3a"
++    key          = "envs/prod/terraform.tfstate"
++    region       = "us-east-1"
++    use_lockfile = true
++    encrypt      = true
++  }
++
++  required_providers {
++    aws = {
++      source  = "hashicorp/aws"
++      version = "~> 6.68"
++    }
++    archive = {
++      source  = "hashicorp/archive"
++      version = "~> 2.8"
++    }
++  }
++}
++
++provider "aws" {
++  region = "us-east-1"
++
++  default_tags {
++    tags = {
++      project     = "to-do-list"
++      environment = "prod"
++    }
++  }
++}
++
++module "app" {
++  source = "../../modules/app"
++
++  environment        = "prod"
++  basic_auth_enabled = false
++  domain = {
++    name      = "todos.msemko.com"
++    zone_name = "msemko.com"
++  }
++  # The tag that the AWS console shows as the distribution's name.
++  site_distribution_tags = {
++    Name = "ToDoList Production"
++  }
++
++  # A terraform destroy fails at the table, and lost or changed Todos can come back from the last 35 days.
++  # docs/local-development.md gives the steps to delete Production on purpose.
++  deletion_protection_enabled    = true
++  point_in_time_recovery_enabled = true
++}
++
++output "api_url" {
++  value = module.app.api_url
++}
++
++output "site_url" {
++  value = module.app.site_url
++}
++
++# bin/upload-frontend.sh reads the next two outputs.
++output "site_bucket_name" {
++  value = module.app.site_bucket_name
++}
++
++output "site_distribution_id" {
++  value = module.app.site_distribution_id
++}
+diff --git a/package.json b/package.json
+index 16273c8..ef8f9e2 100644
+--- a/package.json
++++ b/package.json
+@@ -18,7 +18,8 @@
+     "check:dev-start": "node scripts/check-dev-start.js",
+     "db:reset": "pnpm --filter @to-do-list/api db:reset",
+     "seed:staging": "pnpm --filter @to-do-list/api seed:staging",
+-    "deploy:staging": "pnpm build && terraform -chdir=infra/envs/staging apply && bin/upload-frontend.sh staging"
++    "deploy:staging": "pnpm build && terraform -chdir=infra/envs/staging apply && bin/upload-frontend.sh staging",
++    "deploy:prod": "pnpm build && terraform -chdir=infra/envs/prod apply && bin/upload-frontend.sh prod"
+   },
+   "devDependencies": {
+     "@eslint/js": "^10.0.1",

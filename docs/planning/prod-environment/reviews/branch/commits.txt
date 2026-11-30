@@ -1,0 +1,5 @@
+fdaf8df Add Production in infra/envs/prod, deployed with pnpm deploy:prod
+5698c10 Create the KeyValueStore only with the password check on, and add the table's protection variables
+a545b51 Upload both Environments with one script that writes /version.json
+c0fb34b Let the dev server use DATABASE=prod, and choose the AWS table from DATABASE
+1e7e273 Add planning docs for prod-environment

@@ -1,0 +1,1 @@
+3ee3b91 Upload both Environments with one script that writes /version.json

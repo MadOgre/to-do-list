@@ -1,5 +1,7 @@
 # Staging is the only cloud environment, and replaces dev
 
+Superseded by ADR 0007.
+
 The project had one cloud environment, dev (`infra/envs/dev/`, `pnpm deploy:dev`, the `tdl-dev-*` resources). Staging replaces dev: staging has the frontend, CloudFront and the Staging Password, and does everything that dev did. For one developer with no production yet, staging is also the place to try risky changes. Locally, `DATABASE=staging` replaces `DATABASE=dev`.
 
 ## Consequences

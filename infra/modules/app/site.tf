@@ -1,6 +1,7 @@
 # The site: a private bucket with the built frontend, and one CloudFront distribution in front of it. A CloudFront
-# Function on every request checks the Staging Password from a KeyValueStore, and sends page paths to index.html.
-# pnpm deploy:staging uploads the frontend with bin/upload-staging-site.sh, not with Terraform.
+# Function on every request checks the Staging Password from a KeyValueStore when basic_auth_enabled is on, and sends
+# page paths to index.html.
+# pnpm deploy:staging uploads the frontend with bin/upload-frontend.sh, not with Terraform.
 
 # AWS adds a random suffix after the prefix, because bucket names are global across every AWS account.
 resource "aws_s3_bucket" "site" {
@@ -51,7 +52,11 @@ resource "aws_s3_bucket_policy" "site" {
 
 # Holds the Staging Password under the key password. Terraform creates the store empty, and never writes or reads the
 # password: the developer puts it in with the AWS CLI (docs/local-development.md).
+# The store exists only where the password check is on, so basic_auth_enabled controls the check and its store together.
+# Without the check, the function never reads a store, and an empty one has no purpose.
 resource "aws_cloudfront_key_value_store" "password" {
+  count = var.basic_auth_enabled ? 1 : 0
+
   name    = "${local.prefix}-password"
   comment = "The Staging Password, under the key password"
 }
@@ -64,8 +69,8 @@ resource "aws_cloudfront_function" "viewer_request" {
   code = templatefile("${path.module}/../../../api/cloudfront-function/viewer-request.js", {
     basic_auth_enabled = var.basic_auth_enabled
   })
-  # The function calls cf.kvs() with no ID, so it reads the one store associated here.
-  key_value_store_associations = [aws_cloudfront_key_value_store.password.arn]
+  # The function calls cf.kvs() with no ID, so it reads the one store associated here, if any.
+  key_value_store_associations = aws_cloudfront_key_value_store.password[*].arn
 }
 
 data "aws_cloudfront_cache_policy" "caching_optimized" {

@@ -1,0 +1,181 @@
+diff --git a/GLOSSARY.md b/GLOSSARY.md
+index 3a7fde0..ae7ecd8 100644
+--- a/GLOSSARY.md
++++ b/GLOSSARY.md
+@@ -67,6 +67,7 @@ A person who uses the app. Once the app has logins, a User signs in, and is the
+ 
+ **Version**:
+ A number on each Todo that grows by one with each change. A change that names an older Version fails, so two tabs can't overwrite each other's changes.
++The `version` in `/version.json` isn't a Todo's Version. It is the `git describe` value of the deployed code.
+ _Avoid_: revision, etag
+ 
+ **Demo Todos**:
+diff --git a/bin/upload-staging-site.sh b/bin/upload-frontend.sh
+similarity index 52%
+rename from bin/upload-staging-site.sh
+rename to bin/upload-frontend.sh
+index ec853f1..1a52ddc 100755
+--- a/bin/upload-staging-site.sh
++++ b/bin/upload-frontend.sh
+@@ -1,15 +1,38 @@
+ #!/usr/bin/env bash
+-# Uploads the built frontend in frontend/dist/ to the staging bucket, clears CloudFront's saved copies, and prints the
+-# staging URL. It reads the bucket and the distribution from infra/envs/staging's Terraform outputs, so run pnpm build
+-# and terraform apply first: pnpm deploy:staging runs all three. Needs aws login.
+-# Usage, from any folder: bin/upload-staging-site.sh
++# Uploads the built frontend in frontend/dist/ to one Environment's site bucket, with a version.json that holds the
++# git describe value of the code, clears CloudFront's saved copies, and prints the site's URL. It reads the bucket
++# and the distribution from the Terraform outputs in infra/envs/<environment>, so run pnpm build and terraform apply
++# first: pnpm deploy:staging runs all three. Needs aws login.
++# Usage, from any folder: bin/upload-frontend.sh staging|prod
+ set -euo pipefail
+ 
++usage="Usage: bin/upload-frontend.sh staging|prod"
++
++if [[ $# -ne 1 ]]; then
++  echo "$usage" >&2
++  exit 1
++fi
++
++environment="$1"
++case "$environment" in
++  staging) label="Staging" ;;
++  prod) label="Production" ;;
++  *)
++    echo "$usage" >&2
++    exit 1
++    ;;
++esac
++
+ repo_dir="$(dirname "$0")/.."
+ dist_dir="$repo_dir/frontend/dist"
+ 
++# With set -e, a failed git describe stops the script here, before anything reaches AWS.
++version="$(git -C "$repo_dir" describe --tags --always --dirty)"
++# The file goes into dist/ before the sync, so the sync's --delete keeps it in the bucket.
++echo "{ \"version\": \"$version\" }" >"$dist_dir/version.json"
++
+ terraform_output() {
+-  terraform -chdir="$repo_dir/infra/envs/staging" output -raw "$1"
++  terraform -chdir="$repo_dir/infra/envs/$environment" output -raw "$1"
+ }
+ 
+ bucket="$(terraform_output site_bucket_name)"
+@@ -23,7 +46,8 @@ asset_cache_control="public, max-age=31536000, immutable"
+ # The new assets go first, so the new index.html never names a file that isn't there yet. The old assets stay until
+ # the end, so the old index.html still finds its files while the deploy runs.
+ aws s3 sync "$dist_dir/assets" "s3://$bucket/assets" --size-only --cache-control "$asset_cache_control"
+-# index.html keeps its name when its content changes, so the browser checks for a new one on each load.
++# index.html and version.json keep their names when their content changes, so the browser checks for a new one on
++# each load.
+ aws s3 sync "$dist_dir" "s3://$bucket" --delete --exclude "assets/*" --cache-control "no-cache"
+ 
+ echo "Clearing CloudFront's saved copies..."
+@@ -33,4 +57,4 @@ aws cloudfront create-invalidation --distribution-id "$distribution_id" --paths
+ # Only now, with the new index.html in place, the old assets go. The sync uploads nothing here: step one did that.
+ aws s3 sync "$dist_dir/assets" "s3://$bucket/assets" --delete --size-only --cache-control "$asset_cache_control"
+ 
+-echo "Staging: $site_url"
++echo "$label: $site_url"
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 4218fce..83d8397 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -148,7 +148,7 @@ The deploy runs three steps, and a failed step stops every later step:
+ 
+ 1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
+ 2. `terraform apply` in `infra/envs/staging/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
+-3. `bin/upload-staging-site.sh` uploads `frontend/dist/` to the private site bucket with `aws s3 sync`. The new files in `assets/` go first, then `index.html`, and the script clears CloudFront's saved copies (one invalidation of `/*`). Only then does the script delete the old files in `assets/`, so a visitor during the deploy never loads a page whose files are gone. At the end, the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` gets `no-cache`. The script prints `Staging: https://todos-staging.msemko.com`. Visitors get the new version within a few minutes.
++3. `bin/upload-frontend.sh staging` writes `frontend/dist/version.json` with the `git describe --tags --always --dirty` value of the code, such as `v1.4.0-3-g1a448d0`. If `git describe` fails, the script stops before it uploads anything. Then the script uploads `frontend/dist/` to the private site bucket with `aws s3 sync`. The new files in `assets/` go first, then `index.html` and `version.json`, and the script clears CloudFront's saved copies (one invalidation of `/*`). Only then does the script delete the old files in `assets/`, so a visitor during the deploy never loads a page whose files are gone. At the end, the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` and `version.json` get `no-cache`. The script prints `Staging: https://todos-staging.msemko.com`. Visitors get the new version within a few minutes.
+ 
+ If the upload or the invalidation fails, run `pnpm deploy:staging` again. Terraform shows "No changes", and the script copies no file in `assets/` that the bucket already has. It uploads `index.html` and the other files outside `assets/` again, because the build wrote them again, and it clears the saved copies again.
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index 64e7ac0..3fadfa1 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -26,7 +26,7 @@ to-do-list/
+ │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
+ │                           API's Seed Staging), pnpm deploy:staging
+ │                           (build every package, terraform apply in infra/envs/staging, then
+-│                           bin/upload-staging-site.sh), and the tools every package shares
++│                           bin/upload-frontend.sh staging), and the tools every package shares
+ │                           (TypeScript, ESLint and its plugins)
+ ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
+ │                           skips (esbuild's and @parcel/watcher's), with why each is safe to skip,
+@@ -64,11 +64,13 @@ to-do-list/
+ │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
+ │   │                         Ubuntu only. Run it after
+ │   │                         pnpm install. No package.json script runs it
+-│   └── upload-staging-site.sh   the last step of pnpm deploy:staging: uploads frontend/dist/ to the
+-│                             staging site bucket with aws s3 sync --delete (assets/ cached for a
+-│                             year, index.html no-cache), invalidates /* on the distribution and
+-│                             prints the staging URL; reads the bucket, the distribution and the URL
+-│                             from infra/envs/staging's outputs
++│   └── upload-frontend.sh   the last step of pnpm deploy:staging; takes staging or prod: writes
++│                             frontend/dist/version.json with the git describe value, uploads
++│                             frontend/dist/ to the Environment's site bucket with aws s3 sync --delete
++│                             (assets/ cached for a year, index.html and version.json no-cache),
++│                             invalidates /* on the distribution and prints the site's URL; reads
++│                             the bucket, the distribution and the URL from infra/envs/<environment>'s
++│                             outputs
+ ├── scripts/                the root's check scripts, plain JavaScript that Node runs on every OS
+ │   ├── check-dev-start.js  pnpm check:dev-start: starts pnpm dev without the agent variables, waits
+ │   │                       for ports 9000 and 3000, then stops every process it started by process ID
+@@ -474,6 +476,6 @@ to-do-list/
+             │                       project = to-do-list and environment = staging on every resource;
+             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
+             │                       zone msemko.com; outputs the site's and the API's URLs,
+-            │                       and what bin/upload-staging-site.sh and the password commands read
++            │                       and what bin/upload-frontend.sh and the password commands read
+             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
+ ```
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index 0cb1e64..c192170 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -34,5 +34,5 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The existing `msemko.com` zone, which Terraform only looks up and never owns | `data.aws_route53_zone.site` in `domain.tf` |
+ | The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
+ 
+-- `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-staging-site.sh`, which uploads `frontend/dist/` to the site bucket and invalidates the distribution. See `docs/local-development.md`.
++- `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-frontend.sh staging`, which writes `version.json` into `frontend/dist/`, uploads `frontend/dist/` to the site bucket and invalidates the distribution. See `docs/local-development.md`.
+ - `modules/app/dynamodb.tf` holds one DynamoDB table per resource. A new resource adds its table there. See `docs/adding-and-removing-resources.md`.
+diff --git a/infra/envs/staging/main.tf b/infra/envs/staging/main.tf
+index a785b9a..be07f3b 100644
+--- a/infra/envs/staging/main.tf
++++ b/infra/envs/staging/main.tf
+@@ -58,7 +58,7 @@ output "site_url" {
+   value = module.app.site_url
+ }
+ 
+-# bin/upload-staging-site.sh reads the next two outputs.
++# bin/upload-frontend.sh reads the next two outputs.
+ output "site_bucket_name" {
+   value = module.app.site_bucket_name
+ }
+diff --git a/infra/modules/app/site.tf b/infra/modules/app/site.tf
+index 2413a7d..23331ba 100644
+--- a/infra/modules/app/site.tf
++++ b/infra/modules/app/site.tf
+@@ -1,6 +1,6 @@
+ # The site: a private bucket with the built frontend, and one CloudFront distribution in front of it. A CloudFront
+ # Function on every request checks the Staging Password from a KeyValueStore, and sends page paths to index.html.
+-# pnpm deploy:staging uploads the frontend with bin/upload-staging-site.sh, not with Terraform.
++# pnpm deploy:staging uploads the frontend with bin/upload-frontend.sh, not with Terraform.
+ 
+ # AWS adds a random suffix after the prefix, because bucket names are global across every AWS account.
+ resource "aws_s3_bucket" "site" {
+diff --git a/package.json b/package.json
+index 25b8a1e..16273c8 100644
+--- a/package.json
++++ b/package.json
+@@ -18,7 +18,7 @@
+     "check:dev-start": "node scripts/check-dev-start.js",
+     "db:reset": "pnpm --filter @to-do-list/api db:reset",
+     "seed:staging": "pnpm --filter @to-do-list/api seed:staging",
+-    "deploy:staging": "pnpm build && terraform -chdir=infra/envs/staging apply && bin/upload-staging-site.sh"
++    "deploy:staging": "pnpm build && terraform -chdir=infra/envs/staging apply && bin/upload-frontend.sh staging"
+   },
+   "devDependencies": {
+     "@eslint/js": "^10.0.1",

@@ -19,6 +19,6 @@ output "site_distribution_id" {
 }
 
 output "password_store_arn" {
-  description = "The KeyValueStore's ARN, for the AWS CLI commands that put the Staging Password in"
-  value       = aws_cloudfront_key_value_store.password.arn
+  description = "The KeyValueStore's ARN, for the AWS CLI commands that put the Staging Password in. Null when basic_auth_enabled is off, because then there is no store"
+  value       = one(aws_cloudfront_key_value_store.password[*].arn)
 }

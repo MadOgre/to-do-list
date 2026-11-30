@@ -38,6 +38,7 @@ Run them from the repo root.
 | `pnpm test:verbose` | Runs the same tests, and lists every test by name, with no output cut short |
 | `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. A failed test leaves a screenshot in `e2e/test-results/`, and `pnpm test:e2e --video` also leaves a video of it. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
 | `pnpm deploy:staging` | Builds every package, deploys the staging environment with `terraform apply`, then uploads the site |
+| `pnpm deploy:prod` | Builds every package, deploys Production with `terraform apply`, then uploads the site. It asks no extra question |
 
 Each package has its own scripts too, such as `pnpm preview` in `frontend/` and `pnpm invoke` in `api/`.
 

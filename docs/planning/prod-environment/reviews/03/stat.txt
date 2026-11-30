@@ -1,0 +1,7 @@
+ docs/structure.md              | 19 +++++++++++++------
+ infra/CLAUDE.md                |  5 +++--
+ infra/modules/app/dynamodb.tf  |  6 ++++++
+ infra/modules/app/outputs.tf   |  4 ++--
+ infra/modules/app/site.tf      | 17 ++++++++++++++---
+ infra/modules/app/variables.tf | 14 +++++++++++++-
+ 6 files changed, 51 insertions(+), 14 deletions(-)

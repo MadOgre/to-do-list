@@ -4,6 +4,7 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { readFile } from "node:fs/promises";
 
 import type { handler as sourceHandler } from "../src/index.ts";
+import { checkInvokeDatabase } from "./dev-database.ts";
 import { makeLocalContext } from "./local-context.ts";
 
 // What the bundle exports. TypeScript can't read the bundle's types, so this says it:
@@ -11,6 +12,8 @@ import { makeLocalContext } from "./local-context.ts";
 interface Bundle {
   handler: typeof sourceHandler;
 }
+
+checkInvokeDatabase(process.env.DATABASE);
 
 const eventFile = process.argv[2];
 if (eventFile === undefined) {

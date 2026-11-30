@@ -67,6 +67,7 @@ A person who uses the app. Once the app has logins, a User signs in, and is the 
 
 **Version**:
 A number on each Todo that grows by one with each change. A change that names an older Version fails, so two tabs can't overwrite each other's changes.
+The `version` in `/version.json` isn't a Todo's Version. It is the `git describe` value of the deployed code.
 _Avoid_: revision, etag
 
 **Demo Todos**:
@@ -82,6 +83,10 @@ _Avoid_: stage, deployment, site
 **Staging**:
 The Environment for trying the app online before production. Only people who know the Staging Password can open it.
 _Avoid_: dev, test, preview
+
+**Production**:
+The Environment that people use for real, at `todos.msemko.com`. Anyone can open it, with no password.
+_Avoid_: live, release
 
 **Staging Password**:
 The one shared password that Staging asks for before it shows anything. It keeps random people out, and it isn't a User's login.

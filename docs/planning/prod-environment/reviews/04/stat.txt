@@ -1,0 +1,9 @@
+ CLAUDE.md                           |  2 +-
+ README.md                           |  1 +
+ docs/local-development.md           | 40 ++++++++++++++++++++
+ docs/structure.md                   | 29 ++++++++++++---
+ infra/CLAUDE.md                     |  5 ++-
+ infra/envs/prod/.terraform.lock.hcl | 47 ++++++++++++++++++++++++
+ infra/envs/prod/main.tf             | 73 +++++++++++++++++++++++++++++++++++++
+ package.json                        |  3 +-
+ 8 files changed, 190 insertions(+), 10 deletions(-)

@@ -29,6 +29,7 @@ A comment must earn its space. Write one only when a reader who has never seen t
 - **Make the code clear first.** If code needs a comment to say what it does, rename or restructure the code first. Add a comment only when the code is still not clear after that.
 - **Keep comments short and plain.** "Readable over clever" applies to the code. Comments must also be readable, but first their presence must be justified.
 - **Keep comments true.** When you change the code, change or remove the comments about it.
+- **Config files too.** These rules also apply to comments in config files, such as `.env.example`. A comment on an option says what each value means in one short line, not the reasoning behind the option.
 
 ## 3. Evaluating code
 

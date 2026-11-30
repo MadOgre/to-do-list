@@ -58,7 +58,7 @@ output "site_url" {
   value = module.app.site_url
 }
 
-# bin/upload-staging-site.sh reads the next two outputs.
+# bin/upload-frontend.sh reads the next two outputs.
 output "site_bucket_name" {
   value = module.app.site_bucket_name
 }

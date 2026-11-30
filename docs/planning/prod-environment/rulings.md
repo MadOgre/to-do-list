@@ -1,0 +1,1 @@
+- 01: The `DATABASE` comment in `.env.example` has three lines, one for each value, with the AWS table names and nothing else. Overrides: SPEC.md and decisions.md, "the `DATABASE` comment lists `prod`, and says that `prod` changes Production's real data".

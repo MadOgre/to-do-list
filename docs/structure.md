@@ -26,7 +26,9 @@ to-do-list/
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
 │                           API's Seed Staging), pnpm deploy:staging
 │                           (build every package, terraform apply in infra/envs/staging, then
-│                           bin/upload-staging-site.sh), and the tools every package shares
+│                           bin/upload-frontend.sh staging), pnpm deploy:prod (the same three
+│                           steps for Production, in infra/envs/prod, with no extra question), and
+│                           the tools every package shares
 │                           (TypeScript, ESLint and its plugins)
 ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
 │                           skips (esbuild's and @parcel/watcher's), with why each is safe to skip,
@@ -64,11 +66,13 @@ to-do-list/
 │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
 │   │                         Ubuntu only. Run it after
 │   │                         pnpm install. No package.json script runs it
-│   └── upload-staging-site.sh   the last step of pnpm deploy:staging: uploads frontend/dist/ to the
-│                             staging site bucket with aws s3 sync --delete (assets/ cached for a
-│                             year, index.html no-cache), invalidates /* on the distribution and
-│                             prints the staging URL; reads the bucket, the distribution and the URL
-│                             from infra/envs/staging's outputs
+│   └── upload-frontend.sh   the last step of pnpm deploy:staging and pnpm deploy:prod; takes staging
+│                             or prod: writes frontend/dist/version.json with the git describe value, uploads
+│                             frontend/dist/ to the Environment's site bucket with aws s3 sync --delete
+│                             (assets/ cached for a year, index.html and version.json no-cache),
+│                             invalidates /* on the distribution and prints the site's URL; reads
+│                             the bucket, the distribution and the URL from infra/envs/<environment>'s
+│                             outputs
 ├── scripts/                the root's check scripts, plain JavaScript that Node runs on every OS
 │   ├── check-dev-start.js  pnpm check:dev-start: starts pnpm dev without the agent variables, waits
 │   │                       for ports 9000 and 3000, then stops every process it started by process ID
@@ -93,8 +97,15 @@ to-do-list/
 │   │   ├── 0005-private-bucket-behind-one-cloudfront-url.md   a private bucket that only CloudFront
 │   │                                                          reads, with the site and the API on
 │   │                                                          one CloudFront URL
-│   │   └── 0006-staging-is-the-only-cloud-environment.md   Staging replaces dev as the only cloud
-│   │                                                       Environment
+│   │   ├── 0006-staging-is-the-only-cloud-environment.md   Staging replaces dev as the only cloud
+│   │   │                                                   Environment; superseded by ADR 0007
+│   │   ├── 0007-staging-and-production-are-the-cloud-environments.md   Staging and Production are the
+│   │   │                                                               cloud Environments, each a folder
+│   │   │                                                               in infra/envs/ with its own state
+│   │   ├── 0008-database-chooses-the-aws-table.md   for AWS, DATABASE chooses the table, and the local
+│   │   │                                            tools can reach Production
+│   │   └── 0009-public-version-json.md   each deploy writes a public /version.json with the git
+│   │                                     describe value
 │   ├── agents/
 │   │   ├── domain.md       tells AI coding agents to read GLOSSARY.md and the ADRs before exploring,
 │   │   │                   and to use the glossary's terms
@@ -271,10 +282,14 @@ to-do-list/
 │   │   │   ├── handler-registry.ts   re-exports every route handler, under the name routes.json uses
 │   │   │   └── logger.ts             the one Powertools Logger the whole function writes with
 │   │   ├── database/
-│   │   │   └── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
-│   │   │                             DATABASE value; DynamoDB Local on port 8000, with fake
-│   │   │                             credentials, for local, the real DynamoDB in us-east-1 for
-│   │   │                             staging, and the SDK's defaults otherwise
+│   │   │   ├── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
+│   │   │   │                         DATABASE value; DynamoDB Local on port 8000, with fake
+│   │   │   │                         credentials, for local, the real DynamoDB in us-east-1 for
+│   │   │   │                         staging and prod, and the SDK's defaults otherwise
+│   │   │   └── todos-table-name.ts   todosTableName: the todos table for DATABASE and TODOS_TABLE;
+│   │   │                             tdl-staging-todos for staging and tdl-prod-todos for prod, whatever
+│   │   │                             TODOS_TABLE says; otherwise TODOS_TABLE, or throws "TODOS_TABLE
+│   │   │                             environment variable must be set"
 │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
 │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
 │   │   │   │                         route handler returns)
@@ -289,7 +304,7 @@ to-do-list/
 │   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
 │   │           │                         DEMO_OWNER_ID, the one owner until the login: creates, lists,
 │   │           │                         changes and deletes one owner's Todos; the table name comes from
-│   │           │                         TODOS_TABLE, and the client's settings from DATABASE
+│   │           │                         todosTableName, and the client's settings from DATABASE
 │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
 │   │           └── route-handlers/       one file per route
 │   │               ├── list-todos.ts             GET /api/todos: the owner's Todos, newest first
@@ -310,15 +325,18 @@ to-do-list/
 │   │                       fills ${basic_auth_enabled} with templatefile()
 │   ├── dev/                the tools that run only on your machine, never in Lambda
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
-│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local or staging,
-│   │   │                   and with staging warns when you're not logged in to AWS
+│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, staging
+│   │   │                   or prod, with staging or prod warns when you're not logged in to AWS, and
+│   │   │                   with prod warns at each startup that it changes Production's real data
 │   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
 │   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
 │   │   │                   "Not logged in to AWS" message
-│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local or staging, or
-│   │   │                   throws "DATABASE must be local or staging (see .env.example)"
+│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local, staging or
+│   │   │                   prod, or throws "DATABASE must be local, staging or prod (see
+│   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
+│   │   │                   throws for invoke.ts unless DATABASE is local
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
-│   │   │                   stand-in Lambda context
+│   │   │                   stand-in Lambda context; stops unless DATABASE is local
 │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
 │   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
@@ -348,10 +366,16 @@ to-do-list/
 │       ├── database/
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
-│       │   ├── dev-database.test.ts   the DATABASE check: local and staging pass, anything else throws
-│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging and no DATABASE
-│       │   └── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
-│       │                     yes continues, anything else prints "Stopped. Nothing changed."
+│       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
+│       │   │                 server, anything else throws; staging and prod need an AWS login;
+│       │   │                 pnpm invoke accepts only local
+│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
+│       │   │                 DATABASE
+│       │   ├── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
+│       │   │                 yes continues, anything else prints "Stopped. Nothing changed."
+│       │   └── todos-table-name.test.ts   the todos table: fixed for staging and prod, whatever
+│       │                     TODOS_TABLE says; TODOS_TABLE, and its error when missing, for local and
+│       │                     no DATABASE
 │       ├── router/
 │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
 │       └── resources/
@@ -436,31 +460,46 @@ to-do-list/
     │       │               snake_case, the request ID as correlation_id) and a request limit of 10 per
     │       │               second (burst 20); the permission that lets API Gateway call the
     │       │               function; and the site: a private bucket, one CloudFront distribution and
-    │       │               the CloudFront Function with its KeyValueStore; and, when an environment
-    │       │               sets a domain, its certificate and its records in an existing Route 53 zone
+    │       │               the CloudFront Function, with its KeyValueStore when the password check is
+    │       │               on; and, when an environment sets a domain, its certificate and its
+    │       │               records in an existing Route 53 zone
     │       ├── main.tf             the function, its role and its policies (logs, and the todos table), and the HTTP API
-    │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key todo_id
+    │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key
+    │       │                       todo_id; deletion protection and point-in-time recovery from the variables
     │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
     │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
     │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
     │       │                       response); the CloudFront Function, made from
     │       │                       api/cloudfront-function/viewer-request.js on the viewer request; and
-    │       │                       the empty KeyValueStore for the Staging Password
+    │       │                       the empty KeyValueStore for the Staging Password, only when
+    │       │                       basic_auth_enabled is on
     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
     │       │                       its DNS validation record and the alias record to the distribution,
     │       │                       in the existing zone, which Terraform only looks up
     │       ├── variables.tf        the module's inputs: environment, basic_auth_enabled (the
-    │       │                       password check, on by default), and domain (none by default)
+    │       │                       password check and its KeyValueStore, on by default), domain (none
+    │       │                       by default), site_distribution_tags, and the todos table's
+    │       │                       deletion_protection_enabled and point_in_time_recovery_enabled
+    │       │                       (both off by default)
     │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
     │                               otherwise the CloudFront URL), site_bucket_name,
-    │                               site_distribution_id and password_store_arn
+    │                               site_distribution_id and password_store_arn (null when there
+    │                               is no KeyValueStore)
     │
     └── envs/               one folder per environment, using the app module once
-        └── staging/        the staging environment, the only cloud environment, behind the Staging Password
+        ├── prod/           Production, open to everyone with no password
+        │   ├── main.tf             state kept in S3, under envs/prod/terraform.tfstate; the tags
+        │   │                       project = to-do-list and environment = prod on every resource;
+        │   │                       basic_auth_enabled = false; the domain todos.msemko.com in the
+        │   │                       zone msemko.com; the todos table's deletion protection and
+        │   │                       point-in-time recovery on; outputs the site's and the API's URLs,
+        │   │                       and what bin/upload-frontend.sh reads
+        │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
+        └── staging/        the staging environment, behind the Staging Password
             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
             │                       project = to-do-list and environment = staging on every resource;
             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
             │                       zone msemko.com; outputs the site's and the API's URLs,
-            │                       and what bin/upload-staging-site.sh and the password commands read
+            │                       and what bin/upload-frontend.sh and the password commands read
             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
 ```

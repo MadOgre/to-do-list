@@ -1,15 +1,38 @@
 #!/usr/bin/env bash
-# Uploads the built frontend in frontend/dist/ to the staging bucket, clears CloudFront's saved copies, and prints the
-# staging URL. It reads the bucket and the distribution from infra/envs/staging's Terraform outputs, so run pnpm build
-# and terraform apply first: pnpm deploy:staging runs all three. Needs aws login.
-# Usage, from any folder: bin/upload-staging-site.sh
+# Uploads the built frontend in frontend/dist/ to one Environment's site bucket, with a version.json that holds the
+# git describe value of the code, clears CloudFront's saved copies, and prints the site's URL. It reads the bucket
+# and the distribution from the Terraform outputs in infra/envs/<environment>, so run pnpm build and terraform apply
+# first: pnpm deploy:staging runs all three. Needs aws login.
+# Usage, from any folder: bin/upload-frontend.sh staging|prod
 set -euo pipefail
+
+usage="Usage: bin/upload-frontend.sh staging|prod"
+
+if [[ $# -ne 1 ]]; then
+  echo "$usage" >&2
+  exit 1
+fi
+
+environment="$1"
+case "$environment" in
+  staging) label="Staging" ;;
+  prod) label="Production" ;;
+  *)
+    echo "$usage" >&2
+    exit 1
+    ;;
+esac
 
 repo_dir="$(dirname "$0")/.."
 dist_dir="$repo_dir/frontend/dist"
 
+# With set -e, a failed git describe stops the script here, before anything reaches AWS.
+version="$(git -C "$repo_dir" describe --tags --always --dirty)"
+# The file goes into dist/ before the sync, so the sync's --delete keeps it in the bucket.
+echo "{ \"version\": \"$version\" }" >"$dist_dir/version.json"
+
 terraform_output() {
-  terraform -chdir="$repo_dir/infra/envs/staging" output -raw "$1"
+  terraform -chdir="$repo_dir/infra/envs/$environment" output -raw "$1"
 }
 
 bucket="$(terraform_output site_bucket_name)"
@@ -23,7 +46,8 @@ asset_cache_control="public, max-age=31536000, immutable"
 # The new assets go first, so the new index.html never names a file that isn't there yet. The old assets stay until
 # the end, so the old index.html still finds its files while the deploy runs.
 aws s3 sync "$dist_dir/assets" "s3://$bucket/assets" --size-only --cache-control "$asset_cache_control"
-# index.html keeps its name when its content changes, so the browser checks for a new one on each load.
+# index.html and version.json keep their names when their content changes, so the browser checks for a new one on
+# each load.
 aws s3 sync "$dist_dir" "s3://$bucket" --delete --exclude "assets/*" --cache-control "no-cache"
 
 echo "Clearing CloudFront's saved copies..."
@@ -33,4 +57,4 @@ aws cloudfront create-invalidation --distribution-id "$distribution_id" --paths 
 # Only now, with the new index.html in place, the old assets go. The sync uploads nothing here: step one did that.
 aws s3 sync "$dist_dir/assets" "s3://$bucket/assets" --delete --size-only --cache-control "$asset_cache_control"
 
-echo "Staging: $site_url"
+echo "$label: $site_url"
