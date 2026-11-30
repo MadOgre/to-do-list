@@ -50,7 +50,7 @@ Seam 1: the dev tools' database choice. A test gives a `DATABASE` value, and a `
 
 ## Acceptance criteria
 
-- [ ] **Rule 10** (seam 2, step 7, checked by hand): With `DATABASE=prod`, the dev server prints one warning line at each startup: "DATABASE=prod: the todos routes read and change Production's real data." The dev server keeps running after the warning. The Production table doesn't have to exist for this check.
+- [x] **Rule 10** (seam 2, step 7, checked by hand): With `DATABASE=prod`, the dev server prints one warning line at each startup: "DATABASE=prod: the todos routes read and change Production's real data." The dev server keeps running after the warning. The Production table doesn't have to exist for this check.
 - [x] `.env.example`, ADR 0008, `docs/adding-and-removing-resources.md`, `api/CLAUDE.md`, `docs/local-development.md` and `docs/structure.md` match the new behavior.
 - [x] The commit checks in `docs/agents/verification.md` pass: lint on the committed files, and the type check of each package with a committed `.ts` file.
 
@@ -64,7 +64,7 @@ Review (round one, reports in `docs/planning/prod-environment/reviews/01/`):
 - Accepted, S1 (`judgment`): the `staging`/`prod` switch repeats in four places. The reviewer recommends leaving it.
 - Accepted, S2 (`judgment`): `checkInvokeDatabase` lives in `api/dev/dev-database.ts`, whose comment names only the dev server. Optional.
 - Deferred: 0.
-- Open: the rule 10 box waits for the developer's manual check (seam 2, step 7).
+- Rule 10: the developer checked it by hand on 2026-11-30.
 
 For the next builder:
 - `todosTableName(database, todosTable)` in `api/src/database/todos-table-name.ts` chooses the table. `staging` gives `tdl-staging-todos`, and `prod` gives `tdl-prod-todos`.
