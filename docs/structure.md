@@ -69,10 +69,14 @@ to-do-list/
 │       ├── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
 │       │                   typecheck, build, unit-tests, terraform, e2e), each its own check; a new
 │       │                   push cancels the checks that still run; see docs/ci-cd.md
-│       └── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
-│                           no prompt, in the GitHub environment staging, signed in to AWS through
-│                           OIDC; one deploy at a time; a re-run of a commit that isn't the newest
-│                           master skips before the AWS login; see docs/ci-cd.md
+│       ├── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
+│       │                   no prompt, in the GitHub environment staging, signed in to AWS through
+│       │                   OIDC; one deploy at a time; a re-run of a commit that isn't the newest
+│       │                   master skips before the AWS login; see docs/ci-cd.md
+│       └── promote.yml     Promote: the Run workflow button deploys Staging's commit to Production
+│                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
+│                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
+│                           fails the run before the AWS login; see docs/ci-cd.md
 ├── .vscode/
 │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
@@ -105,7 +109,7 @@ to-do-list/
 │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
 │   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
 │   │                       and what a failed check shows; the ruleset on master, what to do in an
-│   │                       emergency; the Staging deploy; and the first-time setup
+│   │                       emergency; the Staging deploy; Promote; and the first-time setup
 │   ├── logging.md          how the API's two logs work and how to follow one request through both
 │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
 │   │                                      remove one, and a code template for each file
@@ -469,13 +473,19 @@ to-do-list/
     │                       skips the .terraform/ folders
     ├── deploy-decision/    the deploy decision module, which decides before AWS what a deploy run deploys
     │   ├── deploy-decision.ts   the decision from facts that the workflow gathers: a Staging deploy whose
-    │   │                   commit isn't the newest master skips, with the summary that names master
-    │   └── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
-    │                       reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
-    │                       summary, and the outcome (deploy or skip) to the step's outputs
+    │   │                   commit isn't the newest master skips, with the summary that names master;
+    │   │                   Promote's "Staging's commit" deploys the last passed Staging deploy's commit,
+    │   │                   or refuses with the message of rule 11
+    │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
+    │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
+    │   │                   summary, and the outcome (deploy or skip) to the step's outputs
+    │   └── decide-promote.ts   the Promote workflow runs it with Node before the AWS login: reads the
+    │                       Staging deploy runs from the GitHub API, the Production Tags from git and
+    │                       Production's /version.json; writes the run's summary and the commit to the
+    │                       step's outputs, or fails the step with the refusal
     ├── tests/
     │   ├── deploy-decision.test.ts   the deploy decision module, driven through its exported functions
-    │   │                   with fake facts: a skip with its summary, or a deploy
+    │   │                   with fake facts: a skip with its summary, a deploy, or a refusal
     │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
     │   │                   real temporary git repo with a local origin: each refusal's message and exit
     │   │                   code, and the guard's place in the package.json scripts
@@ -489,7 +499,8 @@ to-do-list/
     │
     ├── account/            account-wide settings: the monthly cost budget and its email alerts, and
     │                       the AWS login of the deploy workflows (the OIDC provider for GitHub and
-    │                       the role github-deploy-staging); applied from the laptop only
+    │                       the roles github-deploy-staging and github-deploy-production, with one
+    │                       shared policy); applied from the laptop only
     │   ├── main.tf                 state kept in S3, under account/terraform.tfstate
     │   ├── terraform.tfvars.example   the variables this folder needs, with placeholders; committed
     │   ├── terraform.tfvars        your own copy, with the alert email address; gitignored

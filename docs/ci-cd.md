@@ -1,6 +1,6 @@
 # CI/CD
 
-How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset that makes `master` accept only PRs with green checks. Today there are two workflows: the PR Checks and the Staging deploy.
+How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset that makes `master` accept only PRs with green checks. Today there are three workflows: the PR Checks, the Staging deploy and Promote.
 
 ## The PR Checks
 
@@ -82,21 +82,39 @@ If the checks can't pass for a reason outside the code, such as a GitHub outage,
 - **One deploy at a time.** A merge while a deploy runs waits, and shows "Waiting". A third merge cancels the waiting run, and its own run waits instead. A running deploy is never cancelled.
 - **A failed deploy stays red.** GitHub emails you, and nothing goes back automatically. When `terraform apply` fails, the upload never runs, so the site keeps the frontend of the last good deploy, but some AWS resources may already have changed. When the upload fails, the site may serve a mix of old and new frontend files. Fix the cause, then click **Re-run jobs**, or merge the fix.
 - **A re-run of an old commit skips.** Before the AWS login, the job compares its commit with the newest `master` on GitHub. When `master` has moved on, the run deploys nothing and passes, and its summary says, for example, "Skipped: master is now d4d4d4d, and its own deploy covers c3c3c3c." The deploy of the newer `master` holds the old commit's changes anyway. A re-run of the newest commit deploys as usual. The decision lives in `infra/deploy-decision/`, with its tests in `infra/tests/deploy-decision.test.ts`.
-- **The AWS login.** The job runs in the GitHub environment `staging`, which allows only `master`. The job signs in through OIDC with the role in the environment variable `AWS_ROLE_ARN`, so GitHub stores no AWS key (ADR 0011). The role, `github-deploy-staging`, lives in `infra/account/`. Its policy allows only the services that `infra/modules/app/` uses. A new kind of resource there needs its service in the policy first, applied from the laptop. Until then, the deploy fails with an access error.
+- **The AWS login.** The job runs in the GitHub environment `staging`, which allows only `master`. The job signs in through OIDC with the role in the environment variable `AWS_ROLE_ARN`, so GitHub stores no AWS key (ADR 0011). The role, `github-deploy-staging`, lives in `infra/account/`. Its policy, which the Production role shares, allows only the services that `infra/modules/app/` uses. A new kind of resource there needs its service in the policy first, applied from the laptop. Until then, the deploy fails with an access error.
 
 The job has a 30-minute timeout. Only the deploy job has the `id-token: write` permission, for the AWS login.
+
+## Promote
+
+`.github/workflows/promote.yml` deploys the commit that Staging runs to Production. To start it, open the **Actions** tab, choose **Promote**, and click **Run workflow**. The form has the drop-down "What to deploy", with one choice today: "Staging's commit". The run's title in the Actions tab is "Promote: `<choice>`".
+
+- **Staging's commit.** Before the AWS login, the job reads the runs of the Staging deploy through the GitHub API, newest first. A cancelled run and a run that skipped (a re-run of an old commit) don't count. The job deploys the commit of the last Staging deploy that passed, even when a newer one still runs. The run's summary then says that a newer Staging deploy was still running.
+- **Refusals.** The run fails before it reaches AWS, in three cases, checked in this order. Only the first one that is true shows:
+  - The newest finished Staging deploy failed: "The newest Staging deploy, for d4d4d4d, failed. Fix Staging first, or choose The tag below."
+  - No Staging deploy ever passed: "No Staging deploy has passed yet."
+  - Production already runs that commit: "Production already runs c3c3c3c (prod-2026-12-01-1)." The job reads what Production runs from `https://todos.msemko.com/version.json`. When the file can't be read, the job skips this check, deploys, and says so in the run's summary.
+- **A fresh build.** The job checks out the commit, runs `pnpm install --frozen-lockfile`, and runs `pnpm deploy:prod`, with `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`. The script builds again, so nothing comes from the Staging deploy's files. The guard in the script checks that the commit is part of `origin/master`, so the workflow has no second guard.
+- **No new Production Tag yet.** When the commit already has a Production Tag, `/version.json` shows that tag. A Promote creates no tag today.
+- **One Production deploy at a time.** A second click waits, and shows "Waiting". A running deploy is never cancelled.
+- **The AWS login.** The job runs in the GitHub environment `production`, which allows only `master`, so a run from another branch fails before it reaches AWS. The environment has no required reviewer: the **Run workflow** click is the deliberate act. The job signs in through OIDC with the role `github-deploy-production` in the environment variable `AWS_ROLE_ARN`.
+
+The run's summary shows the choice, the commit, the commit's Production Tag, and the link `https://todos.msemko.com`. The decision lives in `infra/deploy-decision/`, with its tests in `infra/tests/deploy-decision.test.ts`. The job has a 30-minute timeout, and the permissions `id-token: write` for the AWS login, `actions: read` for the Staging deploy runs, and `contents: write` for the tag push.
+
+A rename of the step "Deploy to Staging" in `.github/workflows/deploy-staging.yml` needs the same rename in `infra/deploy-decision/decide-promote.ts`. Promote finds a skipped Staging deploy by that step's name.
 
 ## First-time setup
 
 Do these steps once, in order, from the repo root. You need admin rights on the repo, a `gh` login (`gh auth status` shows it), and an AWS login (`aws login`).
 
-1. Create the AWS login of the deploy workflows. The command creates the OIDC identity provider for GitHub, and the role `github-deploy-staging` with its policy. Terraform shows the plan and asks for `yes`:
+1. Create the AWS login of the deploy workflows. The command creates the OIDC identity provider for GitHub, and the roles `github-deploy-staging` and `github-deploy-production` with their policies. Terraform shows the plan and asks for `yes`:
 
    ```sh
    terraform -chdir=infra/account apply
    ```
 
-   The plan adds only the provider, the role and the role's policy, and changes nothing in the budget. To check the result, run `terraform -chdir=infra/account output -raw staging_deploy_role_arn`. The command prints the role's ARN, which ends in `:role/github-deploy-staging`.
+   The plan adds only the provider, the two roles and their policies, and changes nothing in the budget. To check the result, run `terraform -chdir=infra/account output -raw staging_deploy_role_arn`, then `terraform -chdir=infra/account output -raw production_deploy_role_arn`. The commands print the roles' ARNs, which end in `:role/github-deploy-staging` and `:role/github-deploy-production`.
 
 2. Create the GitHub environment `staging`, which the Staging deploy runs in. The first command creates the environment and limits it to the branches in its list. The second command puts `master` in the list, as the only branch:
 
@@ -114,6 +132,16 @@ Do these steps once, in order, from the repo root. You need admin rights on the 
 
    To check the result, open **Settings → Environments → staging** in the repo. **Deployment branches and tags** shows "Selected branches and tags" with the rule `master`, and **Environment variables** shows `AWS_ROLE_ARN` with the ARN. `gh variable list --env staging` shows the variable too.
 
+   Then create the GitHub environment `production`, which Promote runs in, the same way. Add no required reviewer:
+
+   ```sh
+   echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
+     | gh api --method PUT repos/MadOgre/to-do-list/environments/production --input -
+   gh api --method POST repos/MadOgre/to-do-list/environments/production/deployment-branch-policies -f name=master -f type=branch
+   gh variable set AWS_ROLE_ARN --env production --body "$(terraform -chdir=infra/account output -raw production_deploy_role_arn)"
+   ```
+
+   To check the result, open **Settings → Environments → production**. **Deployment branches and tags** shows the rule `master`, **Environment variables** shows `AWS_ROLE_ARN` with the ARN that ends in `:role/github-deploy-production`, and **Required reviewers** is off.
 
 3. Send the ruleset to GitHub. The command creates the ruleset from `.github/rulesets/master.json`, and prints the new ruleset as JSON:
 

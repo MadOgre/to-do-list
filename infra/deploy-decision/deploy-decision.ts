@@ -30,3 +30,92 @@ export const decideStagingDeploy = ({
     summary: `Skipped: master is now ${shortCommit(newestMasterCommit)}, and its own deploy covers ${shortCommit(commit)}.`,
   };
 };
+
+export const productionVersionUrl = "https://todos.msemko.com/version.json";
+
+export interface StagingDeployRun {
+  commit: string;
+  // "skipped" is a run that deployed nothing, such as a re-run of a commit that master had moved past.
+  result: "cancelled" | "failed" | "passed" | "running" | "skipped";
+}
+
+export interface ProductionTag {
+  name: string;
+  commit: string;
+}
+
+interface StagingsCommitFacts {
+  // Newest first, as GitHub lists the runs of the Staging deploy workflow.
+  stagingDeploys: StagingDeployRun[];
+  productionTags: ProductionTag[];
+  // The version that Production's /version.json shows, or null when the file can't be read.
+  productionVersion: string | null;
+}
+
+// A refusal fails the run before it reaches AWS.
+interface Refusal {
+  outcome: "refuse";
+  message: string;
+}
+
+interface PromoteDeploy {
+  outcome: "deploy";
+  commit: string;
+  // The commit's Production Tag, when it already has one.
+  existingTag: string | null;
+  // The Production Tag that this Promote creates. Promote creates no Production Tag, so it's always null.
+  newTag: null;
+  // Lines for the run's summary.
+  notes: string[];
+}
+
+// "git describe --tags --always --dirty" shows a tag's name, a tag with a distance and a short commit
+// ("prod-2026-12-01-1-4-gc3c3c3c"), or a bare short commit. A "-dirty" value is code that no commit holds.
+const describedCommit = /^(?:.+-g)?([0-9a-f]{7,40})$/;
+
+const productionRunsCommit = (productionVersion: string, productionTags: ProductionTag[], commit: string): boolean => {
+  const shortCommitShown = describedCommit.exec(productionVersion)?.[1];
+  if (shortCommitShown !== undefined) {
+    return commit.startsWith(shortCommitShown);
+  }
+  return productionTags.some((tag) => tag.name === productionVersion && tag.commit === commit);
+};
+
+export const decideStagingsCommitPromote = ({
+  stagingDeploys,
+  productionTags,
+  productionVersion,
+}: StagingsCommitFacts): PromoteDeploy | Refusal => {
+  const notes: string[] = [];
+  let lastPassed: StagingDeployRun | undefined;
+  // A cancelled or skipped run doesn't count: the loop looks at the runs before it.
+  for (const run of stagingDeploys) {
+    if (run.result === "running") {
+      notes.push(`A newer Staging deploy, for ${shortCommit(run.commit)}, was still running.`);
+    }
+    if (run.result === "failed") {
+      return {
+        outcome: "refuse",
+        message: `The newest Staging deploy, for ${shortCommit(run.commit)}, failed. Fix Staging first, or choose The tag below.`,
+      };
+    }
+    if (run.result === "passed") {
+      lastPassed = run;
+      break;
+    }
+  }
+  if (lastPassed === undefined) {
+    return { outcome: "refuse", message: "No Staging deploy has passed yet." };
+  }
+
+  const { commit } = lastPassed;
+  if (productionVersion === null) {
+    notes.push(`Can't read ${productionVersionUrl}, so the check whether Production already runs ${shortCommit(commit)} was skipped.`);
+  }
+  if (productionVersion !== null && productionRunsCommit(productionVersion, productionTags, commit)) {
+    return { outcome: "refuse", message: `Production already runs ${shortCommit(commit)} (${productionVersion}).` };
+  }
+
+  const existingTag = productionTags.find((tag) => tag.commit === commit);
+  return { outcome: "deploy", commit, existingTag: existingTag?.name ?? null, newTag: null, notes };
+};

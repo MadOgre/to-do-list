@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { decideStagingDeploy } from "../deploy-decision/deploy-decision.ts";
+import { decideStagingDeploy, decideStagingsCommitPromote } from "../deploy-decision/deploy-decision.ts";
 
 describe("the Staging deploy's decision", () => {
   it("skips a re-run of an old Staging deploy and names the newer master commit", () => {
@@ -28,5 +28,146 @@ describe("the Staging deploy's decision", () => {
     const decision = decideStagingDeploy({ commit: "c3c3c3c", newestMasterCommit: "c3c3c3c" });
 
     expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c" });
+  });
+});
+
+describe("Promote with \"Staging's commit\"", () => {
+  it("deploys the commit of the last passed Staging deploy", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
+      productionTags: [],
+      productionVersion: "b2b2b2b",
+    });
+
+    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c", existingTag: null, newTag: null, notes: [] });
+  });
+
+  it("deploys the last passed Staging deploy while a newer one still runs, and says so in the summary", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [
+        { commit: "d4d4d4d", result: "running" },
+        { commit: "c3c3c3c", result: "passed" },
+      ],
+      productionTags: [],
+      productionVersion: "b2b2b2b",
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "c3c3c3c",
+      existingTag: null,
+      newTag: null,
+      notes: ["A newer Staging deploy, for d4d4d4d, was still running."],
+    });
+  });
+
+  it("refuses when the newest finished Staging deploy failed", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [
+        { commit: "d4d4d4d", result: "failed" },
+        { commit: "c3c3c3c", result: "passed" },
+      ],
+      productionTags: [],
+      productionVersion: "b2b2b2b",
+    });
+
+    expect(decision).toEqual({
+      outcome: "refuse",
+      message: "The newest Staging deploy, for d4d4d4d, failed. Fix Staging first, or choose The tag below.",
+    });
+  });
+
+  it("refuses when no Staging deploy has passed yet", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [],
+      productionTags: [],
+      productionVersion: "b2b2b2b",
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "No Staging deploy has passed yet." });
+  });
+
+  it("refuses when Production already runs the commit of the last passed Staging deploy", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-01-1", commit: "c3c3c3c" }],
+      productionVersion: "prod-2026-12-01-1",
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "Production already runs c3c3c3c (prod-2026-12-01-1)." });
+  });
+
+  it("refuses when Production already runs the commit untagged, after Promotes past its tag", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "c3c3c3c0000000000000000000000000000000c3", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b0000000000000000000000000000000b2" }],
+      productionVersion: "prod-2026-12-01-1-4-gc3c3c3c",
+    });
+
+    expect(decision).toEqual({
+      outcome: "refuse",
+      message: "Production already runs c3c3c3c (prod-2026-12-01-1-4-gc3c3c3c).",
+    });
+  });
+
+  it("refuses when Production already runs the commit, shown as a bare commit before any Production Tag", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "c3c3c3c0000000000000000000000000000000c3", result: "passed" }],
+      productionTags: [],
+      productionVersion: "c3c3c3c",
+    });
+
+    expect(decision).toEqual({ outcome: "refuse", message: "Production already runs c3c3c3c (c3c3c3c)." });
+  });
+
+  it("deploys a Staging commit that already has a Production Tag with that tag, after a Rollback", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
+      productionTags: [
+        { name: "prod-2026-12-03-1", commit: "c3c3c3c" },
+        { name: "prod-2026-12-03-2", commit: "d4d4d4d" },
+      ],
+      productionVersion: "prod-2026-12-03-1",
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "d4d4d4d",
+      existingTag: "prod-2026-12-03-2",
+      newTag: null,
+      notes: [],
+    });
+  });
+
+  it("looks past a cancelled and a skipped Staging deploy to the deploys before them", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [
+        { commit: "e5e5e5e", result: "cancelled" },
+        { commit: "d4d4d4d", result: "skipped" },
+        { commit: "c3c3c3c", result: "passed" },
+      ],
+      productionTags: [],
+      productionVersion: "b2b2b2b",
+    });
+
+    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c", existingTag: null, newTag: null, notes: [] });
+  });
+
+  it("deploys when Production's version.json can't be read, and says that the check was skipped", () => {
+    const decision = decideStagingsCommitPromote({
+      stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
+      productionTags: [{ name: "prod-2026-12-01-1", commit: "c3c3c3c" }],
+      productionVersion: null,
+    });
+
+    expect(decision).toEqual({
+      outcome: "deploy",
+      commit: "c3c3c3c",
+      existingTag: "prod-2026-12-01-1",
+      newTag: null,
+      notes: [
+        "Can't read https://todos.msemko.com/version.json, so the check whether Production already runs c3c3c3c was skipped.",
+      ],
+    });
   });
 });

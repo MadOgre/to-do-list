@@ -1,0 +1,713 @@
+diff --git a/.github/workflows/deploy-staging.yml b/.github/workflows/deploy-staging.yml
+index 921d937..02555d3 100644
+--- a/.github/workflows/deploy-staging.yml
++++ b/.github/workflows/deploy-staging.yml
+@@ -47,7 +47,9 @@ jobs:
+       # Keep the lock file as committed, so git describe shows no -dirty.
+       - if: steps.decision.outputs.outcome == 'deploy'
+         run: terraform -chdir=infra/envs/staging init -input=false -lockfile=readonly
+-      - if: steps.decision.outputs.outcome == 'deploy'
++      # Promote finds a skipped run by this step's name: keep it in step with infra/deploy-decision/decide-promote.ts.
++      - name: Deploy to Staging
++        if: steps.decision.outputs.outcome == 'deploy'
+         run: pnpm deploy:staging
+         env:
+           TF_CLI_ARGS_apply: -auto-approve
+diff --git a/.github/workflows/promote.yml b/.github/workflows/promote.yml
+new file mode 100644
+index 0000000..8bcc247
+--- /dev/null
++++ b/.github/workflows/promote.yml
+@@ -0,0 +1,65 @@
++# The Run workflow button deploys the commit that Staging runs to Production with pnpm deploy:prod. See docs/ci-cd.md.
++name: Promote
++run-name: "Promote: ${{ inputs.what_to_deploy }}"
++
++on:
++  workflow_dispatch:
++    inputs:
++      what_to_deploy:
++        description: What to deploy
++        type: choice
++        options:
++          - Staging's commit
++        default: Staging's commit
++
++# One Production deploy at a time; the running deploy is never cancelled.
++concurrency:
++  group: deploy-production
++  cancel-in-progress: false
++
++jobs:
++  promote:
++    runs-on: ubuntu-latest
++    timeout-minutes: 30
++    # Holds AWS_ROLE_ARN, and allows only master; the AWS role trusts only this environment.
++    environment: production
++    permissions:
++      # The tag push of a Promote.
++      contents: write
++      # Reads the runs of the Staging deploy.
++      actions: read
++      # The OIDC token that the AWS login trades for keys.
++      id-token: write
++    steps:
++      # The guard in pnpm deploy:prod and git describe in bin/upload-frontend.sh need the full history and the tags.
++      - uses: actions/checkout@v7
++        with:
++          fetch-depth: 0
++      - uses: ./.github/actions/setup-workspace
++      # A refusal fails this step, before the AWS login.
++      - id: decision
++        run: node infra/deploy-decision/decide-promote.ts
++        env:
++          CHOICE: ${{ inputs.what_to_deploy }}
++          GITHUB_TOKEN: ${{ github.token }}
++      - run: git checkout --detach "$COMMIT"
++        env:
++          COMMIT: ${{ steps.decision.outputs.commit }}
++      # The packages of the commit to deploy, which can differ from master's.
++      - run: pnpm install --frozen-lockfile
++      - uses: hashicorp/setup-terraform@v4
++        with:
++          terraform_version: 1.16.5
++          # The wrapper adds text to the terraform output that bin/upload-frontend.sh reads.
++          terraform_wrapper: false
++      - uses: aws-actions/configure-aws-credentials@v6
++        with:
++          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
++          aws-region: us-east-1
++      # Keep the lock file as committed, so git describe shows no -dirty.
++      - run: terraform -chdir=infra/envs/prod init -input=false -lockfile=readonly
++      # pnpm deploy:prod runs the guard, then pnpm build, terraform apply and bin/upload-frontend.sh prod.
++      - run: pnpm deploy:prod
++        env:
++          TF_CLI_ARGS_apply: -auto-approve
++          TF_INPUT: 0
+diff --git a/docs/ci-cd.md b/docs/ci-cd.md
+index 77ed1f3..cebce04 100644
+--- a/docs/ci-cd.md
++++ b/docs/ci-cd.md
+@@ -1,6 +1,6 @@
+ # CI/CD
+ 
+-How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset that makes `master` accept only PRs with green checks. Today there are two workflows: the PR Checks and the Staging deploy.
++How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset that makes `master` accept only PRs with green checks. Today there are three workflows: the PR Checks, the Staging deploy and Promote.
+ 
+ ## The PR Checks
+ 
+@@ -82,21 +82,39 @@ If the checks can't pass for a reason outside the code, such as a GitHub outage,
+ - **One deploy at a time.** A merge while a deploy runs waits, and shows "Waiting". A third merge cancels the waiting run, and its own run waits instead. A running deploy is never cancelled.
+ - **A failed deploy stays red.** GitHub emails you, and nothing goes back automatically. When `terraform apply` fails, the upload never runs, so the site keeps the frontend of the last good deploy, but some AWS resources may already have changed. When the upload fails, the site may serve a mix of old and new frontend files. Fix the cause, then click **Re-run jobs**, or merge the fix.
+ - **A re-run of an old commit skips.** Before the AWS login, the job compares its commit with the newest `master` on GitHub. When `master` has moved on, the run deploys nothing and passes, and its summary says, for example, "Skipped: master is now d4d4d4d, and its own deploy covers c3c3c3c." The deploy of the newer `master` holds the old commit's changes anyway. A re-run of the newest commit deploys as usual. The decision lives in `infra/deploy-decision/`, with its tests in `infra/tests/deploy-decision.test.ts`.
+-- **The AWS login.** The job runs in the GitHub environment `staging`, which allows only `master`. The job signs in through OIDC with the role in the environment variable `AWS_ROLE_ARN`, so GitHub stores no AWS key (ADR 0011). The role, `github-deploy-staging`, lives in `infra/account/`. Its policy allows only the services that `infra/modules/app/` uses. A new kind of resource there needs its service in the policy first, applied from the laptop. Until then, the deploy fails with an access error.
++- **The AWS login.** The job runs in the GitHub environment `staging`, which allows only `master`. The job signs in through OIDC with the role in the environment variable `AWS_ROLE_ARN`, so GitHub stores no AWS key (ADR 0011). The role, `github-deploy-staging`, lives in `infra/account/`. Its policy, which the Production role shares, allows only the services that `infra/modules/app/` uses. A new kind of resource there needs its service in the policy first, applied from the laptop. Until then, the deploy fails with an access error.
+ 
+ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` permission, for the AWS login.
+ 
++## Promote
++
++`.github/workflows/promote.yml` deploys the commit that Staging runs to Production. To start it, open the **Actions** tab, choose **Promote**, and click **Run workflow**. The form has the drop-down "What to deploy", with one choice today: "Staging's commit". The run's title in the Actions tab is "Promote: `<choice>`".
++
++- **Staging's commit.** Before the AWS login, the job reads the runs of the Staging deploy through the GitHub API, newest first. A cancelled run and a run that skipped (a re-run of an old commit) don't count. The job deploys the commit of the last Staging deploy that passed, even when a newer one still runs. The run's summary then says that a newer Staging deploy was still running.
++- **Refusals.** The run fails before it reaches AWS, in three cases, checked in this order. Only the first one that is true shows:
++  - The newest finished Staging deploy failed: "The newest Staging deploy, for d4d4d4d, failed. Fix Staging first, or choose The tag below."
++  - No Staging deploy ever passed: "No Staging deploy has passed yet."
++  - Production already runs that commit: "Production already runs c3c3c3c (prod-2026-12-01-1)." The job reads what Production runs from `https://todos.msemko.com/version.json`. When the file can't be read, the job skips this check, deploys, and says so in the run's summary.
++- **A fresh build.** The job checks out the commit, runs `pnpm install --frozen-lockfile`, and runs `pnpm deploy:prod`, with `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`. The script builds again, so nothing comes from the Staging deploy's files. The guard in the script checks that the commit is part of `origin/master`, so the workflow has no second guard.
++- **No new Production Tag yet.** When the commit already has a Production Tag, `/version.json` shows that tag. A Promote creates no tag today.
++- **One Production deploy at a time.** A second click waits, and shows "Waiting". A running deploy is never cancelled.
++- **The AWS login.** The job runs in the GitHub environment `production`, which allows only `master`, so a run from another branch fails before it reaches AWS. The environment has no required reviewer: the **Run workflow** click is the deliberate act. The job signs in through OIDC with the role `github-deploy-production` in the environment variable `AWS_ROLE_ARN`.
++
++The run's summary shows the choice, the commit, the commit's Production Tag, and the link `https://todos.msemko.com`. The decision lives in `infra/deploy-decision/`, with its tests in `infra/tests/deploy-decision.test.ts`. The job has a 30-minute timeout, and the permissions `id-token: write` for the AWS login, `actions: read` for the Staging deploy runs, and `contents: write` for the tag push.
++
++A rename of the step "Deploy to Staging" in `.github/workflows/deploy-staging.yml` needs the same rename in `infra/deploy-decision/decide-promote.ts`. Promote finds a skipped Staging deploy by that step's name.
++
+ ## First-time setup
+ 
+ Do these steps once, in order, from the repo root. You need admin rights on the repo, a `gh` login (`gh auth status` shows it), and an AWS login (`aws login`).
+ 
+-1. Create the AWS login of the deploy workflows. The command creates the OIDC identity provider for GitHub, and the role `github-deploy-staging` with its policy. Terraform shows the plan and asks for `yes`:
++1. Create the AWS login of the deploy workflows. The command creates the OIDC identity provider for GitHub, and the roles `github-deploy-staging` and `github-deploy-production` with their policies. Terraform shows the plan and asks for `yes`:
+ 
+    ```sh
+    terraform -chdir=infra/account apply
+    ```
+ 
+-   The plan adds only the provider, the role and the role's policy, and changes nothing in the budget. To check the result, run `terraform -chdir=infra/account output -raw staging_deploy_role_arn`. The command prints the role's ARN, which ends in `:role/github-deploy-staging`.
++   The plan adds only the provider, the two roles and their policies, and changes nothing in the budget. To check the result, run `terraform -chdir=infra/account output -raw staging_deploy_role_arn`, then `terraform -chdir=infra/account output -raw production_deploy_role_arn`. The commands print the roles' ARNs, which end in `:role/github-deploy-staging` and `:role/github-deploy-production`.
+ 
+ 2. Create the GitHub environment `staging`, which the Staging deploy runs in. The first command creates the environment and limits it to the branches in its list. The second command puts `master` in the list, as the only branch:
+ 
+@@ -114,6 +132,16 @@ Do these steps once, in order, from the repo root. You need admin rights on the
+ 
+    To check the result, open **Settings → Environments → staging** in the repo. **Deployment branches and tags** shows "Selected branches and tags" with the rule `master`, and **Environment variables** shows `AWS_ROLE_ARN` with the ARN. `gh variable list --env staging` shows the variable too.
+ 
++   Then create the GitHub environment `production`, which Promote runs in, the same way. Add no required reviewer:
++
++   ```sh
++   echo '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' \
++     | gh api --method PUT repos/MadOgre/to-do-list/environments/production --input -
++   gh api --method POST repos/MadOgre/to-do-list/environments/production/deployment-branch-policies -f name=master -f type=branch
++   gh variable set AWS_ROLE_ARN --env production --body "$(terraform -chdir=infra/account output -raw production_deploy_role_arn)"
++   ```
++
++   To check the result, open **Settings → Environments → production**. **Deployment branches and tags** shows the rule `master`, **Environment variables** shows `AWS_ROLE_ARN` with the ARN that ends in `:role/github-deploy-production`, and **Required reviewers** is off.
+ 
+ 3. Send the ruleset to GitHub. The command creates the ruleset from `.github/rulesets/master.json`, and prints the new ruleset as JSON:
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index 9cedf14..8979810 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -69,10 +69,14 @@ to-do-list/
+ │       ├── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
+ │       │                   typecheck, build, unit-tests, terraform, e2e), each its own check; a new
+ │       │                   push cancels the checks that still run; see docs/ci-cd.md
+-│       └── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
+-│                           no prompt, in the GitHub environment staging, signed in to AWS through
+-│                           OIDC; one deploy at a time; a re-run of a commit that isn't the newest
+-│                           master skips before the AWS login; see docs/ci-cd.md
++│       ├── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
++│       │                   no prompt, in the GitHub environment staging, signed in to AWS through
++│       │                   OIDC; one deploy at a time; a re-run of a commit that isn't the newest
++│       │                   master skips before the AWS login; see docs/ci-cd.md
++│       └── promote.yml     Promote: the Run workflow button deploys Staging's commit to Production
++│                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
++│                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
++│                           fails the run before the AWS login; see docs/ci-cd.md
+ ├── .vscode/
+ │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
+ │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
+@@ -105,7 +109,7 @@ to-do-list/
+ │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
+ │   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
+ │   │                       and what a failed check shows; the ruleset on master, what to do in an
+-│   │                       emergency; the Staging deploy; and the first-time setup
++│   │                       emergency; the Staging deploy; Promote; and the first-time setup
+ │   ├── logging.md          how the API's two logs work and how to follow one request through both
+ │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
+ │   │                                      remove one, and a code template for each file
+@@ -469,13 +473,19 @@ to-do-list/
+     │                       skips the .terraform/ folders
+     ├── deploy-decision/    the deploy decision module, which decides before AWS what a deploy run deploys
+     │   ├── deploy-decision.ts   the decision from facts that the workflow gathers: a Staging deploy whose
+-    │   │                   commit isn't the newest master skips, with the summary that names master
+-    │   └── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
+-    │                       reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
+-    │                       summary, and the outcome (deploy or skip) to the step's outputs
++    │   │                   commit isn't the newest master skips, with the summary that names master;
++    │   │                   Promote's "Staging's commit" deploys the last passed Staging deploy's commit,
++    │   │                   or refuses with the message of rule 11
++    │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
++    │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
++    │   │                   summary, and the outcome (deploy or skip) to the step's outputs
++    │   └── decide-promote.ts   the Promote workflow runs it with Node before the AWS login: reads the
++    │                       Staging deploy runs from the GitHub API, the Production Tags from git and
++    │                       Production's /version.json; writes the run's summary and the commit to the
++    │                       step's outputs, or fails the step with the refusal
+     ├── tests/
+     │   ├── deploy-decision.test.ts   the deploy decision module, driven through its exported functions
+-    │   │                   with fake facts: a skip with its summary, or a deploy
++    │   │                   with fake facts: a skip with its summary, a deploy, or a refusal
+     │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
+     │   │                   real temporary git repo with a local origin: each refusal's message and exit
+     │   │                   code, and the guard's place in the package.json scripts
+@@ -489,7 +499,8 @@ to-do-list/
+     │
+     ├── account/            account-wide settings: the monthly cost budget and its email alerts, and
+     │                       the AWS login of the deploy workflows (the OIDC provider for GitHub and
+-    │                       the role github-deploy-staging); applied from the laptop only
++    │                       the roles github-deploy-staging and github-deploy-production, with one
++    │                       shared policy); applied from the laptop only
+     │   ├── main.tf                 state kept in S3, under account/terraform.tfstate
+     │   ├── terraform.tfvars.example   the variables this folder needs, with placeholders; committed
+     │   ├── terraform.tfvars        your own copy, with the alert email address; gitignored
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index bde62e1..06629a9 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -2,12 +2,12 @@
+ 
+ A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
+ 
+-`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node.
++`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
+ 
+ | Folder | Holds | State |
+ | --- | --- | --- |
+ | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
+-| `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the Staging deploy's role `github-deploy-staging` with its policy. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
++| `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
+ | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
+ | `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on, and sets the tags | S3, `envs/staging/terraform.tfstate` |
+ | `envs/prod/` | Production: uses `modules/app` once, with the password check off and the table's deletion protection and point-in-time recovery on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
+@@ -40,5 +40,5 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
+ 
+ - `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-frontend.sh staging`, which writes `version.json` into `frontend/dist/`, uploads `frontend/dist/` to the site bucket and invalidates the distribution. `pnpm deploy:prod` runs the same steps in `envs/prod/`, with `bin/upload-frontend.sh prod`. See `docs/local-development.md`.
+-- A new kind of AWS resource in `modules/app/` needs its service in the policy of `aws_iam_role_policy.deploy_staging` in `account/main.tf` first. Otherwise the Staging deploy in CI fails with an access error.
++- A new kind of AWS resource in `modules/app/` needs its service in `local.deploy_policy` in `account/main.tf` first. Otherwise the deploys in CI fail with an access error.
+ - `modules/app/dynamodb.tf` holds one DynamoDB table per resource. A new resource adds its table there. See `docs/adding-and-removing-resources.md`.
+diff --git a/infra/account/main.tf b/infra/account/main.tf
+index 4431e2d..f41dc54 100644
+--- a/infra/account/main.tf
++++ b/infra/account/main.tf
+@@ -60,38 +60,31 @@ resource "aws_iam_openid_connect_provider" "github" {
+   client_id_list = ["sts.amazonaws.com"]
+ }
+ 
+-# The role of the Staging deploy (.github/workflows/deploy-staging.yml). Its name doesn't start with tdl-, so the role
+-# can't change itself through the IAM rights of its own policy.
+-resource "aws_iam_role" "deploy_staging" {
+-  name = "github-deploy-staging"
+-
+-  # Only jobs from this repo in the GitHub environment staging, which allows only master, can take the role.
+-  assume_role_policy = jsonencode({
+-    Version = "2012-10-17"
+-    Statement = [
+-      {
+-        Effect    = "Allow"
+-        Principal = { Federated = aws_iam_openid_connect_provider.github.arn }
+-        Action    = "sts:AssumeRoleWithWebIdentity"
+-        Condition = {
+-          StringEquals = {
+-            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+-            "token.actions.githubusercontent.com:sub" = "repo:MadOgre/to-do-list:environment:staging"
++# Only jobs from this repo in the named GitHub environment, which allows only master, can take a deploy role.
++locals {
++  github_trust_policy = {
++    for environment in ["staging", "production"] : environment => jsonencode({
++      Version = "2012-10-17"
++      Statement = [
++        {
++          Effect    = "Allow"
++          Principal = { Federated = aws_iam_openid_connect_provider.github.arn }
++          Action    = "sts:AssumeRoleWithWebIdentity"
++          Condition = {
++            StringEquals = {
++              "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
++              "token.actions.githubusercontent.com:sub" = "repo:MadOgre/to-do-list:environment:${environment}"
++            }
+           }
+         }
+-      }
+-    ]
+-  })
+-}
+-
+-# The services that Terraform and bin/upload-frontend.sh use, and IAM only on the app's roles (tdl-*). The policy
+-# stops mistakes; the trust policy above is the main protection. A new kind of resource in infra/modules/app/ needs
+-# its service here first. cloudfront-keyvaluestore stays out, so the role can't read the Staging Password (ADR 0004).
+-resource "aws_iam_role_policy" "deploy_staging" {
+-  name = "deploy"
+-  role = aws_iam_role.deploy_staging.name
++      ]
++    })
++  }
+ 
+-  policy = jsonencode({
++  # The services that Terraform and bin/upload-frontend.sh use, and IAM only on the app's roles (tdl-*). The policy
++  # stops mistakes; the trust policy is the main protection. A new kind of resource in infra/modules/app/ needs its
++  # service here first. cloudfront-keyvaluestore stays out, so a role can't read the Staging Password (ADR 0004).
++  deploy_policy = jsonencode({
+     Version = "2012-10-17"
+     Statement = [
+       {
+@@ -117,7 +110,36 @@ resource "aws_iam_role_policy" "deploy_staging" {
+   })
+ }
+ 
+-# Step 2 of the first-time setup in docs/ci-cd.md puts this ARN into the GitHub environment staging.
++# The role of the Staging deploy (.github/workflows/deploy-staging.yml). Its name doesn't start with tdl-, so the role
++# can't change itself through the IAM rights of its own policy.
++resource "aws_iam_role" "deploy_staging" {
++  name               = "github-deploy-staging"
++  assume_role_policy = local.github_trust_policy["staging"]
++}
++
++resource "aws_iam_role_policy" "deploy_staging" {
++  name   = "deploy"
++  role   = aws_iam_role.deploy_staging.name
++  policy = local.deploy_policy
++}
++
++# The role of the Production deploy (.github/workflows/promote.yml), named like the Staging role for the same reason.
++resource "aws_iam_role" "deploy_production" {
++  name               = "github-deploy-production"
++  assume_role_policy = local.github_trust_policy["production"]
++}
++
++resource "aws_iam_role_policy" "deploy_production" {
++  name   = "deploy"
++  role   = aws_iam_role.deploy_production.name
++  policy = local.deploy_policy
++}
++
++# Step 2 of the first-time setup in docs/ci-cd.md puts these ARNs into the GitHub environments staging and production.
+ output "staging_deploy_role_arn" {
+   value = aws_iam_role.deploy_staging.arn
+ }
++
++output "production_deploy_role_arn" {
++  value = aws_iam_role.deploy_production.arn
++}
+diff --git a/infra/deploy-decision/decide-promote.ts b/infra/deploy-decision/decide-promote.ts
+new file mode 100644
+index 0000000..5445a10
+--- /dev/null
++++ b/infra/deploy-decision/decide-promote.ts
+@@ -0,0 +1,143 @@
++// The Promote workflow runs this file before it signs in to AWS. The workflow reads the step's "commit" output, and a
++// refusal fails the step.
++import { execFileSync } from "node:child_process";
++import { appendFileSync } from "node:fs";
++
++import {
++  decideStagingsCommitPromote,
++  type ProductionTag,
++  productionVersionUrl,
++  type StagingDeployRun,
++} from "./deploy-decision.ts";
++
++// The name of the step in .github/workflows/deploy-staging.yml that runs pnpm deploy:staging.
++const stagingDeployStepName = "Deploy to Staging";
++
++interface WorkflowRun {
++  head_sha: string;
++  status: string;
++  conclusion: string | null;
++  jobs_url: string;
++}
++
++interface WorkflowJob {
++  steps: { name: string; conclusion: string | null }[];
++}
++
++const readVariable = (name: string): string => {
++  const value = process.env[name];
++  if (value === undefined || value === "") {
++    throw new Error(`The environment variable ${name} is missing`);
++  }
++  return value;
++};
++
++const fetchGitHub = async (url: string): Promise<unknown> => {
++  const response = await fetch(url, {
++    headers: {
++      Accept: "application/vnd.github+json",
++      Authorization: `Bearer ${readVariable("GITHUB_TOKEN")}`,
++    },
++  });
++  if (!response.ok) {
++    throw new Error(`GitHub answered ${response.status} to ${url}`);
++  }
++  return response.json();
++};
++
++// A Staging deploy that rule 21 skipped still passes, so only its deploy step shows that it deployed nothing.
++const deployedNothing = async (run: WorkflowRun): Promise<boolean> => {
++  const { jobs } = (await fetchGitHub(run.jobs_url)) as { jobs: WorkflowJob[] };
++  const deployStep = jobs.flatMap((job) => job.steps).find((step) => step.name === stagingDeployStepName);
++  if (deployStep === undefined) {
++    throw new Error(`No step "${stagingDeployStepName}" in the Staging deploy run for ${run.head_sha}`);
++  }
++  return deployStep.conclusion === "skipped";
++};
++
++const resultOf = async (run: WorkflowRun): Promise<StagingDeployRun["result"]> => {
++  if (run.status !== "completed") {
++    return "running";
++  }
++  if (run.conclusion === "cancelled" || run.conclusion === "skipped") {
++    return run.conclusion;
++  }
++  if (run.conclusion !== "success") {
++    return "failed";
++  }
++  return (await deployedNothing(run)) ? "skipped" : "passed";
++};
++
++// Newest first. The list ends at the first run that passed and deployed, because older runs can't change the decision,
++// and each passed run costs one more request.
++const readStagingDeploys = async (): Promise<StagingDeployRun[]> => {
++  const runsUrl = `${readVariable("GITHUB_API_URL")}/repos/${readVariable("GITHUB_REPOSITORY")}/actions/workflows/deploy-staging.yml/runs?branch=master&event=push&per_page=100`;
++  const { workflow_runs: runs } = (await fetchGitHub(runsUrl)) as { workflow_runs: WorkflowRun[] };
++  const stagingDeploys: StagingDeployRun[] = [];
++  for (const run of runs) {
++    const result = await resultOf(run);
++    stagingDeploys.push({ commit: run.head_sha, result });
++    if (result === "passed") {
++      break;
++    }
++  }
++  return stagingDeploys;
++};
++
++// The checkout has every tag. "%(*objectname)" is the commit of an annotated tag, and is empty for a lightweight tag.
++const readProductionTags = (): ProductionTag[] => {
++  const lines = execFileSync(
++    "git",
++    ["for-each-ref", "--format=%(refname:strip=2) %(objectname) %(*objectname)", "refs/tags/prod-*"],
++    { encoding: "utf8" },
++  );
++  return lines
++    .split("\n")
++    .filter((line) => line !== "")
++    .map((line) => {
++      const [name, objectName, taggedCommit] = line.split(" ");
++      if (name === undefined || objectName === undefined || taggedCommit === undefined) {
++        throw new Error(`Unexpected line from git for-each-ref: ${line}`);
++      }
++      return { name, commit: taggedCommit === "" ? objectName : taggedCommit };
++    });
++};
++
++const readProductionVersion = async (): Promise<string | null> => {
++  try {
++    const response = await fetch(productionVersionUrl, { signal: AbortSignal.timeout(10_000) });
++    if (!response.ok) {
++      return null;
++    }
++    const { version } = (await response.json()) as { version?: unknown };
++    return typeof version === "string" ? version : null;
++  } catch {
++    return null;
++  }
++};
++
++const writeSummary = (lines: string[]) => {
++  appendFileSync(readVariable("GITHUB_STEP_SUMMARY"), `${lines.join("\n\n")}\n`);
++};
++
++const decision = decideStagingsCommitPromote({
++  stagingDeploys: await readStagingDeploys(),
++  productionTags: readProductionTags(),
++  productionVersion: await readProductionVersion(),
++});
++
++if (decision.outcome === "refuse") {
++  console.error(`::error::${decision.message}`);
++  writeSummary([decision.message]);
++  process.exit(1);
++}
++
++console.log(`Promote deploys ${decision.commit}.`);
++writeSummary([
++  `Choice: ${readVariable("CHOICE")}`,
++  `Commit: ${decision.commit}`,
++  `Production Tag: ${decision.existingTag ?? "none"}`,
++  ...decision.notes,
++  "Production: https://todos.msemko.com",
++]);
++appendFileSync(readVariable("GITHUB_OUTPUT"), `commit=${decision.commit}\n`);
+diff --git a/infra/deploy-decision/deploy-decision.ts b/infra/deploy-decision/deploy-decision.ts
+index 4fae9ba..75005e0 100644
+--- a/infra/deploy-decision/deploy-decision.ts
++++ b/infra/deploy-decision/deploy-decision.ts
+@@ -30,3 +30,79 @@ export const decideStagingDeploy = ({
+     summary: `Skipped: master is now ${shortCommit(newestMasterCommit)}, and its own deploy covers ${shortCommit(commit)}.`,
+   };
+ };
++
++export const productionVersionUrl = "https://todos.msemko.com/version.json";
++
++export interface StagingDeployRun {
++  commit: string;
++  // "skipped" is a run that deployed nothing, such as a re-run of a commit that master had moved past.
++  result: "cancelled" | "failed" | "passed" | "running" | "skipped";
++}
++
++export interface ProductionTag {
++  name: string;
++  commit: string;
++}
++
++interface StagingsCommitFacts {
++  // Newest first, as GitHub lists the runs of the Staging deploy workflow.
++  stagingDeploys: StagingDeployRun[];
++  productionTags: ProductionTag[];
++  // The version that Production's /version.json shows, or null when the file can't be read.
++  productionVersion: string | null;
++}
++
++// A refusal fails the run before it reaches AWS.
++interface Refusal {
++  outcome: "refuse";
++  message: string;
++}
++
++interface PromoteDeploy {
++  outcome: "deploy";
++  commit: string;
++  // The commit's Production Tag, when it already has one.
++  existingTag: string | null;
++  // Lines for the run's summary.
++  notes: string[];
++}
++
++export const decideStagingsCommitPromote = ({
++  stagingDeploys,
++  productionTags,
++  productionVersion,
++}: StagingsCommitFacts): PromoteDeploy | Refusal => {
++  const notes: string[] = [];
++  let lastPassed: StagingDeployRun | undefined;
++  // A cancelled or skipped run doesn't count: the loop looks at the runs before it.
++  for (const run of stagingDeploys) {
++    if (run.result === "running") {
++      notes.push(`A newer Staging deploy, for ${shortCommit(run.commit)}, was still running.`);
++    }
++    if (run.result === "failed") {
++      return {
++        outcome: "refuse",
++        message: `The newest Staging deploy, for ${shortCommit(run.commit)}, failed. Fix Staging first, or choose The tag below.`,
++      };
++    }
++    if (run.result === "passed") {
++      lastPassed = run;
++      break;
++    }
++  }
++  if (lastPassed === undefined) {
++    return { outcome: "refuse", message: "No Staging deploy has passed yet." };
++  }
++
++  const { commit } = lastPassed;
++  if (productionVersion === null) {
++    notes.push(`Can't read ${productionVersionUrl}, so the check whether Production already runs ${shortCommit(commit)} was skipped.`);
++  }
++  const productionTag = productionTags.find((tag) => tag.name === productionVersion);
++  if (productionTag?.commit === commit) {
++    return { outcome: "refuse", message: `Production already runs ${shortCommit(commit)} (${productionVersion}).` };
++  }
++
++  const existingTag = productionTags.find((tag) => tag.commit === commit);
++  return { outcome: "deploy", commit, existingTag: existingTag?.name ?? null, notes };
++};
+diff --git a/infra/tests/deploy-decision.test.ts b/infra/tests/deploy-decision.test.ts
+index 3cb0153..ceab6d1 100644
+--- a/infra/tests/deploy-decision.test.ts
++++ b/infra/tests/deploy-decision.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from "vitest";
+ 
+-import { decideStagingDeploy } from "../deploy-decision/deploy-decision.ts";
++import { decideStagingDeploy, decideStagingsCommitPromote } from "../deploy-decision/deploy-decision.ts";
+ 
+ describe("the Staging deploy's decision", () => {
+   it("skips a re-run of an old Staging deploy and names the newer master commit", () => {
+@@ -30,3 +30,113 @@ describe("the Staging deploy's decision", () => {
+     expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c" });
+   });
+ });
++
++describe("Promote with \"Staging's commit\"", () => {
++  it("deploys the commit of the last passed Staging deploy", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
++      productionTags: [],
++      productionVersion: "b2b2b2b",
++    });
++
++    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c", existingTag: null, notes: [] });
++  });
++
++  it("deploys the last passed Staging deploy while a newer one still runs, and says so in the summary", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [
++        { commit: "d4d4d4d", result: "running" },
++        { commit: "c3c3c3c", result: "passed" },
++      ],
++      productionTags: [],
++      productionVersion: "b2b2b2b",
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "c3c3c3c",
++      existingTag: null,
++      notes: ["A newer Staging deploy, for d4d4d4d, was still running."],
++    });
++  });
++
++  it("refuses when the newest finished Staging deploy failed", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [
++        { commit: "d4d4d4d", result: "failed" },
++        { commit: "c3c3c3c", result: "passed" },
++      ],
++      productionTags: [],
++      productionVersion: "b2b2b2b",
++    });
++
++    expect(decision).toEqual({
++      outcome: "refuse",
++      message: "The newest Staging deploy, for d4d4d4d, failed. Fix Staging first, or choose The tag below.",
++    });
++  });
++
++  it("refuses when no Staging deploy has passed yet", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [],
++      productionTags: [],
++      productionVersion: "b2b2b2b",
++    });
++
++    expect(decision).toEqual({ outcome: "refuse", message: "No Staging deploy has passed yet." });
++  });
++
++  it("refuses when Production already runs the commit of the last passed Staging deploy", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-01-1", commit: "c3c3c3c" }],
++      productionVersion: "prod-2026-12-01-1",
++    });
++
++    expect(decision).toEqual({ outcome: "refuse", message: "Production already runs c3c3c3c (prod-2026-12-01-1)." });
++  });
++
++  it("deploys a Staging commit that already has a Production Tag with that tag, after a Rollback", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
++      productionTags: [
++        { name: "prod-2026-12-03-1", commit: "c3c3c3c" },
++        { name: "prod-2026-12-03-2", commit: "d4d4d4d" },
++      ],
++      productionVersion: "prod-2026-12-03-1",
++    });
++
++    expect(decision).toEqual({ outcome: "deploy", commit: "d4d4d4d", existingTag: "prod-2026-12-03-2", notes: [] });
++  });
++
++  it("looks past a cancelled and a skipped Staging deploy to the deploys before them", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [
++        { commit: "e5e5e5e", result: "cancelled" },
++        { commit: "d4d4d4d", result: "skipped" },
++        { commit: "c3c3c3c", result: "passed" },
++      ],
++      productionTags: [],
++      productionVersion: "b2b2b2b",
++    });
++
++    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c", existingTag: null, notes: [] });
++  });
++
++  it("deploys when Production's version.json can't be read, and says that the check was skipped", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-01-1", commit: "c3c3c3c" }],
++      productionVersion: null,
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "c3c3c3c",
++      existingTag: "prod-2026-12-01-1",
++      notes: [
++        "Can't read https://todos.msemko.com/version.json, so the check whether Production already runs c3c3c3c was skipped.",
++      ],
++    });
++  });
++});

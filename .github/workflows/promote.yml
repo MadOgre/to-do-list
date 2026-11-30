@@ -1,0 +1,65 @@
+# The Run workflow button deploys the commit that Staging runs to Production with pnpm deploy:prod. See docs/ci-cd.md.
+name: Promote
+run-name: "Promote: ${{ inputs.what_to_deploy }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      what_to_deploy:
+        description: What to deploy
+        type: choice
+        options:
+          - Staging's commit
+        default: Staging's commit
+
+# One Production deploy at a time; the running deploy is never cancelled.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Holds AWS_ROLE_ARN, and allows only master; the AWS role trusts only this environment.
+    environment: production
+    permissions:
+      # The tag push of a Promote.
+      contents: write
+      # Reads the runs of the Staging deploy.
+      actions: read
+      # The OIDC token that the AWS login trades for keys.
+      id-token: write
+    steps:
+      # The guard in pnpm deploy:prod and git describe in bin/upload-frontend.sh need the full history and the tags.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-workspace
+      # A refusal fails this step, before the AWS login.
+      - id: decision
+        run: node infra/deploy-decision/decide-promote.ts
+        env:
+          CHOICE: ${{ inputs.what_to_deploy }}
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: git checkout --detach "$COMMIT"
+        env:
+          COMMIT: ${{ steps.decision.outputs.commit }}
+      # The packages of the commit to deploy, which can differ from master's.
+      - run: pnpm install --frozen-lockfile
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.16.5
+          # The wrapper adds text to the terraform output that bin/upload-frontend.sh reads.
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      # Keep the lock file as committed, so git describe shows no -dirty.
+      - run: terraform -chdir=infra/envs/prod init -input=false -lockfile=readonly
+      # pnpm deploy:prod runs the guard, then pnpm build, terraform apply and bin/upload-frontend.sh prod.
+      - run: pnpm deploy:prod
+        env:
+          TF_CLI_ARGS_apply: -auto-approve
+          TF_INPUT: 0

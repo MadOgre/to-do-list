@@ -47,7 +47,9 @@ jobs:
       # Keep the lock file as committed, so git describe shows no -dirty.
       - if: steps.decision.outputs.outcome == 'deploy'
         run: terraform -chdir=infra/envs/staging init -input=false -lockfile=readonly
-      - if: steps.decision.outputs.outcome == 'deploy'
+      # Promote finds a skipped run by this step's name: keep it in step with infra/deploy-decision/decide-promote.ts.
+      - name: Deploy to Staging
+        if: steps.decision.outputs.outcome == 'deploy'
         run: pnpm deploy:staging
         env:
           TF_CLI_ARGS_apply: -auto-approve

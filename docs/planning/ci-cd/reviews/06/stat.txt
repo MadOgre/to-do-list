@@ -1,0 +1,10 @@
+ .github/workflows/deploy-staging.yml     |   4 +-
+ .github/workflows/promote.yml            |  65 ++++++++++++++
+ docs/ci-cd.md                            |  36 +++++++-
+ docs/structure.md                        |  33 ++++---
+ infra/CLAUDE.md                          |   6 +-
+ infra/account/main.tf                    |  82 +++++++++++-------
+ infra/deploy-decision/decide-promote.ts  | 143 +++++++++++++++++++++++++++++++
+ infra/deploy-decision/deploy-decision.ts |  76 ++++++++++++++++
+ infra/tests/deploy-decision.test.ts      | 112 +++++++++++++++++++++++-
+ 9 files changed, 507 insertions(+), 50 deletions(-)
