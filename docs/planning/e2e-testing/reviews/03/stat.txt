@@ -1,0 +1,6 @@
+ .env.example                                |   3 +
+ docs/local-development.md                   |   1 +
+ docs/structure.md                           |   2 +
+ e2e/playwright.config.ts                    |   2 +
+ e2e/tests/complete-and-delete-todos.spec.ts | 104 ++++++++++++++++++++++++++++
+ 5 files changed, 112 insertions(+)

@@ -1,0 +1,162 @@
+diff --git a/.env.example b/.env.example
+index 4b57afc..d07043c 100644
+--- a/.env.example
++++ b/.env.example
+@@ -4,6 +4,9 @@
+ # Powertools Logger prints each log line as indented JSON. Local only: Lambda never reads this file.
+ POWERTOOLS_DEV=true
+ 
++# The Powertools Logger's level. INFO logs each request. Switch it to WARN to hide the INFO lines.
++POWERTOOLS_LOG_LEVEL=INFO
++
+ # The database that the todos routes use: local for DynamoDB Local, which pnpm dev starts on
+ # port 8000, or dev for the real dev table in AWS, after aws login. The dev server refuses any
+ # other value.
+diff --git a/docs/local-development.md b/docs/local-development.md
+index ea780aa..02f01bc 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -98,6 +98,7 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
+ | Variable | What it's for |
+ | --- | --- |
+ | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
++| `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
+ | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, or `dev` for the real dev table in AWS, after `aws login`. The dev server refuses any other value, and a missing one. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+ | `TODOS_TABLE` | The todos table's name. Locally, the code uses the dev environment's table name, `tdl-dev-todos`, for DynamoDB Local and for AWS alike. |
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index ea56a36..5de364d 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -336,6 +336,8 @@ to-do-list/
+ │   │                       every Todo through the API, and it gives createTodo (Active or Completed)
+ │   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
+ │   └── tests/
++│       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
++│       │                                       reload) and deleting them (the dialogs, Clear Completed)
+ │       └── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
+ │                                  and the 500-character limit
+ │
+diff --git a/e2e/playwright.config.ts b/e2e/playwright.config.ts
+index 8f33b16..9f62a24 100644
+--- a/e2e/playwright.config.ts
++++ b/e2e/playwright.config.ts
+@@ -24,6 +24,8 @@ export default defineConfig({
+     env: {
+       TODOS_TABLE: "tdl-e2e-todos",
+       DATABASE: "local",
++      // The API logs each request at INFO, which floods the run's output.
++      POWERTOOLS_LOG_LEVEL: "WARN",
+     },
+     // A 200 here proves that Vite, the proxy, the API, DynamoDB Local and the table all work.
+     url: `${APP_URL}/api/todos`,
+diff --git a/e2e/tests/complete-and-delete-todos.spec.ts b/e2e/tests/complete-and-delete-todos.spec.ts
+new file mode 100644
+index 0000000..f70b6af
+--- /dev/null
++++ b/e2e/tests/complete-and-delete-todos.spec.ts
+@@ -0,0 +1,104 @@
++import { expect, test } from "../fixtures.ts";
++
++test.describe("Completing and deleting Todos", () => {
++  test("marks a Todo Completed with the title struck through, also after a reload", async ({ createTodo, page }) => {
++    await createTodo("Buy milk");
++    await page.goto("/");
++    const check = page.getByRole("checkbox", { name: "Buy milk" });
++
++    await check.click();
++
++    await expect(check).toBeChecked();
++    await expect(page.getByText("Buy milk")).toHaveCSS("text-decoration-line", "line-through");
++
++    await page.reload();
++
++    await expect(check).toBeChecked();
++    await expect(page.getByText("Buy milk")).toHaveCSS("text-decoration-line", "line-through");
++  });
++
++  test("makes a Completed Todo Active again with a second click", async ({ createTodo, page }) => {
++    await createTodo("Buy milk", { completed: true });
++    await page.goto("/");
++    const check = page.getByRole("checkbox", { name: "Buy milk" });
++
++    await check.click();
++
++    await expect(check).not.toBeChecked();
++    await expect(page.getByText("Buy milk")).not.toHaveCSS("text-decoration-line", "line-through");
++  });
++
++  test("deletes a Todo after the user confirms, also after a reload", async ({ createTodo, page }) => {
++    await createTodo("Walk the dog");
++    await createTodo("Buy milk");
++    await page.goto("/");
++
++    await page.getByRole("button", { name: "Delete “Buy milk”" }).click();
++
++    const dialog = page.getByRole("dialog", { name: "Delete todo?" });
++    await expect(dialog).toContainText("“Buy milk” will be deleted.");
++
++    await dialog.getByRole("button", { name: "Delete" }).click();
++
++    await expect(dialog).toBeHidden();
++    await expect(page.getByRole("checkbox")).toHaveCount(1);
++    await expect(page.getByRole("checkbox", { name: "Walk the dog" })).toBeVisible();
++
++    await page.reload();
++
++    await expect(page.getByRole("checkbox")).toHaveCount(1);
++    await expect(page.getByRole("checkbox", { name: "Walk the dog" })).toBeVisible();
++  });
++
++  test("keeps a Todo when the user cancels the delete", async ({ createTodo, page }) => {
++    await createTodo("Buy milk");
++    await page.goto("/");
++
++    await page.getByRole("button", { name: "Delete “Buy milk”" }).click();
++    const dialog = page.getByRole("dialog", { name: "Delete todo?" });
++    await dialog.getByRole("button", { name: "Cancel" }).click();
++
++    await expect(dialog).toBeHidden();
++    await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++  });
++
++  test("clears every Completed Todo and keeps the Active ones", async ({ createTodo, page }) => {
++    await createTodo("Call mom");
++    await createTodo("Walk the dog", { completed: true });
++    await createTodo("Buy milk", { completed: true });
++    await page.goto("/");
++
++    await page.getByRole("button", { name: "Clear Completed" }).click();
++
++    const dialog = page.getByRole("dialog", { name: "Delete completed todos?" });
++    await expect(dialog).toContainText("2 completed todos will be deleted.");
++
++    await dialog.getByRole("button", { name: "Delete" }).click();
++
++    await expect(dialog).toBeHidden();
++    await expect(page.getByRole("checkbox")).toHaveCount(1);
++    await expect(page.getByRole("checkbox", { name: "Call mom" })).toBeVisible();
++  });
++
++  test("says \"1 completed todo\" when one Todo is Completed", async ({ createTodo, page }) => {
++    await createTodo("Buy milk", { completed: true });
++    await page.goto("/");
++
++    await page.getByRole("button", { name: "Clear Completed" }).click();
++
++    const dialog = page.getByRole("dialog", { name: "Delete completed todos?" });
++    await expect(dialog).toContainText("1 completed todo will be deleted.");
++  });
++
++  test("opens no dialog when no Todo is Completed", async ({ createTodo, page }) => {
++    await createTodo("Buy milk");
++    await page.goto("/");
++    const check = page.getByRole("checkbox", { name: "Buy milk" });
++    await expect(check).toBeVisible();
++
++    await page.getByRole("button", { name: "Clear Completed" }).click();
++
++    await expect(page.getByRole("dialog")).toBeHidden();
++    await expect(check).toBeVisible();
++  });
++});

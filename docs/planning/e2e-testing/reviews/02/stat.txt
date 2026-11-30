@@ -1,0 +1,21 @@
+ .gitignore                                     |  6 ++-
+ CLAUDE.md                                      |  3 +-
+ README.md                                      |  5 +-
+ api/dev/reset-local-db.ts                      |  2 +-
+ bin/setup-local-db.sh                          | 28 -----------
+ bin/setup-local-deps.sh                        | 37 +++++++++++++++
+ docs/adr/0002-dynamodb-local-for-local-work.md |  1 +
+ docs/local-development.md                      | 15 +++++-
+ docs/structure.md                              | 34 +++++++++++---
+ e2e/CLAUDE.md                                  | 27 +++++++++++
+ e2e/eslint.config.js                           | 26 +++++++++++
+ e2e/fixtures.ts                                | 52 +++++++++++++++++++++
+ e2e/package.json                               | 18 +++++++
+ e2e/playwright.config.ts                       | 34 ++++++++++++++
+ e2e/tests/create-todos.spec.ts                 | 65 ++++++++++++++++++++++++++
+ e2e/tsconfig.json                              | 10 ++++
+ eslint.config.js                               |  2 +-
+ package.json                                   |  1 +
+ pnpm-lock.yaml                                 | 46 ++++++++++++++++++
+ pnpm-workspace.yaml                            |  1 +
+ 20 files changed, 372 insertions(+), 41 deletions(-)

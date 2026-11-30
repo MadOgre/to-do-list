@@ -1,0 +1,8 @@
+d35fbc1 Test the NotFound Page end to end
+4d31e04 Test changes from another tab and failed changes and loads end to end
+76997e7 Test the theme end to end, and keep failure screenshots and videos
+be742e6 Test seeing the list end to end
+40f3572 Test completing and deleting Todos end to end
+b219d74 Run end-to-end tests for creating Todos with pnpm test:e2e
+8f7aa39 Fix the API dev server's port at 3000
+cae8709 Add planning docs for e2e-testing

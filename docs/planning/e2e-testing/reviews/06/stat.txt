@@ -1,0 +1,4 @@
+ docs/structure.md               |  4 ++++
+ e2e/tests/failures.spec.ts      | 44 ++++++++++++++++++++++++++++++++++
+ e2e/tests/stale-changes.spec.ts | 52 +++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 100 insertions(+)

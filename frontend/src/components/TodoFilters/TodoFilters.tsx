@@ -10,7 +10,12 @@ export interface TodoFiltersProps {
   onFilterChange: (filter: TodoFilter) => void;
 }
 
-const filters: { value: TodoFilter; label: string }[] = [
+interface FilterOption {
+  value: TodoFilter;
+  label: string;
+}
+
+const filters: FilterOption[] = [
   { value: "all", label: "All" },
   { value: "active", label: "Active" },
   { value: "completed", label: "Completed" },

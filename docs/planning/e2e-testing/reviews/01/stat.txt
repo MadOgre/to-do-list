@@ -1,0 +1,6 @@
+ .env.example              |  3 ---
+ api/CLAUDE.md             |  2 +-
+ api/dev/server.ts         | 10 ++++------
+ docs/local-development.md |  5 ++---
+ frontend/vite.config.ts   |  2 +-
+ 5 files changed, 8 insertions(+), 14 deletions(-)

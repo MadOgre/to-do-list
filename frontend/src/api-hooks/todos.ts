@@ -11,6 +11,11 @@ import type { SetTodoCompletedBody } from "@/types";
 
 const todosQueryKey = ["todos"] as const;
 
+interface SetTodoCompletedVariables {
+  todoId: string;
+  input: SetTodoCompletedBody;
+}
+
 export const useListTodos = () => useQuery({ queryKey: todosQueryKey, queryFn: listTodos });
 
 // Each mutation invalidates the Todo list once it ends, whether it worked or failed, so the list refetches.
@@ -27,7 +32,7 @@ export const useCreateTodo = () => {
 export const useSetTodoCompleted = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ todoId, input }: { todoId: string; input: SetTodoCompletedBody }) => setTodoCompleted(todoId, input),
+    mutationFn: ({ todoId, input }: SetTodoCompletedVariables) => setTodoCompleted(todoId, input),
     onSettled: () => queryClient.invalidateQueries({ queryKey: todosQueryKey }),
   });
 };

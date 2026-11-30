@@ -10,10 +10,8 @@ import { handler } from "../src/index.ts";
 import { type HttpMethod, routes } from "../src/router/routes.ts";
 import { makeLocalContext } from "./local-context.ts";
 
-const { PORT } = process.env;
-if (!PORT) {
-  throw new Error("PORT environment variable must be set (see .env.example)");
-}
+// A fixed port, as Vite's 9000 and DynamoDB Local's 8000 are. Vite's proxy (frontend/vite.config.ts) names it too.
+const API_PORT = 3000;
 
 // Every developer chooses the database: no default, so nobody reaches AWS without meaning to.
 // The deployed Lambda never gets DATABASE, so only the dev server refuses a missing or unknown value.
@@ -46,7 +44,6 @@ const isCredentialsError = (error: unknown) => error instanceof Error && CREDENT
 
 type ExpressMethod = "get" | "put" | "post" | "delete" | "patch";
 
-// The name of Express's method for each HTTP method, such as app.get for GET.
 const EXPRESS_METHODS: Record<HttpMethod, ExpressMethod> = {
   GET: "get",
   PUT: "put",
@@ -186,9 +183,9 @@ app.use((error: unknown, req: Request, res: Response, next: NextFunction) => {
 });
 
 // Only this machine can reach the server: it runs with your AWS credentials, so others on your network mustn't.
-app.listen(Number(PORT), "localhost", (error) => {
+app.listen(API_PORT, "localhost", (error) => {
   if (error) {
     throw error;
   }
-  console.log(`Local API on http://localhost:${PORT}`);
+  console.log(`Local API on http://localhost:${API_PORT}`);
 });

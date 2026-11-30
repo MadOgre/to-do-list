@@ -20,7 +20,6 @@ if (eventFile === undefined) {
 const eventText = await readFile(eventFile, "utf8");
 const event = JSON.parse(eventText) as APIGatewayProxyEventV2;
 
-// The bundle's address, worked out from this file's own location.
 const bundleUrl = new URL("../dist/index.mjs", import.meta.url);
 const bundle = (await import(bundleUrl.href)) as Bundle;
 

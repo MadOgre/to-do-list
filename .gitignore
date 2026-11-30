@@ -25,10 +25,14 @@ Thumbs.db
 # in them. The leading / ignores only the root .env: frontend/.env is committed
 /.env
 
-# DynamoDB Local's download and its data, from bin/setup-local-db.sh, and the metadata file
+# DynamoDB Local's download and its data, from bin/setup-local-deps.sh, and the metadata file
 # (installation ID, telemetry flag) that DynamoDB Local writes into api/ when it runs
 api/.dynamodb-local/
 api/dynamodb-local-metadata.json
+
+# Playwright's output from pnpm test:e2e: the screenshots, traces and videos of failed tests, and the HTML report
+e2e/test-results/
+e2e/playwright-report/
 
 # Terraform's working folder: downloaded providers (hundreds of MB), caches
 .terraform/

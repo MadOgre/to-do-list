@@ -1,0 +1,190 @@
+diff --git a/.gitignore b/.gitignore
+index d8f0b51..838aabc 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -30,7 +30,7 @@ Thumbs.db
+ api/.dynamodb-local/
+ api/dynamodb-local-metadata.json
+ 
+-# Playwright's output from pnpm test:e2e: the traces of failed tests, and the HTML report
++# Playwright's output from pnpm test:e2e: the screenshots, traces and videos of failed tests, and the HTML report
+ e2e/test-results/
+ e2e/playwright-report/
+ 
+diff --git a/README.md b/README.md
+index a6c1353..1902a93 100644
+--- a/README.md
++++ b/README.md
+@@ -36,7 +36,7 @@ Run them from the repo root.
+ | `pnpm lint` | Runs ESLint on the root's own files, then in each package |
+ | `pnpm test` | Runs the unit tests (Vitest) of the API and the frontend, with no AWS and no browser |
+ | `pnpm test:verbose` | Runs the same tests, and lists every test by name, with no output cut short |
+-| `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
++| `pnpm test:e2e` | Runs the end-to-end tests (Playwright) in headless WebKit, against the frontend, the API and DynamoDB Local, in their own table. Stop `pnpm dev` first. A failed test leaves a screenshot in `e2e/test-results/`, and `pnpm test:e2e --video` also leaves a video of it. Setup: [End-to-end tests](docs/local-development.md#end-to-end-tests) |
+ | `pnpm deploy:dev` | Builds the API, then deploys the dev environment with `terraform apply` |
+ 
+ Each package has its own scripts too, such as `pnpm preview` in `frontend/` and `pnpm invoke` in `api/`.
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 02f01bc..dbeea0c 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -89,6 +89,8 @@ Do these steps once, after the [First-time setup](#first-time-setup):
+ 1. **Download WebKit:** from `e2e/`, run `pnpm exec playwright install webkit`.
+ 2. **Install WebKit's system libraries.** On WSL and Linux, `bin/setup-local-deps.sh` installs them, with `sudo`, so it asks for your password. If you ran the script before `e2e/` existed, run it again. A second run changes nothing.
+ 
++A failed test leaves a screenshot, a trace and an error note in `e2e/test-results/`, which Git ignores. To also get a video of each failed test there, run `pnpm test:e2e --video`. Without `--video`, no video is recorded. Playwright's own command line has no `--video` option, so `e2e/run-tests.ts` turns the flag into the setting `video: "retain-on-failure"` and passes every other argument to `playwright test`. To run one test, use `pnpm test:e2e -g "<name>"`, without `--`.
++
+ Stop `pnpm dev` before the run. If `pnpm dev` runs, the run stops at once with an error that `http://localhost:9000/api/todos` is already used. If `pnpm dev` is still starting, or another server answers on port 9000, 3000 or 8000, the run stops at once with an error that names the port. Either way, the run stops before the reset, so the tests never write to your Todos.
+ 
+ ## Settings
+diff --git a/docs/structure.md b/docs/structure.md
+index 90ae3d0..754a9d0 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -324,12 +324,15 @@ to-do-list/
+ │   ├── package.json        its tool (Playwright), its lint tools, and its scripts (typecheck, lint,
+ │   │                       test:e2e, which pnpm test leaves out)
+ │   ├── tsconfig.json       extends tsconfig.base.json with Node types; covers tests/,
+-│   │                       check-ports-free.ts, fixtures.ts and playwright.config.ts
++│   │                       check-ports-free.ts, fixtures.ts, playwright.config.ts and run-tests.ts
+ │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+ │   │                       rules and Node globals
+-│   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace for a failed test, and the
++│   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
++│   │                          test (and a video with --video), and the
+ │   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
+ │   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
++│   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
++│   │                       playwright test with the other arguments
+ │   ├── check-ports-free.ts the webServer's first step: stops the run before the reset while a server
+ │   │                       answers on port 9000, 3000 or 8000, also a pnpm dev that is still starting
+ │   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
+@@ -340,8 +343,10 @@ to-do-list/
+ │       │                                       reload) and deleting them (the dialogs, Clear Completed)
+ │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
+ │       │                          and the 500-character limit
+-│       └── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
+-│                                  items left, and the filters' place on a phone and a desktop
++│       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
++│       │                          items left, and the filters' place on a phone and a desktop
++│       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
++│                           lasts after a reload
+ │
+ └── infra/                  Terraform, one folder per separate configuration.
+     │                       Each has its own state and is planned and applied on its own.
+diff --git a/e2e/CLAUDE.md b/e2e/CLAUDE.md
+index 2a7d7bd..c08a7c8 100644
+--- a/e2e/CLAUDE.md
++++ b/e2e/CLAUDE.md
+@@ -16,7 +16,8 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
+ 
+ | Task | Go to |
+ | --- | --- |
+-| The servers, the browser, the worker count, the trace | `playwright.config.ts` |
++| The servers, the browser, the worker count, the trace, the screenshot and the video | `playwright.config.ts` |
++| The `--video` flag, which Playwright's command line lacks | `run-tests.ts` |
+ | The check that the ports are free before the run | `check-ports-free.ts` |
+ | Set up a test's Todos | `fixtures.ts` (`createTodo`) |
+ | Add a test | `tests/<group>.spec.ts`, one `test.describe` per file, with `test` and `expect` from `../fixtures.ts` |
+diff --git a/e2e/package.json b/e2e/package.json
+index 1eeaa14..9b9496e 100644
+--- a/e2e/package.json
++++ b/e2e/package.json
+@@ -5,7 +5,7 @@
+   "scripts": {
+     "typecheck": "tsc",
+     "lint": "eslint .",
+-    "test:e2e": "playwright test"
++    "test:e2e": "node run-tests.ts"
+   },
+   "devDependencies": {
+     "@playwright/test": "^1.65.1",
+diff --git a/e2e/playwright.config.ts b/e2e/playwright.config.ts
+index 9f62a24..d6589c1 100644
+--- a/e2e/playwright.config.ts
++++ b/e2e/playwright.config.ts
+@@ -12,6 +12,9 @@ export default defineConfig({
+   use: {
+     baseURL: APP_URL,
+     trace: "retain-on-failure",
++    screenshot: "only-on-failure",
++    // pnpm test:e2e --video sets E2E_VIDEO (see run-tests.ts), because Playwright's command line has no --video option.
++    video: process.env.E2E_VIDEO ? "retain-on-failure" : "off",
+   },
+   // WebKit only: Chromium and Firefox crash on WSL 1, where WebKit runs with default launch options.
+   projects: [{ name: "webkit", use: { ...devices["Desktop Safari"] } }],
+diff --git a/e2e/run-tests.ts b/e2e/run-tests.ts
+new file mode 100644
+index 0000000..2614cca
+--- /dev/null
++++ b/e2e/run-tests.ts
+@@ -0,0 +1,18 @@
++// The e2e package's test:e2e script. Playwright's command line has no --video option, so this script turns --video into
++// the variable E2E_VIDEO, which playwright.config.ts reads. It passes every other argument on to playwright test.
++// Usage, from the repo root: pnpm test:e2e [--video] [playwright test arguments]
++import { spawn } from "node:child_process";
++
++const VIDEO_FLAG = "--video";
++
++const args = process.argv.slice(2);
++const wantsVideo = args.includes(VIDEO_FLAG);
++const playwrightArgs = args.filter((arg) => arg !== VIDEO_FLAG);
++
++const env = wantsVideo ? { ...process.env, E2E_VIDEO: "1" } : process.env;
++const playwright = spawn("playwright", ["test", ...playwrightArgs], { env, stdio: "inherit" });
++
++playwright.on("exit", (code, signal) => {
++  // A run that a signal stopped has no exit code, so it counts as a failure.
++  process.exitCode = code ?? (signal ? 1 : 0);
++});
+diff --git a/e2e/tests/theme.spec.ts b/e2e/tests/theme.spec.ts
+new file mode 100644
+index 0000000..8f756f5
+--- /dev/null
++++ b/e2e/tests/theme.spec.ts
+@@ -0,0 +1,34 @@
++import { expect, test } from "../fixtures.ts";
++
++test.describe("The theme", () => {
++  test.describe("when the OS's color scheme is dark", () => {
++    test.use({ colorScheme: "dark" });
++
++    test("starts dark", async ({ page }) => {
++      await page.goto("/");
++
++      await expect(page.getByRole("button", { name: "Switch to light theme" })).toBeVisible();
++    });
++  });
++
++  test.describe("when the OS's color scheme is light", () => {
++    test.use({ colorScheme: "light" });
++
++    test("keeps the dark theme that the user chose after a reload", async ({ page }) => {
++      await page.goto("/");
++      // The page has no role or label for its theme, so the check reads the attribute that Mantine sets on <html>.
++      const pageTheme = page.locator("html");
++      await expect(pageTheme).toHaveAttribute("data-mantine-color-scheme", "light");
++
++      await page.getByRole("button", { name: "Switch to dark theme" }).click();
++
++      await expect(pageTheme).toHaveAttribute("data-mantine-color-scheme", "dark");
++      await expect(page.getByRole("button", { name: "Switch to light theme" })).toBeVisible();
++
++      await page.reload();
++
++      await expect(pageTheme).toHaveAttribute("data-mantine-color-scheme", "dark");
++      await expect(page.getByRole("button", { name: "Switch to light theme" })).toBeVisible();
++    });
++  });
++});
+diff --git a/e2e/tsconfig.json b/e2e/tsconfig.json
+index c936f1e..dfdfb47 100644
+--- a/e2e/tsconfig.json
++++ b/e2e/tsconfig.json
+@@ -6,5 +6,5 @@
+     "lib": ["esnext"],
+     "types": ["node"]
+   },
+-  "include": ["tests", "check-ports-free.ts", "fixtures.ts", "playwright.config.ts"]
++  "include": ["tests", "check-ports-free.ts", "fixtures.ts", "playwright.config.ts", "run-tests.ts"]
+ }

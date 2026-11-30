@@ -143,7 +143,7 @@ if (await isPortAnswering()) {
     console.log("Stopped DynamoDB Local.");
   } else {
     console.error(
-      "DynamoDB Local didn't answer within 10 seconds. Did you run bin/setup-local-db.sh? See docs/local-development.md.",
+      `DynamoDB Local didn't answer within ${START_TIMEOUT_MS / 1000} seconds. Did you run bin/setup-local-deps.sh? See docs/local-development.md.`,
     );
     process.exitCode = 1;
   }
