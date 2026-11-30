@@ -14,6 +14,8 @@
     "test": "pnpm -r test",
     "test:verbose": "pnpm -r --reporter=append-only test --reporter=verbose",
     "test:e2e": "pnpm --filter @to-do-list/e2e test:e2e",
+    "verify": "pnpm install && pnpm lint && pnpm typecheck && pnpm build && pnpm test && node scripts/check-infra.js",
+    "check:dev-start": "node scripts/check-dev-start.js",
     "db:reset": "pnpm --filter @to-do-list/api db:reset",
     "deploy:dev": "pnpm --filter @to-do-list/api build && terraform -chdir=infra/envs/dev apply"
   },

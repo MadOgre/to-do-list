@@ -24,24 +24,25 @@ Default vocabulary: needs-triage, needs-info, ready-for-agent, ready-for-human, 
 
 Single-context: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Verification
+
+Lint and type checks on the committed files before each commit; `pnpm verify` and `pnpm check:dev-start` before each PR. See `docs/agents/verification.md`.
+
 ## Working rules
 
 ### Workflow
 
-A feature moves through `INTENT.md` → `/grill-with-docs` → `/to-spec` → `/to-tickets` → `/implement`, one stage at a time. The developer starts each stage; finish the current one and wait for them to start the next. `/implement` reviews with `/code-review`, and its commit follows Review until clean below. Prompt the developer to clear the context and to review the spec and tickets manually when running implement.
+A feature moves through the skills of the developer's Forge plugin: `/forge:kickoff` (which creates `INTENT.md`) → `/forge:grill-with-docs` → `/forge:to-spec` → `/forge:spec-review` → `/forge:to-tickets` → `/forge:implement` → `/forge:pr`, one stage at a time. The developer starts each stage; finish the current one and wait for them to start the next. When you name the next stage, name the next one in this list. `/forge:implement` reviews with `/forge:code-review`, and its commit follows Review until clean below. Prompt the developer to clear the context and to review the spec and tickets manually when running implement.
 
-Whenever you ask the developer for a manual check (a ticket's closing check under `/implement`, or any other), write its steps out in chat as a numbered checklist: where to go, what to do and what they should see at each step, including any setup (starting `pnpm dev`, opening devtools, switching the theme or the window width). Base them on the ticket's or spec's manual check, so the developer can follow along without opening the ticket. Take every URL, port, path, storage key and command in them from the project's config, scripts and code, never from a tool's default.
+Whenever you ask the developer for a manual check (a ticket's closing check under `/forge:implement`, or any other), write its steps out in chat as a numbered checklist: where to go, what to do and what they should see at each step, including any setup (starting `pnpm dev`, opening devtools, switching the theme or the window width). Base them on the ticket's or spec's manual check, so the developer can follow along without opening the ticket. Take every URL, port, path, storage key and command in them from the project's config, scripts and code, never from a tool's default.
 
 ### Keep the build green
 
-**Suspended (2026-11-29):** run nothing before a commit until the developer lifts the suspension. The text below stays for when the suspension ends.
+Check work as [`docs/agents/verification.md`](docs/agents/verification.md) describes: lint and type checks on the committed files before each commit, and `pnpm verify` and `pnpm check:dev-start` before each PR's push.
 
-Before every commit, run these from the repo root, with the same `pnpm`, Node and Terraform the developer uses: `pnpm install`, `pnpm lint` (the root's files, then both packages), `pnpm build` (both packages), `pnpm test` (both packages' unit tests), and a short `pnpm dev` start, which must serve the frontend on port 9000 and the API on port 3000. When a commit changes files in `infra/`, also run `terraform fmt -check -recursive infra` and `terraform validate` in each changed folder. Commit only when all of them pass: chain the checks and the commit with `&&`.
-
-- A check that passes only through a workaround (another binary, an env var, a manual step) has failed. Report it and agree the fix with the developer before committing. Version bumps to dependencies or tooling must run with the developer's existing tools.
+- Version bumps to dependencies or tooling must run with the developer's existing tools.
 - A dependency that two or more packages list takes its version from the catalog in `pnpm-workspace.yaml`: write `catalog:` in each `package.json`.
-- Every failure seen while verifying is real, including a one-off that looks environmental. Resolve it with the developer before calling the work done.
-- Ask the developer to stop their `pnpm dev` before installing or removing dependencies. Start a test dev server only while theirs is stopped: every Vite server shares `frontend/node_modules/.vite/deps`, and the API's ports are fixed. Start it as `env -u CLAUDECODE -u AI_AGENT pnpm dev`, which runs Vite as the developer's own `pnpm dev` does (not a workaround): Vite changes its config when it detects an agent, and the deps would be rebuilt each time the two servers alternate. `pnpm test:e2e` starts its own `pnpm dev`, so start it the same way: `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`. Stop it by its process IDs, never with `pkill -f`.
+- Ask the developer to stop their `pnpm dev` before installing or removing dependencies. Start a test dev server only while theirs is stopped, and only in one of two ways: `pnpm check:dev-start`, or `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`, because `pnpm test:e2e` starts its own `pnpm dev`. Both run Vite as the developer's own `pnpm dev` does (not a workaround): Vite changes its config when it detects an agent, and the deps in `frontend/node_modules/.vite/deps` would be rebuilt each time the two servers alternate. Stop a dev server by its process IDs, never with `pkill -f`.
 
 ### AWS and Terraform
 
@@ -49,7 +50,7 @@ Anything that changes AWS waits for the developer's yes: `pnpm deploy:dev`, `ter
 
 ### Review until clean
 
-After `/code-review`, repeat: fix the findings, verify as above, then have both the Standards and the Spec agents review again. Commit once both report nothing to fix. When the only fixes are wording changes, a re-review is usually unnecessary: use judgment, and re-review when a wording fix changes a fact, an instruction or the meaning. Tell the developer which round a change is on.
+After `/forge:code-review`, repeat: fix the findings, run the commit checks of Keep the build green, then have both the Standards and the Spec agents review again. Commit once both report nothing to fix. When the only fixes are wording changes, a re-review is usually unnecessary: use judgment, and re-review when a wording fix changes a fact, an instruction or the meaning. Tell the developer which round a change is on.
 
 ### Code conventions
 
