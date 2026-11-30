@@ -1,0 +1,1369 @@
+diff --git a/docs/agents/verification.md b/docs/agents/verification.md
+index adc1e83..9c34563 100644
+--- a/docs/agents/verification.md
++++ b/docs/agents/verification.md
+@@ -7,7 +7,7 @@ How to check work in this repo before a commit and before a PR. When a skill say
+ Check only the files that the commit holds:
+ 
+ 1. Lint the committed files: `pnpm exec eslint <files>`. ESLint lints each file with its own package's config, so one command covers the root and every package. Leave out the files that ESLint doesn't lint, such as Markdown and JSON.
+-2. Type-check each package that holds a committed `.ts` or `.tsx` file: `pnpm --filter @to-do-list/<package> typecheck`, where `<package>` is `frontend`, `api`, `common` or `e2e`. TypeScript can't check single files with the package's settings, so this step checks the whole package. The root's own files are JavaScript and have no type check.
++2. Type-check each package that holds a committed `.ts` or `.tsx` file: `pnpm --filter @to-do-list/<package> typecheck`, where `<package>` is `frontend`, `api`, `common`, `e2e` or `infra`. TypeScript can't check single files with the package's settings, so this step checks the whole package. The root's own files are JavaScript and have no type check.
+ 3. For each problem, either fix it, or tell the developer in chat why it can wait. Commit only after one of the two.
+ 
+ When the commit holds no file that ESLint or TypeScript checks, such as a commit of docs only, skip these steps.
+diff --git a/docs/planning/cloudfront-site-gate/INTENT.md b/docs/planning/cloudfront-site-gate/INTENT.md
+new file mode 100644
+index 0000000..c8fcb61
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/INTENT.md
+@@ -0,0 +1 @@
++User provided description: Do the move from the observation "The CloudFront Function lives in `api/` and has a name that says when it runs" in `docs/planning/observations.md`. It's a simple task, so let's just get it over with.
+diff --git a/docs/planning/cloudfront-site-gate/SPEC.md b/docs/planning/cloudfront-site-gate/SPEC.md
+new file mode 100644
+index 0000000..79d8c8c
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/SPEC.md
+@@ -0,0 +1,95 @@
++# Spec: cloudfront-site-gate
++
++## Scope
++
++**Outcome:** The CloudFront Function's source is `infra/modules/app/cloudfront-site-gate.js`, next to `site.tf`, its test runs outside `api/`, and nothing in `api/` belongs to CloudFront.
++
++**Smallest useful version:**
++
++1. Move the CloudFront Function's source out of `api/` to `infra/modules/app/cloudfront-site-gate.js` with `git mv`, so that git keeps the file's history.
++2. Point the Terraform `templatefile()` call of the CloudFront Function at the new file.
++3. Move the function's test out of `api/`, and make `pnpm test` and `pnpm verify` run the test.
++4. Remove the old function folder and the old test folder from `api/`.
++5. Remove the "and cloudfront-function/" exception from the line about the API's tests in the file map. The coding standards need no change.
++6. Update every other mention of the old path: the file map, the infra code map and the comments in the moved files. The step is done when a search for `cloudfront-function/` outside `docs/planning/` finds nothing. The names `viewer-request` and `viewer_request` stay where they name the AWS function, the Terraform address or the event type.
++7. Add the new package's files to the file map. The project's `CLAUDE.md` asks for a file map update when a file or folder is added.
++8. Remove the observation about the move from the observations file.
++
++**Out of scope.** This feature will not:
++
++- Change what the function does. The Staging Password check and the path rewrites stay the same.
++- Rename the function in AWS.
++- Rename the Terraform address `aws_cloudfront_function.viewer_request`. A rename needs a `moved` block and a later cleanup.
++- Change `event_type = "viewer-request"` in the Terraform. That value is CloudFront's own name for the moment when the function runs.
++- Edit old planning documents that name the old path. They record history.
++
++## Behavior
++
++The feature adds no behavior. The grill ran no scenarios round. These rules hold:
++
++1. The function behaves as before, for every request. The feature is a move, not a change.
++2. The root test run includes the function's test. The test must still guard the function after the test leaves `api/`.
++
++### Verified another way
++
++- **`terraform plan` shows no change.** Run `terraform plan -lock=false` in Staging and in Production by hand. Each plan must show no change. The check proves invariant 1, and the command needs the developer's AWS login. The real function runs only in CloudFront, so no automated test on the developer's machine can prove that CloudFront runs the same code.
++
++## Invariants
++
++1. The code that CloudFront runs. `templatefile()` in `infra/modules/app/site.tf` makes the same text from the moved file, so `terraform plan -lock=false` shows no change in Staging and in Production.
++2. Every test case in today's `api/tests/cloudfront-function/viewer-request.test.ts` still runs and passes, with the same names: the three source checks and the path and password cases.
++3. The test still fills `${basic_auth_enabled}` the way `templatefile()` does, through its `renderTemplate` function.
++4. The API's bundle. The `bundle` script in `api/package.json` never included the function, and the bundle still won't include the function.
++5. `pnpm verify` and `pnpm check:dev-start` pass.
++
++## Implementation Decisions
++
++- **`infra/` becomes a workspace package, `@to-do-list/infra`.** Only this option leaves nothing in `api/` that belongs to CloudFront. The package gets its own `package.json` with `test`, `lint` and `typecheck` scripts, a `vitest.config.ts`, a `tsconfig.json` and an `eslint.config.js`, copied from `api/` and cut down. Add `infra` to `packages` in the workspace file.
++- **The package's dependencies come from the catalog.** The feature adds no new library and no new version. The new package changes the lockfile, so the builder asks the developer to stop `pnpm dev` before `pnpm install`.
++- **The root ESLint config ignores `infra`, as the root ESLint config ignores every other package.** Each package has its own ESLint config. Without the ignore, the root `eslint .` lints `infra/` with the base config, which has no `typescript-eslint` rules.
++- **The package's lint covers the function file with the same rules as in `api/` today.** The API's ESLint config lints every `.js` file in its package, with the type-aware rules turned off for plain JavaScript files. The copied config keeps that coverage.
++- **The typecheck doesn't cover the function file, as today.** The API's TypeScript config doesn't include the function's folder, and the test reads the function file as text.
++- **The function keeps its AWS name `${local.prefix}-viewer-request`.** The AWS provider replaces a CloudFront Function when its name changes. Keeping the name means that the move needs no deploy.
++- **The function keeps its Terraform address `aws_cloudfront_function.viewer_request`.** A new address needs a `moved` block and a later cleanup.
++
++Starting points: verify before trusting.
++- `api/cloudfront-function/` (removed)
++- `api/tests/cloudfront-function/` (removed)
++- `infra/modules/app/site.tf`
++- `infra/` (new package files and `infra/tests/`)
++- `infra/CLAUDE.md`
++- `eslint.config.js` (the root ESLint config)
++- `pnpm-workspace.yaml`
++- `pnpm-lock.yaml`
++- `docs/structure.md`
++- `docs/planning/observations.md`
++
++## Testing Decisions
++
++- **Seam 1: the filled function source, run in a Node `vm` sandbox.** The existing test drives the function there with viewer-request events, and checks the results as literal values. The seam stays the same, and only the file paths change. No higher seam can run the function on the developer's machine, because the real function runs only in CloudFront.
++- **Seam 2: the root `pnpm test`, and `pnpm verify`.** This seam shows that the workspace finds the new package and runs the moved test there. Running Vitest inside `infra/` alone would not prove that the root run includes the test.
++- **How much testing:** no new test case. The moved test keeps every case and every name (invariant 2). The `terraform plan` check under "Verified another way" covers invariant 1.
++- **Similar existing tests:** the API's Vitest unit tests, with their config in the `api` package.
++
++## Builder's Discretion
++
++- **Test file:** `infra/tests/cloudfront-site-gate.test.ts`. Each package keeps its tests in `tests/`, and the test's name follows the function's file name.
++- **Test names:** the `describe` and `it` names stay as they are today, for invariant 2.
++- **Package scripts:** `test`, `lint` and `typecheck` only. The package has no `dev` and no `build`, so `pnpm dev` and `pnpm build` skip the package.
++- **ESLint config:** a copy of `api/eslint.config.js`, with `.terraform` in `globalIgnores` instead of `dist`. The `.terraform/` folders hold downloaded providers.
++- **TypeScript config:** a copy of `api/tsconfig.json`, with `include` set to `tests` and `vitest.config.ts`.
++- **`infra/CLAUDE.md`:** add one line that says that `infra/` is also the workspace package `@to-do-list/infra`, for the function's test. Update the CloudFront Function row in the "where to find" table.
++- **Glossary:** no new term. "Site gate" is a file name, not a project term.
++- **Commits:** one commit for the move and the new package, and a second commit for the docs and the observation.
++
++Everything else, the builder decides alone.
++
++## Rejected Alternatives
++
++- **Keep the test in the API's Vitest run, with the test file in `infra/`:** rejected because `api/` still runs and lints code that isn't the API's.
++- **Rewrite the test for Node's own test runner:** rejected because every assertion changes from Vitest's `expect` to `node:assert`.
++- **Rename the function in AWS to `${local.prefix}-site-gate`:** rejected because both environments need a deploy, and the distribution updates for some minutes.
++
++## Open Questions
++
++None.
+diff --git a/docs/planning/cloudfront-site-gate/decisions.md b/docs/planning/cloudfront-site-gate/decisions.md
+new file mode 100644
+index 0000000..aea754d
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/decisions.md
+@@ -0,0 +1,112 @@
++# Decisions: cloudfront-site-gate
++
++## Scope
++
++### Outcome
++
++- **Question:** Is this the one sentence that says what is true when this ships?
++- **Decision:** The CloudFront Function's source is `infra/modules/app/cloudfront-site-gate.js`, next to `site.tf`, its test runs outside `api/`, and nothing in `api/` belongs to CloudFront.
++- **Why:** The developer accepted the recommendation. The function has nothing to do with the API, and its old name says when it runs, not what it does.
++- **Rejected:** None.
++- **Source:** questions-round-01.md, Q1
++
++### Smallest useful version
++
++- **Question:** Is this the least that delivers the outcome?
++- **Decision:**
++  1. Move `api/cloudfront-function/viewer-request.js` to `infra/modules/app/cloudfront-site-gate.js` with `git mv`, so that git keeps the file's history.
++  2. Change the path in `templatefile()` in `aws_cloudfront_function.viewer_request` in `infra/modules/app/site.tf`.
++  3. Move the test `api/tests/cloudfront-function/viewer-request.test.ts` out of `api/`, and make `pnpm test` and `pnpm verify` run the test.
++  4. Remove the folders `api/cloudfront-function/` and `api/tests/cloudfront-function/`.
++  5. Remove the exception "and cloudfront-function/" from the `api/tests/` line in `docs/structure.md`. `CODING_STANDARDS.md` needs no change.
++  6. Update every other mention of the old path: `docs/structure.md`, `infra/CLAUDE.md` and the comments in the moved files.
++  7. Remove the observation from `docs/planning/observations.md`.
++- **Why:** The developer accepted the recommendation.
++- **Rejected:** None.
++- **Source:** questions-round-01.md, Q2
++
++### Out of scope
++
++- **Question:** Is this list right?
++- **Decision:** This feature will not:
++  - Change what the function does. The Staging Password check and the path rewrites stay the same.
++  - Rename the function in AWS. See "The function keeps its AWS name".
++  - Rename the Terraform address `aws_cloudfront_function.viewer_request`. A rename needs a `moved` block and a later cleanup.
++  - Change `event_type = "viewer-request"` in `site.tf`. That value is CloudFront's own name for the moment when the function runs.
++  - Edit old planning documents that name the old path. They record history.
++- **Why:** The developer accepted the recommendation.
++- **Rejected:** None.
++- **Source:** questions-round-01.md, Q3
++
++### Extra rounds
++
++- **Question:** Should the session skip both extra rounds?
++- **Decision:** Skip the scenarios round and the prior art question.
++- **Why:** The feature adds no behavior, and the test cases already exist. The question about the test's home already names the closest existing code.
++- **Rejected:** Running either round.
++- **Source:** questions-round-01.md, Q5
++
++## Invariants
++
++- **Question:** Must the feature keep each of these unchanged?
++- **Decision:** Keep all five:
++  1. The code that CloudFront runs. `templatefile()` in `site.tf` makes the same text from the moved file, so `terraform plan -lock=false` shows no change in Staging and in Production.
++  2. Every test case in today's `viewer-request.test.ts` still runs and passes, with the same names: the three source checks and the path and password cases.
++  3. The test still fills `${basic_auth_enabled}` the way `templatefile()` does, through its `renderTemplate` function.
++  4. The API's bundle. The `bundle` script in `api/package.json` never included the function, and it still won't.
++  5. `pnpm verify` and `pnpm check:dev-start` pass.
++- **Why:** The developer accepted the recommendation.
++- **Source:** questions-round-01.md, Q4
++
++## The test's home
++
++### `infra/` becomes a workspace package
++
++- **Question:** Where does the test run?
++- **Decision:** A. Make `infra/` a workspace package, `@to-do-list/infra`. The package gets its own `package.json` with `test`, `lint` and `typecheck` scripts, a `vitest.config.ts`, a `tsconfig.json` and an `eslint.config.js`, copied from `api/` and cut down. The dependencies come from the catalog, so the feature adds no new library and no new version. Add `infra` to `packages` in `pnpm-workspace.yaml`.
++- **Why:** Only this option leaves nothing in `api/` that belongs to CloudFront. The function and its test get a clear owner, with their own lint and test.
++- **Rejected:**
++  - B. Keep the test in `api/`'s Vitest run, with the test file in `infra/`: `api/` still runs and lints code that isn't the API's.
++  - C. Rewrite the test for Node's own test runner: every assertion changes from Vitest's `expect` to `node:assert`.
++- **Source:** questions-round-01.md, Q6
++
++## The AWS name
++
++### The function keeps its AWS name
++
++- **Question:** Should the function keep its AWS name `${local.prefix}-viewer-request`?
++- **Decision:** A. Keep the AWS name.
++- **Why:** The AWS provider replaces a CloudFront Function when its name changes. Keeping the name means that the move needs no deploy, and invariant 1 holds.
++- **Rejected:**
++  - B. Rename the function in AWS to `${local.prefix}-site-gate`: both environments need a deploy, and the distribution updates for some minutes.
++  - C. Defer the AWS rename to a follow-up.
++- **Source:** questions-round-01.md, Q7
++
++## Verified Another Way
++
++### `terraform plan` shows no change
++
++- **Question:** Should the spec use two test seams, with the `terraform plan` check under "Verified another way"?
++- **Decision:** Yes. Run `terraform plan -lock=false` in Staging and in Production by hand. Each plan must show no change. The check proves invariant 1, and the command needs the developer's AWS login.
++- **Why:** The real function runs only in CloudFront, so no automated test on the developer's machine can prove that CloudFront runs the same code.
++- **Rejected:** None.
++- **Source:** the seams check of `/forge:to-spec`
++
++## Builder's Discretion
++
++- **Test file:** `infra/tests/cloudfront-site-gate.test.ts`. Each package keeps its tests in `tests/`, and the test's name follows the function's file name.
++- **Test names:** the `describe` and `it` names stay as they are today, for invariant 2.
++- **Package scripts:** `test`, `lint` and `typecheck` only. The package has no `dev` and no `build`, so `pnpm dev` and `pnpm build` skip it.
++- **ESLint config:** a copy of `api/eslint.config.js`, with `.terraform` in `globalIgnores` instead of `dist`. The `.terraform/` folders hold downloaded providers.
++- **TypeScript config:** a copy of `api/tsconfig.json`, with `include` set to `tests` and `vitest.config.ts`.
++- **`infra/CLAUDE.md`:** add one line that says that `infra/` is also the workspace package `@to-do-list/infra`, for the function's test. Update the CloudFront Function row in the "where to find" table.
++- **Glossary:** no new term. "Site gate" is a file name, not a project term.
++- **Commits:** one commit for the move and the new package, and a second commit for the docs and the observation.
++
++Source: questions-round-02.md, Q1. The developer accepted every value. The developer also chose to write no ADR (questions-round-02.md, Q3).
++
++Everything else, the builder decides alone.
++
++## Ruling during implementation
++
++- **Ticket 01 keeps two commits.** `/forge:implement` squashes each ticket to one commit by default. The developer chose to keep the two commits of the "Commits" decision above (2026-11-30). Source: `rulings.md`.
+diff --git a/docs/planning/cloudfront-site-gate/questions-round-01.md b/docs/planning/cloudfront-site-gate/questions-round-01.md
+new file mode 100644
+index 0000000..bd84b11
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/questions-round-01.md
+@@ -0,0 +1,110 @@
++# Round 1 questions
++
++When you finish, tell Claude in chat that the answers are done.
++Write "yes" to accept the recommended answer.
++
++This round also asks two design questions (Q6 and Q7). Their answers don't depend on the scope answers, so asking them now saves a round.
++
++❓ **Q1** - **Outcome**: Is this the one sentence that says what is true when this ships?
++
++"The CloudFront Function's source is `infra/modules/app/cloudfront-site-gate.js`, next to `site.tf`, its test runs outside `api/`, and nothing in `api/` belongs to CloudFront."
++
++➡️ Yes.
++
++**Answer:**
++Yes
++
++---
++
++❓ **Q2** - **Smallest useful version**: Is this the least that delivers the outcome?
++
++1. Move `api/cloudfront-function/viewer-request.js` to `infra/modules/app/cloudfront-site-gate.js` with `git mv`, so that git keeps the file's history.
++2. Change the path in `templatefile()` in `aws_cloudfront_function.viewer_request` in `infra/modules/app/site.tf`.
++3. Move the test `api/tests/cloudfront-function/viewer-request.test.ts` out of `api/`, and make `pnpm test` and `pnpm verify` run it (Q6 decides where).
++4. Remove the folders `api/cloudfront-function/` and `api/tests/cloudfront-function/`.
++5. Remove the exception "and cloudfront-function/" from the `api/tests/` line in `docs/structure.md`. `CODING_STANDARDS.md` line 159 already says "`api/tests/` has the same folders as `api/src/`" with no exception, so `CODING_STANDARDS.md` needs no change.
++6. Update every other mention of the old path: `docs/structure.md` (the `site.tf` entry), `infra/CLAUDE.md` and the comments in the moved files.
++7. Remove the observation from `docs/planning/observations.md`.
++
++➡️ Yes.
++
++**Answer:**
++Yes
++
++---
++
++❓ **Q3** - **Out of scope**: Is this list right? This feature will not:
++
++- Change what the function does: the Staging Password check and the path rewrites stay the same.
++- Rename the function in AWS. Q7 asks about this separately.
++- Rename the Terraform address `aws_cloudfront_function.viewer_request`. A rename needs a `moved` block, and a later cleanup removes the `moved` block after every state applies it, as commit 5035be6 did for the KeyValueStore.
++- Change `event_type = "viewer-request"` in `site.tf`. That value is CloudFront's own name for the moment when the function runs, so it stays.
++- Edit old planning documents (`docs/planning/cloud-deployment/`, `docs/planning/prod-environment/` and others) that name the old path. They record history.
++
++➡️ Yes.
++
++**Answer:**
++Yes
++
++---
++
++❓ **Q4** - **Invariants**: Must the feature keep each of these unchanged? Add or remove items.
++
++1. The code that CloudFront runs. `templatefile()` in `site.tf` makes the same text from the moved file, so `terraform plan -lock=false` shows no change in Staging and in Production.
++2. Every test case in today's `viewer-request.test.ts` still runs and passes, with the same names: the three source checks and the path and password cases.
++3. The test still fills `${basic_auth_enabled}` the way `templatefile()` does, through its `renderTemplate` function.
++4. The API's bundle. The esbuild command in `api/package.json` (`bundle`) never included the function, and it still won't.
++5. `pnpm verify` and `pnpm check:dev-start` pass.
++
++➡️ Yes, keep all five.
++
++**Answer:**
++Yes
++
++---
++
++❓ **Q5** - **Extra rounds**: Should the session skip both extra rounds?
++
++- **Scenarios round: skip.** The feature adds no behavior. The test cases already exist, and invariant 2 keeps them.
++- **Prior art question: skip.** Q6 already names the closest existing code for the test's new home.
++
++➡️ Yes, skip both.
++
++**Answer:**
++Yes
++
++---
++
++❓ **Q6** - **Where does the test run?** Vitest is set up only in `api/` today: `api/vitest.config.ts` includes `tests/**/*.test.ts`, and `infra/` has no `package.json`. The root `pnpm test` runs `pnpm -r test`, so only workspace packages run tests. Also, `api/eslint.config.js` lints the function today. The function has an ESLint comment that names a `@typescript-eslint` rule, so the file needs a lint config with `typescript-eslint`.
++
++- **A.** Make `infra/` a workspace package, `@to-do-list/infra`. It gets its own `package.json` with `test`, `lint` and `typecheck` scripts, a `vitest.config.ts`, a `tsconfig.json` and an `eslint.config.js`, copied from `api/` and cut down. The dependencies come from the catalog (`vitest`, `eslint`, `typescript`, `typescript-eslint`, `@types/node`, `globals`), so no new library and no new version. Add `infra` to `packages` in `pnpm-workspace.yaml`.
++- **B.** Keep the test in `api/`'s Vitest run, but put the test file in `infra/`. Change `include` in `api/vitest.config.ts` to also take `../infra/**/*.test.ts`. This is small, but `api/` still runs and lints code that isn't the API's.
++- **C.** Rewrite the test for Node's own test runner (`node --test`), and run it from a root script. This needs no new package, but every assertion changes from Vitest's `expect` to `node:assert`.
++
++📏 **Scope:** Option A adds a new workspace package.
++   **Now:** The function and its test get a clear owner, with their own lint and test. The cost is about five small config files and one `pnpm install`.
++   **Follow-up:** Option B now, and A later, costs the same work twice.
++
++➡️ A. Q2 says that nothing in `api/` belongs to CloudFront, and only A meets that. Adding the package changes the lockfile, so the builder will ask you to stop `pnpm dev` before `pnpm install`.
++
++**Answer:**
++A
++
++---
++
++❓ **Q7** - **Should the function keep its AWS name `${local.prefix}-viewer-request`?** `site.tf` sets `name = "${local.prefix}-viewer-request"`. The AWS provider replaces a CloudFront Function when its name changes. So a new name means a new function, a change to the distribution and a delete of the old function, in Staging and in Production, through `pnpm deploy:staging` and `pnpm deploy:prod`.
++
++- **A.** Keep the AWS name. Invariant 1 holds, and no deploy is needed.
++- **B.** Rename the function in AWS to `${local.prefix}-site-gate`. Both environments need a deploy, and the distribution updates for some minutes.
++- **C.** Defer the AWS rename to a follow-up.
++
++📏 **Scope:** Option B adds a replacement of an AWS resource in two environments.
++   **Now:** The AWS console shows the same name as the file. The cost is two deploys, each with your yes.
++   **Follow-up:** The rename costs the same later, and the move doesn't make it harder.
++
++➡️ A. The AWS name is out of sight in daily work, and keeping it means that the move needs no deploy.
++
++**Answer:**
++A
++
++---
+diff --git a/docs/planning/cloudfront-site-gate/questions-round-02.md b/docs/planning/cloudfront-site-gate/questions-round-02.md
+new file mode 100644
+index 0000000..a510dc5
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/questions-round-02.md
+@@ -0,0 +1,54 @@
++# Round 2 questions
++
++When you finish, tell Claude in chat that the answers are done.
++Write "yes" to accept the recommended answer.
++
++This is the final round. The design tree has no open branch, so this round also holds the builder's discretion question, to save a round.
++
++❓ **Q1** - **Builder's discretion**: The builder decides these alone, with the values below. Do you want to set any of them yourself?
++
++- **Test file:** `infra/tests/cloudfront-site-gate.test.ts`. Each package keeps its tests in `tests/`, and the test's name follows the function's file name.
++- **Test names:** the `describe` and `it` names stay as they are today, for invariant 2.
++- **Package scripts:** `test`, `lint` and `typecheck` only. The package has no `dev` and no `build`, so `pnpm dev` and `pnpm build` skip it.
++- **ESLint config:** a copy of `api/eslint.config.js`, with `.terraform` in `globalIgnores` instead of `dist`. The `.terraform/` folders hold downloaded providers.
++- **TypeScript config:** a copy of `api/tsconfig.json`, with `include` set to `tests` and `vitest.config.ts`.
++- **`infra/CLAUDE.md`:** add one line that says that `infra/` is also the workspace package `@to-do-list/infra`, for the function's test. Update the CloudFront Function row in the "where to find" table.
++- **Glossary:** no new term. "Site gate" is a file name, not a project term.
++- **Commits:** one commit for the move and the new package, and a second commit for the docs and the observation.
++
++Everything else, the builder decides alone.
++
++➡️ Yes, keep all eight values.
++
++**Answer:**
++Yes
++
++---
++
++❓ **Q2** - **Shared-understanding summary**: Is this the shared understanding?
++
++**Outcome.** The CloudFront Function's source moves to `infra/modules/app/cloudfront-site-gate.js`, next to `site.tf`. Its test moves to `infra/tests/`, and nothing in `api/` belongs to CloudFront.
++
++**Main decisions.** `infra/` becomes the workspace package `@to-do-list/infra`, with its own Vitest, ESLint and TypeScript configs, and dependencies from the catalog. `pnpm test` and `pnpm verify` run the test from the new package. The function keeps its AWS name `${local.prefix}-viewer-request` and its Terraform address `aws_cloudfront_function.viewer_request`. So the move needs no deploy. The docs drop the `cloudfront-function/` exception in `api/tests/`, and the observation leaves `observations.md`.
++
++**Out of scope.** The function's behavior, the AWS name, the Terraform address, `event_type` and the old planning documents stay as they are.
++
++**Invariants.** CloudFront runs the same code, and `terraform plan -lock=false` shows no change in Staging and in Production. Every test case still runs with the same name, and the test still fills the template as `templatefile()` does. The API's bundle doesn't change. `pnpm verify` and `pnpm check:dev-start` pass.
++
++➡️ Yes.
++
++**Answer:**
++Yes
++
++---
++
++❓ **Q3** - **ADR candidates**: Should the session write no ADR?
++
++The only candidate is "`infra/` is a workspace package". A reader could find a `package.json` in a Terraform folder surprising. But the decision is easy to reverse, and `docs/structure.md` and `infra/CLAUDE.md` will explain it. Undoing the decision would mean moving the test again and removing five config files.
++
++➡️ Yes, write no ADR.
++
++**Answer:**
++Yes
++
++---
+diff --git a/docs/planning/cloudfront-site-gate/reviews/01/commits.txt b/docs/planning/cloudfront-site-gate/reviews/01/commits.txt
+new file mode 100644
+index 0000000..e8e2037
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/reviews/01/commits.txt
+@@ -0,0 +1,2 @@
++42e609e Update the docs for the moved CloudFront Function, and drop its observation
++e870b5a Move the CloudFront Function and its test to infra/, as the package @to-do-list/infra
+diff --git a/docs/planning/cloudfront-site-gate/reviews/01/diff.patch b/docs/planning/cloudfront-site-gate/reviews/01/diff.patch
+new file mode 100644
+index 0000000..8baa004
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/reviews/01/diff.patch
+@@ -0,0 +1,340 @@
++diff --git a/docs/agents/verification.md b/docs/agents/verification.md
++index adc1e83..9c34563 100644
++--- a/docs/agents/verification.md
+++++ b/docs/agents/verification.md
++@@ -7,7 +7,7 @@ How to check work in this repo before a commit and before a PR. When a skill say
++ Check only the files that the commit holds:
++ 
++ 1. Lint the committed files: `pnpm exec eslint <files>`. ESLint lints each file with its own package's config, so one command covers the root and every package. Leave out the files that ESLint doesn't lint, such as Markdown and JSON.
++-2. Type-check each package that holds a committed `.ts` or `.tsx` file: `pnpm --filter @to-do-list/<package> typecheck`, where `<package>` is `frontend`, `api`, `common` or `e2e`. TypeScript can't check single files with the package's settings, so this step checks the whole package. The root's own files are JavaScript and have no type check.
+++2. Type-check each package that holds a committed `.ts` or `.tsx` file: `pnpm --filter @to-do-list/<package> typecheck`, where `<package>` is `frontend`, `api`, `common`, `e2e` or `infra`. TypeScript can't check single files with the package's settings, so this step checks the whole package. The root's own files are JavaScript and have no type check.
++ 3. For each problem, either fix it, or tell the developer in chat why it can wait. Commit only after one of the two.
++ 
++ When the commit holds no file that ESLint or TypeScript checks, such as a commit of docs only, skip these steps.
++diff --git a/docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md b/docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md
++index 9a3bbaf..3b1ca04 100644
++--- a/docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md
+++++ b/docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md
++@@ -1,6 +1,6 @@
++ # 01 - Move the CloudFront Function and its test to `infra/`
++ 
++-**Status:** todo
+++**Status:** in-progress
++ **Blocked by:** None
++ **Model:** sonnet
++ **Skills:** None
++@@ -33,8 +33,10 @@ Do all eight steps of the spec's "Smallest useful version", in the two commits t
++ 
++ The spec has no scenario tables. This ticket proves both of the spec's rules:
++ 
++-- [ ] **The function behaves as before, for every request.** Every test case of today's test passes from the new package, with the same `describe` and `it` names.
++-- [ ] **The root test run includes the function's test.** The root `pnpm test` runs the moved test cases from `@to-do-list/infra`.
+++- [x] **The function behaves as before, for every request.** Every test case of today's test passes from the new package, with the same `describe` and `it` names.
+++  Test: `infra/tests/cloudfront-site-gate.test.ts` (all 29 cases, run by `pnpm --filter @to-do-list/infra test`)
+++- [x] **The root test run includes the function's test.** The root `pnpm test` runs the moved test cases from `@to-do-list/infra`.
+++  Test: `infra/tests/cloudfront-site-gate.test.ts::the CloudFront Function on the viewer request` (root `pnpm test` runs it from `@to-do-list/infra`)
++ 
++ ## Acceptance criteria
++ 
++@@ -48,4 +50,4 @@ The spec has no scenario tables. This ticket proves both of the spec's rules:
++ 
++ ## Notes
++ 
++-(Empty. `/forge:implement` adds notes here.)
+++Base: eafad67d0680c83fbeb3afeb35b01ccc5d38300f
++diff --git a/docs/planning/observations.md b/docs/planning/observations.md
++index 761e685..d6c2bb4 100644
++--- a/docs/planning/observations.md
+++++ b/docs/planning/observations.md
++@@ -10,11 +10,6 @@ Found: 04-api-through-cloudfront @ 35c2171
++ Axis: standards
++ Why deferred: the origin ids `"site-bucket"` and `"api"` each appear twice in `infra/modules/app/site.tf`; the pattern follows the existing code, and no behavior depends on it.
++ 
++-## The CloudFront Function lives in `api/` and has a name that says when it runs
++-Found: prod-environment, during `/forge:to-spec` @ 1a448d0
++-Axis: standards
++-Why deferred: the move is a separate feature, not part of Production. `api/cloudfront-function/viewer-request.js` has nothing to do with the API: it asks for the Staging Password and sends page paths to `index.html`, for the whole site. "Viewer request" is CloudFront's name for the moment when the function runs, not for what it does. The developer prefers `infra/modules/app/cloudfront-site-gate.js`, next to `site.tf`, which reads the file. The test in `api/tests/cloudfront-function/` moves with it and needs a way to run outside `api/`, where Vitest is set up today. The move also removes the exception to the rule "`api/tests/` has the same folders as `api/src/`" in `CODING_STANDARDS.md`, which `docs/structure.md` records.
++-
++ ## A git tag that contains `"` makes `/version.json` invalid JSON
++ Found: prod-environment, branch review @ c247ab9
++ Axis: spec
++diff --git a/docs/structure.md b/docs/structure.md
++index 4aab0d7..2ba6268 100644
++--- a/docs/structure.md
+++++ b/docs/structure.md
++@@ -317,12 +317,6 @@ to-do-list/
++ │   │               │                             such Todo
++ │   │               └── clear-completed-todos.ts  DELETE /api/todos?completed=true: deletes every Completed
++ │   │                                             Todo
++-│   ├── cloudfront-function/  code that runs in CloudFront, not in Lambda; not part of the bundle
++-│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): when
++-│   │                       basic_auth_enabled is on, answers 401 without the Staging Password from the
++-│   │                       KeyValueStore; then sends a page path without a file extension to
++-│   │                       /index.html, and passes /api/ paths and file paths on unchanged; Terraform
++-│   │                       fills ${basic_auth_enabled} with templatefile()
++ │   ├── dev/                the tools that run only on your machine, never in Lambda
++ │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
++ │   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, staging
++@@ -354,15 +348,10 @@ to-do-list/
++ │   │       │               The dev server doesn't restart when one changes
++ │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
++ │   │                       and clear-completed-todos-missing-query.json
++-│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/, and
++-│       │                   cloudfront-function/. No test
+++│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
++ │       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
++ │       ├── fixtures/
++ │       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
++-│       ├── cloudfront-function/
++-│       │   └── viewer-request.test.ts   the function's Staging Password check and path rewrites, run
++-│       │                     in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
++-│       │                     it, and a stand-in KeyValueStore
++ │       ├── database/
++ │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
++ │       │   │                 AWS rejects count as not logged in, other AWS errors don't
++@@ -435,12 +424,28 @@ to-do-list/
++ │       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
++ │                           lasts after a reload
++ │
++-└── infra/                  Terraform, one folder per separate configuration.
+++└── infra/                  Terraform, one folder per separate configuration, and the package
+++    │                       @to-do-list/infra for the CloudFront Function's test.
++     │                       Each has its own state and is planned and applied on its own.
++     │
++     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
++     │                       setting
++     │
+++    ├── package.json        the package @to-do-list/infra, for the CloudFront Function's test: its tools
+++    │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
+++    │                       test. It has no dev and no build
+++    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers tests/ and
+++    │                       vitest.config.ts, not the function's file
+++    ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
+++    │                       each test
+++    ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+++    │                       rules for .ts files, and Node globals; lints the function's file too, and
+++    │                       skips the .terraform/ folders
+++    ├── tests/
+++    │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
+++    │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
+++    │                       it, and a stand-in KeyValueStore
+++    │
++     ├── bootstrap/          the S3 bucket that holds the other configurations' state
++     │   ├── main.tf                 state kept in a local file, which git ignores
++     │   └── .terraform.lock.hcl     the exact provider versions this folder uses
++@@ -470,9 +475,15 @@ to-do-list/
++     │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
++     │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
++     │       │                       response); the CloudFront Function, made from
++-    │       │                       api/cloudfront-function/viewer-request.js on the viewer request; and
+++    │       │                       cloudfront-site-gate.js on the viewer request; and
++     │       │                       the empty KeyValueStore for the Staging Password, only when
++     │       │                       basic_auth_enabled is on
+++    │       ├── cloudfront-site-gate.js   the CloudFront Function (cloudfront-js-2.0), which runs in
+++    │       │                       CloudFront, not in Lambda: when basic_auth_enabled is on, answers 401
+++    │       │                       without the Staging Password from the KeyValueStore; then sends a page
+++    │       │                       path without a file extension to /index.html, and passes /api/ paths
+++    │       │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled}
+++    │       │                       with templatefile()
++     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
++     │       │                       its DNS validation record and the alias record to the distribution,
++     │       │                       in the existing zone, which Terraform only looks up
++diff --git a/eslint.config.js b/eslint.config.js
++index 45a032e..cc7bddb 100644
++--- a/eslint.config.js
+++++ b/eslint.config.js
++@@ -3,4 +3,4 @@ import { defineConfig, globalIgnores } from "eslint/config";
++ import { baseConfig } from "./eslint.config.base.js";
++ 
++ // The root's own files, such as eslint.config.base.js. Each package has its own eslint.config.js.
++-export default defineConfig([globalIgnores(["api", "common", "e2e", "frontend"]), baseConfig]);
+++export default defineConfig([globalIgnores(["api", "common", "e2e", "frontend", "infra"]), baseConfig]);
++diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
++index 4505529..6c29173 100644
++--- a/infra/CLAUDE.md
+++++ b/infra/CLAUDE.md
++@@ -2,6 +2,8 @@
++ 
++ A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
++ 
+++`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`).
+++
++ | Folder | Holds | State |
++ | --- | --- | --- |
++ | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
++@@ -27,7 +29,8 @@ A routing map for the Terraform code. Each folder below is a separate configurat
++ | Who can read the site bucket (only the distribution, through Origin Access Control) | `aws_s3_bucket_policy.site`, `aws_cloudfront_origin_access_control.site` in `site.tf` |
++ | The distribution: its origin, cache policy, viewer protocol policy and price class | `aws_cloudfront_distribution.site` in `site.tf` |
++ | The `/api/*` behavior (the API as a second origin, no caching, the same function) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
++-| The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+++| The CloudFront Function: its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+++| The CloudFront Function's code (the Staging Password check and the path rewrites) | `cloudfront-site-gate.js` in `modules/app/`; its test is `tests/cloudfront-site-gate.test.ts` |
++ | The KeyValueStore that holds the Staging Password (only when `basic_auth_enabled` is on) | `aws_cloudfront_key_value_store.password` in `site.tf` |
++ | The password check, and its KeyValueStore, on or off | `variable "basic_auth_enabled"` in `variables.tf` |
++ | The site's own domain and its Route 53 zone | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` and `envs/prod/main.tf` |
++diff --git a/infra/eslint.config.js b/infra/eslint.config.js
++new file mode 100644
++index 0000000..968db8b
++--- /dev/null
+++++ b/infra/eslint.config.js
++@@ -0,0 +1,26 @@
+++import { defineConfig, globalIgnores } from "eslint/config";
+++import globals from "globals";
+++import tseslint from "typescript-eslint";
+++
+++import { baseConfig } from "../eslint.config.base.js";
+++
+++export default defineConfig([
+++  globalIgnores(["**/.terraform"]),
+++  baseConfig,
+++  {
+++    files: ["**/*.{js,mjs,cjs,ts}"],
+++    extends: [tseslint.configs.recommendedTypeChecked],
+++    languageOptions: {
+++      globals: globals.node,
+++      parserOptions: {
+++        projectService: true,
+++        tsconfigRootDir: import.meta.dirname,
+++      },
+++    },
+++  },
+++  {
+++    // Plain JS files (this config) aren't in any tsconfig, so skip type-aware rules for them.
+++    files: ["**/*.{js,mjs,cjs}"],
+++    extends: [tseslint.configs.disableTypeChecked],
+++  },
+++]);
++diff --git a/api/cloudfront-function/viewer-request.js b/infra/modules/app/cloudfront-site-gate.js
++similarity index 100%
++rename from api/cloudfront-function/viewer-request.js
++rename to infra/modules/app/cloudfront-site-gate.js
++diff --git a/infra/modules/app/site.tf b/infra/modules/app/site.tf
++index 1db85d7..4b9a1e2 100644
++--- a/infra/modules/app/site.tf
+++++ b/infra/modules/app/site.tf
++@@ -66,7 +66,7 @@ resource "aws_cloudfront_function" "viewer_request" {
++   runtime = "cloudfront-js-2.0"
++   publish = true
++   # The function's test fills the same placeholder the same way.
++-  code = templatefile("${path.module}/../../../api/cloudfront-function/viewer-request.js", {
+++  code = templatefile("${path.module}/cloudfront-site-gate.js", {
++     basic_auth_enabled = var.basic_auth_enabled
++   })
++   # The function calls cf.kvs() with no ID, so it reads the one store associated here, if any.
++diff --git a/infra/package.json b/infra/package.json
++new file mode 100644
++index 0000000..bb1a53e
++--- /dev/null
+++++ b/infra/package.json
++@@ -0,0 +1,18 @@
+++{
+++  "name": "@to-do-list/infra",
+++  "private": true,
+++  "type": "module",
+++  "scripts": {
+++    "typecheck": "tsc",
+++    "lint": "eslint .",
+++    "test": "vitest run"
+++  },
+++  "devDependencies": {
+++    "@types/node": "catalog:",
+++    "eslint": "catalog:",
+++    "globals": "catalog:",
+++    "typescript": "catalog:",
+++    "typescript-eslint": "catalog:",
+++    "vitest": "catalog:"
+++  }
+++}
++diff --git a/api/tests/cloudfront-function/viewer-request.test.ts b/infra/tests/cloudfront-site-gate.test.ts
++similarity index 99%
++rename from api/tests/cloudfront-function/viewer-request.test.ts
++rename to infra/tests/cloudfront-site-gate.test.ts
++index 6e3acf3..641a071 100644
++--- a/api/tests/cloudfront-function/viewer-request.test.ts
+++++ b/infra/tests/cloudfront-site-gate.test.ts
++@@ -45,7 +45,7 @@ const storeThatFails: KeyValueStore = {
++   get: () => Promise.reject(new Error("The KeyValueStore can't be read")),
++ };
++ 
++-const functionSource = readFileSync(new URL("../../cloudfront-function/viewer-request.js", import.meta.url), "utf8");
+++const functionSource = readFileSync(new URL("../modules/app/cloudfront-site-gate.js", import.meta.url), "utf8");
++ 
++ // Fills the template as Terraform's templatefile() does: "$${" and "%%{" become "${" and "%{", and "${name}" becomes the
++ // variable's value. templatefile() fails on any other "${" or "%{", so this function throws on one too.
++diff --git a/infra/tsconfig.json b/infra/tsconfig.json
++new file mode 100644
++index 0000000..81c7bb2
++--- /dev/null
+++++ b/infra/tsconfig.json
++@@ -0,0 +1,10 @@
+++{
+++  "extends": "../tsconfig.base.json",
+++  "compilerOptions": {
+++    "module": "nodenext",
+++    "target": "esnext",
+++    "lib": ["esnext"],
+++    "types": ["node"]
+++  },
+++  "include": ["tests", "vitest.config.ts"]
+++}
++diff --git a/infra/vitest.config.ts b/infra/vitest.config.ts
++new file mode 100644
++index 0000000..6df2b66
++--- /dev/null
+++++ b/infra/vitest.config.ts
++@@ -0,0 +1,11 @@
+++import { defineConfig } from "vitest/config";
+++
+++export default defineConfig({
+++  test: {
+++    include: ["tests/**/*.test.ts"],
+++    // The tests run the CloudFront Function's code in a Node vm sandbox, so they run in Node.
+++    environment: "node",
+++    // Each test starts with empty mocks: no answer and no calls left over from the test before it.
+++    clearMocks: true,
+++  },
+++});
++diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
++index aec1a8d..42de5a9 100644
++--- a/pnpm-lock.yaml
+++++ b/pnpm-lock.yaml
++@@ -234,6 +234,27 @@ importers:
++         specifier: 'catalog:'
++         version: 5.1.2(@types/node@26.6.6)(jsdom@31.0.1)(vite@8.3.1(@types/node@26.6.6)(esbuild@0.28.2)(sass-embedded@1.105.0)(sass@1.105.0))
++ 
+++  infra:
+++    devDependencies:
+++      '@types/node':
+++        specifier: 'catalog:'
+++        version: 26.6.6
+++      eslint:
+++        specifier: 'catalog:'
+++        version: 10.11.0
+++      globals:
+++        specifier: 'catalog:'
+++        version: 17.12.0
+++      typescript:
+++        specifier: 'catalog:'
+++        version: 6.0.3
+++      typescript-eslint:
+++        specifier: 'catalog:'
+++        version: 8.70.1(eslint@10.11.0)(typescript@6.0.3)
+++      vitest:
+++        specifier: 'catalog:'
+++        version: 5.1.2(@types/node@26.6.6)(jsdom@31.0.1)(vite@8.3.1(@types/node@26.6.6)(esbuild@0.28.2)(sass-embedded@1.105.0)(sass@1.105.0))
+++
++ packages:
++ 
++   '@adobe/css-tools@4.5.0':
++diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
++index 6cbce17..bab4521 100644
++--- a/pnpm-workspace.yaml
+++++ b/pnpm-workspace.yaml
++@@ -4,6 +4,7 @@ packages:
++   - common
++   - e2e
++   - frontend
+++  - infra
++ 
++ # One version for each dependency that two or more packages list. Each package lists it as "catalog:".
++ # TypeScript is locked to one version, because its minor releases can bring new type errors.
+diff --git a/docs/planning/cloudfront-site-gate/reviews/01/files.txt b/docs/planning/cloudfront-site-gate/reviews/01/files.txt
+new file mode 100644
+index 0000000..3884028
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/reviews/01/files.txt
+@@ -0,0 +1,15 @@
++docs/agents/verification.md
++docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md
++docs/planning/observations.md
++docs/structure.md
++eslint.config.js
++infra/CLAUDE.md
++infra/eslint.config.js
++infra/modules/app/cloudfront-site-gate.js
++infra/modules/app/site.tf
++infra/package.json
++infra/tests/cloudfront-site-gate.test.ts
++infra/tsconfig.json
++infra/vitest.config.ts
++pnpm-lock.yaml
++pnpm-workspace.yaml
+diff --git a/docs/planning/cloudfront-site-gate/reviews/01/spec.md b/docs/planning/cloudfront-site-gate/reviews/01/spec.md
+new file mode 100644
+index 0000000..2b6011e
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/reviews/01/spec.md
+@@ -0,0 +1,22 @@
++# Spec review: ticket 01, move the CloudFront Function to infra/
++
++Axis: spec. Base: 90e98ee. Commits: e870b5a (move and package), 42e609e (docs and observation). These are the two commits that Builder's Discretion asks for.
++
++## Findings
++
++None.
++
++## What I checked
++
++- Steps 1 to 4: `git mv` keeps the history. The function source rename has 100% similarity. `site.tf:69` reads `${path.module}/cloudfront-site-gate.js` with the same `basic_auth_enabled` map. The function name, the Terraform address and `event_type` do not change. The old `api/` folders are gone.
++- Step 3, seam 2: the root `test` script is `pnpm -r test`, and `pnpm-workspace.yaml` lists `infra`. The root run therefore includes `@to-do-list/infra`'s `vitest run`.
++- Step 6: a search for `cloudfront-function` outside `docs/planning/` finds nothing.
++- Steps 5, 7 and 8: `docs/structure.md` drops the exception and lists the new package files. `observations.md` drops the entry.
++- Package files: `infra/eslint.config.js` is the API's config with `**/.terraform` in place of `dist`, so `.js` files get linted with the type-aware rules turned off. `infra/tsconfig.json` includes `tests` and `vitest.config.ts`. `infra/vitest.config.ts` matches the API's config. The package has only the `typecheck`, `lint` and `test` scripts. Every devDependency is `catalog:`.
++- Root ESLint ignores `infra`. `verification.md` lists `infra`. `infra/CLAUDE.md` adds the package line and updates the function row.
++- Testing criteria: the moved test changes only the `readFileSync` path (`infra/tests/cloudfront-site-gate.test.ts:48`). The `describe` and `it` names, `renderTemplate` and the literal expectations do not change. The named `describe` exists at line 121. The test is not tautological, and the seam does not change.
++
++## Not verifiable by reading
++
++- `terraform plan` shows no change. This check is manual, and the developer runs it.
++- `pnpm verify` and `pnpm check:dev-start` pass. The commit checks run.
+diff --git a/docs/planning/cloudfront-site-gate/reviews/01/stat.txt b/docs/planning/cloudfront-site-gate/reviews/01/stat.txt
+new file mode 100644
+index 0000000..af6c2dc
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/reviews/01/stat.txt
+@@ -0,0 +1,16 @@
++ docs/agents/verification.md                        |  2 +-
++ .../01-move-the-cloudfront-function-to-infra.md    | 10 +++---
++ docs/planning/observations.md                      |  5 ---
++ docs/structure.md                                  | 39 ++++++++++++++--------
++ eslint.config.js                                   |  2 +-
++ infra/CLAUDE.md                                    |  5 ++-
++ infra/eslint.config.js                             | 26 +++++++++++++++
++ .../modules/app/cloudfront-site-gate.js            |  0
++ infra/modules/app/site.tf                          |  2 +-
++ infra/package.json                                 | 18 ++++++++++
++ .../tests/cloudfront-site-gate.test.ts             |  2 +-
++ infra/tsconfig.json                                | 10 ++++++
++ infra/vitest.config.ts                             | 11 ++++++
++ pnpm-lock.yaml                                     | 21 ++++++++++++
++ pnpm-workspace.yaml                                |  1 +
++ 15 files changed, 126 insertions(+), 28 deletions(-)
+diff --git a/docs/planning/cloudfront-site-gate/rulings.md b/docs/planning/cloudfront-site-gate/rulings.md
+new file mode 100644
+index 0000000..358dad6
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/rulings.md
+@@ -0,0 +1,3 @@
++# Rulings
++
++- 01: The ticket keeps the spec's two commits (the move and the new package, then the docs and the observation), and `/forge:implement` doesn't squash it to one. Overrides: the `/forge:implement` Close step, which squashes each ticket to one commit. The spec stays as it is.
+diff --git a/docs/planning/cloudfront-site-gate/spec-review/report.md b/docs/planning/cloudfront-site-gate/spec-review/report.md
+new file mode 100644
+index 0000000..d7df9bc
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/spec-review/report.md
+@@ -0,0 +1,37 @@
++# Spec review report: cloudfront-site-gate
++
++## Round 1
++
++- **Clean:** no
++- **Reviewers:** a ran, b ran
++- **Cost:** 48,284 tokens (a 23,496, b 24,788)
++
++The two paraphrases agree. The spec has no Open Questions and no scenario tables.
++
++| Finding | Severity | Group | Outcome |
++| --- | --- | --- | --- |
++| b-F1: the root ESLint config doesn't ignore `infra` | Major | Fix | Implementation Decisions: the root ESLint config ignores `infra`. Source: the root `eslint.config.js` ignores every package, and `eslint.config.base.js` has no `typescript-eslint` rules. |
++| a-F1, b-F2: the lint coverage of the function file | Major | Fix | Implementation Decisions: the package's lint covers the function file with the same rules as in `api/` today. Source: `api/eslint.config.js` and the "copy of `api/eslint.config.js`" discretion entry. |
++| a-F2: the typecheck coverage of the function file | Major | Fix | Implementation Decisions: the typecheck doesn't cover the function file, as today. Source: `include` in `api/tsconfig.json`. |
++| a-F3: hard-coded package lists and the file map | Major | Fix (in part) | Scope step 7: add the new package's files to the file map. Source: the project's `CLAUDE.md`. The rest is contested: `scripts/check-infra.js` and `scripts/check-dev-start.js` hold no package list and no old path. |
++| b-F4: the old-path update has no done condition | Major | Fix | Scope step 6: a search for `cloudfront-function/` outside `docs/planning/` finds nothing. Source: Scope step 6 and the Out of scope line about planning documents. |
++| a-F4: the content of each commit | Major | Contest, as builder's discretion | The Commits discretion entry. Docs have no lint or type check. |
++| a-F5: how to observe the root test run | Major | Contest, as builder's discretion | The finding asks how to check a rule. Today's `describe` titles name no path. |
++| a-F6, b-F5: the dependency list and the lockfile | Major | Contest, as builder's discretion | "Everything else, the builder decides alone." The catalog fixes every version. `scripts/check-infra.js` runs `terraform init -backend=false`, which needs no AWS login. |
++| b-F3: the API's configs and the Vitest include | Major | Contest | `api/vitest.config.ts`, `api/tsconfig.json` and `api/eslint.config.js` don't name the old folders. The copied Vitest config includes only `tests/**/*.test.ts`, so `.terraform/` doesn't match. |
++
++## Round 2
++
++- **Clean:** yes
++- **Reviewers:** a ran, b ran
++- **Cost:** 51,766 tokens (a 26,484, b 25,282)
++
++Both reviewers reported no findings. The two paraphrases agree on every behavior.
++
++## Settled list
++
++- a-F3 (package lists in the check scripts): contested, `scripts/check-infra.js` and `scripts/check-dev-start.js` hold no package list and no old path.
++- a-F4 (the content of each commit): contested, the Commits entry in Builder's Discretion.
++- a-F5 (how to observe the root test run): contested, a question about how to check a rule is builder's discretion.
++- a-F6, b-F5 (the dependency list and the lockfile): contested, builder's discretion, and the catalog fixes every version.
++- b-F3 (the API's configs and the Vitest include): contested, the API's configs don't name the old folders.
+diff --git a/docs/planning/cloudfront-site-gate/spec-review/round-01/reviewer-a.md b/docs/planning/cloudfront-site-gate/spec-review/round-01/reviewer-a.md
+new file mode 100644
+index 0000000..313dac3
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/spec-review/round-01/reviewer-a.md
+@@ -0,0 +1,33 @@
++# Spec review: reviewer a
++
++Reviewer a returned this report in its final message and didn't write the file. The author copied the report here.
++
++## Paraphrase
++
++I would move `api/cloudfront-function/viewer-request.js` to `infra/modules/app/cloudfront-site-gate.js` with `git mv`. I would change the `templatefile()` path in `infra/modules/app/site.tf`. I would make `infra/` a pnpm workspace package, `@to-do-list/infra`, with `package.json` (scripts `test`, `lint` and `typecheck`), `vitest.config.ts`, `tsconfig.json` and `eslint.config.js`. I would move the test to `infra/tests/cloudfront-site-gate.test.ts` with the same `describe` and `it` names, and point it at the new file. I would delete the old `api/` folders. I would update `docs/structure.md`, `infra/CLAUDE.md` and the comments in the moved files, and remove the observation. The work goes in two commits. `terraform plan` must show no change in Staging and Production.
++
++## Findings
++
++### F1 - Major - Is the function file linted, and by which config?
++
++The spec doesn't say whether the new `infra/` lint must also lint `cloudfront-site-gate.js`, or whether the root `eslint .` covers `infra/`.
++
++### F2 - Major - Gaps in the `tsconfig` include and the file's JS type-checking
++
++The spec doesn't say whether the typecheck must cover the function file.
++
++### F3 - Major - Which `.tf` and root checks change?
++
++The spec doesn't say whether `check-infra.js` or `check:dev-start` refer to the old path or list the workspace packages, or whether `docs/structure.md` needs the new package files.
++
++### F4 - Major - Two commits, but the first one's check state is unstated
++
++The spec doesn't say which commit holds the comments in the moved files, or whether a doc check can fail on the first commit.
++
++### F5 - Major - The "same names" rule is not observable by a named seam
++
++Nothing says how to observe that the root `pnpm test` runs the new package, for example with `pnpm test:verbose`.
++
++### F6 - Major - Lockfile and CI effects of the new package are vague
++
++The spec doesn't list the `infra` package's dependencies, or its `private`, `type`, `engines` and `name` fields.
+diff --git a/docs/planning/cloudfront-site-gate/spec-review/round-01/reviewer-b.md b/docs/planning/cloudfront-site-gate/spec-review/round-01/reviewer-b.md
+new file mode 100644
+index 0000000..c5b50d3
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/spec-review/round-01/reviewer-b.md
+@@ -0,0 +1,37 @@
++# Spec review: reviewer b
++
++## Paraphrase
++
++I would move `api/cloudfront-function/viewer-request.js` to `infra/modules/app/cloudfront-site-gate.js` with `git mv`. I would update the `templatefile()` path in `site.tf`. I would make `infra/` a pnpm workspace package, `@to-do-list/infra`, with `package.json` (scripts `test`, `lint` and `typecheck`), `vitest.config.ts`, `tsconfig.json` and `eslint.config.js`. I would move the test to `infra/tests/cloudfront-site-gate.test.ts`, with the same case names and the same `renderTemplate`. I would delete the old folders in `api/` and update `docs/structure.md`, `infra/CLAUDE.md` and the file-map line about the API's tests. I would remove the observation about the move. I would make two commits. The function's AWS name and Terraform address stay the same. `terraform plan` must show no change.
++
++## Findings
++
++### F1 - Major - Root ESLint config is not mentioned
++
++- **Where:** Implementation Decisions (new package); Invariants 5.
++- **Problem:** The root `eslint.config.js` has `globalIgnores(["api", "common", "e2e", "frontend"])`, and root `pnpm lint` runs `eslint .`. The spec doesn't say to add `infra` to that list. Without it, the root run lints `infra/` with the base config only. That includes `cloudfront-site-gate.js`, which holds `${basic_auth_enabled}` placeholders, and it includes `.terraform/` folders. It also lints the package's own files a second time. The spec's "workspace file" step covers only `pnpm-workspace.yaml`.
++- **Why it matters:** One builder adds `infra` to the root ignores. Another doesn't, and `pnpm verify` fails or lints twice. The behavior of `pnpm lint` differs.
++
++### F2 - Major - Lint and typecheck coverage of the moved JS file is unspecified
++
++- **Where:** Builder's Discretion (ESLint and TypeScript config).
++- **Problem:** The api ESLint config applies the base rules to `**/*.{js,mjs,cjs,ts}`. The function source is a template, not valid plain JS in every case. The spec says nothing about whether the package's lint must cover `cloudfront-site-gate.js`, or ignore it, or whether the rule set stays as it was in `api/`. Today the file sits in `api/` and is linted by that config. The tsconfig `include` lists only `tests` and `vitest.config.ts`.
++- **Why it matters:** Builders will lint the file under different rules, or not at all. Lint coverage of the function changes without a stated decision.
++
++### F3 - Major - Test's source path and `.terraform` / cleanup details are open
++
++- **Where:** Scope step 4; Invariant 3.
++- **Problem:** "Remove the old function folder and the old test folder" is clear. But `api/tsconfig.json`, `api/eslint.config.js` and `api/vitest.config.ts` may name these folders (not verified). The spec doesn't say to check them. It also doesn't say how the `vitest.config.ts` in `infra/` finds tests (include pattern), for example whether it must avoid `.terraform/` folders that may hold JS or test files.
++- **Why it matters:** Seam 2 depends on the root run finding the test. The Vitest include and exclude rules decide that.
++
++### F4 - Major - "Update the comments in the moved files" has no target text
++
++- **Where:** Scope step 6.
++- **Problem:** The spec says to update the comments in the moved files, and the old path appears in the test (`../../cloudfront-function/viewer-request.js`, and likely in comments). No rule says what the comments must say. The new relative path from `infra/tests/` to `infra/modules/app/` is a decision the spec leaves out. Invariant 2 says that test names stay, but not the comments.
++- **Why it matters:** Minor drift between builders. It is a checkable item only if a grep for the old path is part of the done condition, and the spec doesn't say that. Planning docs are excluded, so the scope of that grep is unclear.
++
++### F5 - Major - The `pnpm-lock.yaml` and `pnpm install` effect is under-specified
++
++- **Where:** Implementation Decisions, dependencies.
++- **Problem:** The spec doesn't list which dependencies the package declares (`vitest`, `typescript`, `@types/node`, `eslint`, `globals`, `typescript-eslint`, maybe `@to-do-list/...`). It says they come "from the catalog" and are "cut down" from `api/`. A builder has to guess the exact list. The lockfile commit step is also unclear, since the two commits don't say which one holds `pnpm-lock.yaml`.
++- **Why it matters:** Different dependency lists mean different lockfiles and a different lint result. Also `check-infra.js` runs Terraform checks when `infra/` changes, so the verification needs AWS-free `terraform init`. The spec doesn't say whether that passes offline.
+diff --git a/docs/planning/cloudfront-site-gate/spec-review/round-02/reviewer-a.md b/docs/planning/cloudfront-site-gate/spec-review/round-02/reviewer-a.md
+new file mode 100644
+index 0000000..c0b5691
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/spec-review/round-02/reviewer-a.md
+@@ -0,0 +1,9 @@
++# Spec review: reviewer a
++
++## Paraphrase
++
++I would move the CloudFront Function with `git mv` to `infra/modules/app/cloudfront-site-gate.js` and change the `templatefile()` path in `site.tf`. I would make `infra/` the workspace package `@to-do-list/infra`. It gets a `package.json` with `test`, `lint` and `typecheck`, plus a `vitest.config.ts`, a `tsconfig.json` and an `eslint.config.js`, all copied from `api/` and cut down. It joins `pnpm-workspace.yaml`, and the root ESLint ignore list gets `infra`. I would move the test to `infra/tests/cloudfront-site-gate.test.ts` and change only the file path it reads. I would delete the old folders in `api/`, update the docs (file map, `infra/CLAUDE.md`, comments), and remove the observation. The AWS name and the Terraform address stay the same. `terraform plan` must show no change. I would commit twice.
++
++## Findings
++
++None
+diff --git a/docs/planning/cloudfront-site-gate/spec-review/round-02/reviewer-b.md b/docs/planning/cloudfront-site-gate/spec-review/round-02/reviewer-b.md
+new file mode 100644
+index 0000000..a160ec2
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/spec-review/round-02/reviewer-b.md
+@@ -0,0 +1,9 @@
++# Spec review: reviewer b
++
++## Paraphrase
++
++I would git mv the CloudFront Function source to infra/modules/app/cloudfront-site-gate.js and point the templatefile() call in site.tf at it. I would turn infra/ into the workspace package @to-do-list/infra, with test, lint and typecheck scripts and copies of api's vitest, tsconfig and eslint configs, cut down. I would add infra to pnpm-workspace.yaml and to the root ESLint ignores. I would move the test to infra/tests/cloudfront-site-gate.test.ts with the same cases, names and renderTemplate. I would delete the old api folders. I would update docs/structure.md and infra/CLAUDE.md, and remove the observation. The result is two commits. terraform plan must show no change. The AWS name and the Terraform address stay.
++
++## Findings
++
++None
+diff --git a/docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md b/docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md
+new file mode 100644
+index 0000000..ac4a466
+--- /dev/null
++++ b/docs/planning/cloudfront-site-gate/tickets/01-move-the-cloudfront-function-to-infra.md
+@@ -0,0 +1,63 @@
++# 01 - Move the CloudFront Function and its test to `infra/`
++
++**Status:** done
++**Blocked by:** None
++**Model:** sonnet
++**Skills:** None
++**Pattern:** `api/package.json`, `api/vitest.config.ts`, `api/tsconfig.json` and `api/eslint.config.js`: copy the `test`, `lint` and `typecheck` scripts, the Vitest config, the TypeScript config and the ESLint config, and cut them down as the spec's Builder's Discretion says. Don't copy the `dev`, `build`, `bundle`, `invoke` or database scripts, the runtime dependencies, or `dist` in the ESLint ignores.
++
++## What to build
++
++The CloudFront Function's source leaves `api/` and lives next to the Terraform that deploys the function, under the name `cloudfront-site-gate.js`. The function's test leaves `api/` too, and runs from the new workspace package `@to-do-list/infra`. The root `pnpm test` and `pnpm verify` run the test. CloudFront runs the same code as before, so the move needs no deploy. The docs name the new paths, and the observation about the move leaves the observations file.
++
++Do all eight steps of the spec's "Smallest useful version", in the two commits that the spec's Builder's Discretion names.
++
++## Seam under test
++
++- **Seam 1:** the filled function source, run in a Node `vm` sandbox. The moved test already drives the function there.
++- **Seam 2:** the root `pnpm test`, and `pnpm verify`. The root run must include the moved test.
++
++## Do not
++
++- Don't change what the function does. The Staging Password check and the path rewrites stay the same.
++- Don't rename the function in AWS. The function keeps the AWS name `${local.prefix}-viewer-request`.
++- Don't rename the Terraform address `aws_cloudfront_function.viewer_request`.
++- Don't change the `event_type` value `viewer-request` in the Terraform.
++- Don't edit old planning documents that name the old path.
++- Don't keep the test in the API's Vitest run with the test file in `infra/`.
++- Don't rewrite the test for Node's own test runner.
++- Don't add a new library or a new version. Every dependency of the new package comes from the catalog.
++- Keep the spec's five invariants. CloudFront runs the same code, and every test case keeps its name. The test keeps the same `renderTemplate` fill, and the API bundle stays the same. `pnpm verify` and `pnpm check:dev-start` pass.
++
++## Testing acceptance criteria
++
++The spec has no scenario tables. This ticket proves both of the spec's rules:
++
++- [x] **The function behaves as before, for every request.** Every test case of today's test passes from the new package, with the same `describe` and `it` names.
++  Test: `infra/tests/cloudfront-site-gate.test.ts` (all 29 cases, run by `pnpm --filter @to-do-list/infra test`)
++- [x] **The root test run includes the function's test.** The root `pnpm test` runs the moved test cases from `@to-do-list/infra`.
++  Test: `infra/tests/cloudfront-site-gate.test.ts::the CloudFront Function on the viewer request` (root `pnpm test` runs it from `@to-do-list/infra`)
++
++## Acceptance criteria
++
++- [x] No file outside `docs/planning/` names `cloudfront-function/`.
++- [x] The root ESLint config ignores `infra`, and the package's own lint covers the function file.
++- [x] The file map lists the new package's files, and no longer has the "and cloudfront-function/" exception.
++- [x] The verification guide lists `infra` among the packages that the per-commit type check names. The guide lists the packages by name today, and the new package's tests are TypeScript.
++- [x] The commit checks in the verification guide pass before each commit.
++- [x] `pnpm verify` and `pnpm check:dev-start` pass. Ask the developer to stop `pnpm dev` first, because `pnpm install` and the dev-server check need the developer's server stopped.
++- [ ] **Verified another way:** the developer runs `terraform plan -lock=false` in Staging and in Production. Each plan shows no change.
++
++## Notes
++
++Base: eafad67d0680c83fbeb3afeb35b01ccc5d38300f
++
++Review (round 0): Standards and Spec both reported no findings. No blocking finding, no accepted finding, 0 deferred. Spec report: `reviews/01/spec.md`. Standards wrote no report, because it had nothing to report.
++
++Builder deviation: `infra/eslint.config.js` ignores `**/.terraform`, not the bare `.terraform` of `decisions.md`. The `.terraform/` folders sit under `modules/` and `envs/`, and the bare pattern matches only at the config root. The reviewers accepted the deviation.
++
++Checks: the commit checks passed. `pnpm verify` and `pnpm check:dev-start` passed on 2026-11-30, with the developer's `pnpm dev` stopped.
++
++Close: the ticket keeps two commits, `e870b5a` and the docs commit, and isn't squashed. The developer ruled this (see `rulings.md`).
++
++Open: the developer still runs `terraform plan -lock=false` in Staging and in Production. Each plan must show no change. The last criterion stays unticked until then.
+diff --git a/docs/planning/observations.md b/docs/planning/observations.md
+index 761e685..d6c2bb4 100644
+--- a/docs/planning/observations.md
++++ b/docs/planning/observations.md
+@@ -10,11 +10,6 @@ Found: 04-api-through-cloudfront @ 35c2171
+ Axis: standards
+ Why deferred: the origin ids `"site-bucket"` and `"api"` each appear twice in `infra/modules/app/site.tf`; the pattern follows the existing code, and no behavior depends on it.
+ 
+-## The CloudFront Function lives in `api/` and has a name that says when it runs
+-Found: prod-environment, during `/forge:to-spec` @ 1a448d0
+-Axis: standards
+-Why deferred: the move is a separate feature, not part of Production. `api/cloudfront-function/viewer-request.js` has nothing to do with the API: it asks for the Staging Password and sends page paths to `index.html`, for the whole site. "Viewer request" is CloudFront's name for the moment when the function runs, not for what it does. The developer prefers `infra/modules/app/cloudfront-site-gate.js`, next to `site.tf`, which reads the file. The test in `api/tests/cloudfront-function/` moves with it and needs a way to run outside `api/`, where Vitest is set up today. The move also removes the exception to the rule "`api/tests/` has the same folders as `api/src/`" in `CODING_STANDARDS.md`, which `docs/structure.md` records.
+-
+ ## A git tag that contains `"` makes `/version.json` invalid JSON
+ Found: prod-environment, branch review @ c247ab9
+ Axis: spec
+diff --git a/docs/structure.md b/docs/structure.md
+index 4aab0d7..2ba6268 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -317,12 +317,6 @@ to-do-list/
+ │   │               │                             such Todo
+ │   │               └── clear-completed-todos.ts  DELETE /api/todos?completed=true: deletes every Completed
+ │   │                                             Todo
+-│   ├── cloudfront-function/  code that runs in CloudFront, not in Lambda; not part of the bundle
+-│   │   └── viewer-request.js  the CloudFront Function on the viewer request (cloudfront-js-2.0): when
+-│   │                       basic_auth_enabled is on, answers 401 without the Staging Password from the
+-│   │                       KeyValueStore; then sends a page path without a file extension to
+-│   │                       /index.html, and passes /api/ paths and file paths on unchanged; Terraform
+-│   │                       fills ${basic_auth_enabled} with templatefile()
+ │   ├── dev/                the tools that run only on your machine, never in Lambda
+ │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
+ │   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, staging
+@@ -354,15 +348,10 @@ to-do-list/
+ │   │       │               The dev server doesn't restart when one changes
+ │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
+ │   │                       and clear-completed-todos-missing-query.json
+-│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/, and
+-│       │                   cloudfront-function/. No test
++│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
+ │       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
+ │       ├── fixtures/
+ │       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
+-│       ├── cloudfront-function/
+-│       │   └── viewer-request.test.ts   the function's Staging Password check and path rewrites, run
+-│       │                     in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
+-│       │                     it, and a stand-in KeyValueStore
+ │       ├── database/
+ │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
+ │       │   │                 AWS rejects count as not logged in, other AWS errors don't
+@@ -435,12 +424,28 @@ to-do-list/
+ │       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
+ │                           lasts after a reload
+ │
+-└── infra/                  Terraform, one folder per separate configuration.
++└── infra/                  Terraform, one folder per separate configuration, and the package
++    │                       @to-do-list/infra for the CloudFront Function's test.
+     │                       Each has its own state and is planned and applied on its own.
+     │
+     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
+     │                       setting
+     │
++    ├── package.json        the package @to-do-list/infra, for the CloudFront Function's test: its tools
++    │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
++    │                       test. It has no dev and no build
++    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers tests/ and
++    │                       vitest.config.ts, not the function's file
++    ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
++    │                       each test
++    ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
++    │                       rules for .ts files, and Node globals; lints the function's file too, and
++    │                       skips the .terraform/ folders
++    ├── tests/
++    │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
++    │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
++    │                       it, and a stand-in KeyValueStore
++    │
+     ├── bootstrap/          the S3 bucket that holds the other configurations' state
+     │   ├── main.tf                 state kept in a local file, which git ignores
+     │   └── .terraform.lock.hcl     the exact provider versions this folder uses
+@@ -470,9 +475,15 @@ to-do-list/
+     │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
+     │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
+     │       │                       response); the CloudFront Function, made from
+-    │       │                       api/cloudfront-function/viewer-request.js on the viewer request; and
++    │       │                       cloudfront-site-gate.js on the viewer request; and
+     │       │                       the empty KeyValueStore for the Staging Password, only when
+     │       │                       basic_auth_enabled is on
++    │       ├── cloudfront-site-gate.js   the CloudFront Function (cloudfront-js-2.0), which runs in
++    │       │                       CloudFront, not in Lambda: when basic_auth_enabled is on, answers 401
++    │       │                       without the Staging Password from the KeyValueStore; then sends a page
++    │       │                       path without a file extension to /index.html, and passes /api/ paths
++    │       │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled}
++    │       │                       with templatefile()
+     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
+     │       │                       its DNS validation record and the alias record to the distribution,
+     │       │                       in the existing zone, which Terraform only looks up
+diff --git a/eslint.config.js b/eslint.config.js
+index 45a032e..cc7bddb 100644
+--- a/eslint.config.js
++++ b/eslint.config.js
+@@ -3,4 +3,4 @@ import { defineConfig, globalIgnores } from "eslint/config";
+ import { baseConfig } from "./eslint.config.base.js";
+ 
+ // The root's own files, such as eslint.config.base.js. Each package has its own eslint.config.js.
+-export default defineConfig([globalIgnores(["api", "common", "e2e", "frontend"]), baseConfig]);
++export default defineConfig([globalIgnores(["api", "common", "e2e", "frontend", "infra"]), baseConfig]);
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index 4505529..6c29173 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -2,6 +2,8 @@
+ 
+ A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
+ 
++`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`).
++
+ | Folder | Holds | State |
+ | --- | --- | --- |
+ | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
+@@ -27,7 +29,8 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | Who can read the site bucket (only the distribution, through Origin Access Control) | `aws_s3_bucket_policy.site`, `aws_cloudfront_origin_access_control.site` in `site.tf` |
+ | The distribution: its origin, cache policy, viewer protocol policy and price class | `aws_cloudfront_distribution.site` in `site.tf` |
+ | The `/api/*` behavior (the API as a second origin, no caching, the same function) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
+-| The CloudFront Function: its source file, its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
++| The CloudFront Function: its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
++| The CloudFront Function's code (the Staging Password check and the path rewrites) | `cloudfront-site-gate.js` in `modules/app/`; its test is `tests/cloudfront-site-gate.test.ts` |
+ | The KeyValueStore that holds the Staging Password (only when `basic_auth_enabled` is on) | `aws_cloudfront_key_value_store.password` in `site.tf` |
+ | The password check, and its KeyValueStore, on or off | `variable "basic_auth_enabled"` in `variables.tf` |
+ | The site's own domain and its Route 53 zone | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` and `envs/prod/main.tf` |
+diff --git a/infra/eslint.config.js b/infra/eslint.config.js
+new file mode 100644
+index 0000000..968db8b
+--- /dev/null
++++ b/infra/eslint.config.js
+@@ -0,0 +1,26 @@
++import { defineConfig, globalIgnores } from "eslint/config";
++import globals from "globals";
++import tseslint from "typescript-eslint";
++
++import { baseConfig } from "../eslint.config.base.js";
++
++export default defineConfig([
++  globalIgnores(["**/.terraform"]),
++  baseConfig,
++  {
++    files: ["**/*.{js,mjs,cjs,ts}"],
++    extends: [tseslint.configs.recommendedTypeChecked],
++    languageOptions: {
++      globals: globals.node,
++      parserOptions: {
++        projectService: true,
++        tsconfigRootDir: import.meta.dirname,
++      },
++    },
++  },
++  {
++    // Plain JS files (this config) aren't in any tsconfig, so skip type-aware rules for them.
++    files: ["**/*.{js,mjs,cjs}"],
++    extends: [tseslint.configs.disableTypeChecked],
++  },
++]);
+diff --git a/api/cloudfront-function/viewer-request.js b/infra/modules/app/cloudfront-site-gate.js
+similarity index 100%
+rename from api/cloudfront-function/viewer-request.js
+rename to infra/modules/app/cloudfront-site-gate.js
+diff --git a/infra/modules/app/site.tf b/infra/modules/app/site.tf
+index 1db85d7..4b9a1e2 100644
+--- a/infra/modules/app/site.tf
++++ b/infra/modules/app/site.tf
+@@ -66,7 +66,7 @@ resource "aws_cloudfront_function" "viewer_request" {
+   runtime = "cloudfront-js-2.0"
+   publish = true
+   # The function's test fills the same placeholder the same way.
+-  code = templatefile("${path.module}/../../../api/cloudfront-function/viewer-request.js", {
++  code = templatefile("${path.module}/cloudfront-site-gate.js", {
+     basic_auth_enabled = var.basic_auth_enabled
+   })
+   # The function calls cf.kvs() with no ID, so it reads the one store associated here, if any.
+diff --git a/infra/package.json b/infra/package.json
+new file mode 100644
+index 0000000..bb1a53e
+--- /dev/null
++++ b/infra/package.json
+@@ -0,0 +1,18 @@
++{
++  "name": "@to-do-list/infra",
++  "private": true,
++  "type": "module",
++  "scripts": {
++    "typecheck": "tsc",
++    "lint": "eslint .",
++    "test": "vitest run"
++  },
++  "devDependencies": {
++    "@types/node": "catalog:",
++    "eslint": "catalog:",
++    "globals": "catalog:",
++    "typescript": "catalog:",
++    "typescript-eslint": "catalog:",
++    "vitest": "catalog:"
++  }
++}
+diff --git a/api/tests/cloudfront-function/viewer-request.test.ts b/infra/tests/cloudfront-site-gate.test.ts
+similarity index 99%
+rename from api/tests/cloudfront-function/viewer-request.test.ts
+rename to infra/tests/cloudfront-site-gate.test.ts
+index 6e3acf3..641a071 100644
+--- a/api/tests/cloudfront-function/viewer-request.test.ts
++++ b/infra/tests/cloudfront-site-gate.test.ts
+@@ -45,7 +45,7 @@ const storeThatFails: KeyValueStore = {
+   get: () => Promise.reject(new Error("The KeyValueStore can't be read")),
+ };
+ 
+-const functionSource = readFileSync(new URL("../../cloudfront-function/viewer-request.js", import.meta.url), "utf8");
++const functionSource = readFileSync(new URL("../modules/app/cloudfront-site-gate.js", import.meta.url), "utf8");
+ 
+ // Fills the template as Terraform's templatefile() does: "$${" and "%%{" become "${" and "%{", and "${name}" becomes the
+ // variable's value. templatefile() fails on any other "${" or "%{", so this function throws on one too.
+diff --git a/infra/tsconfig.json b/infra/tsconfig.json
+new file mode 100644
+index 0000000..81c7bb2
+--- /dev/null
++++ b/infra/tsconfig.json
+@@ -0,0 +1,10 @@
++{
++  "extends": "../tsconfig.base.json",
++  "compilerOptions": {
++    "module": "nodenext",
++    "target": "esnext",
++    "lib": ["esnext"],
++    "types": ["node"]
++  },
++  "include": ["tests", "vitest.config.ts"]
++}
+diff --git a/infra/vitest.config.ts b/infra/vitest.config.ts
+new file mode 100644
+index 0000000..6df2b66
+--- /dev/null
++++ b/infra/vitest.config.ts
+@@ -0,0 +1,11 @@
++import { defineConfig } from "vitest/config";
++
++export default defineConfig({
++  test: {
++    include: ["tests/**/*.test.ts"],
++    // The tests run the CloudFront Function's code in a Node vm sandbox, so they run in Node.
++    environment: "node",
++    // Each test starts with empty mocks: no answer and no calls left over from the test before it.
++    clearMocks: true,
++  },
++});
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index aec1a8d..42de5a9 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -234,6 +234,27 @@ importers:
+         specifier: 'catalog:'
+         version: 5.1.2(@types/node@26.6.6)(jsdom@31.0.1)(vite@8.3.1(@types/node@26.6.6)(esbuild@0.28.2)(sass-embedded@1.105.0)(sass@1.105.0))
+ 
++  infra:
++    devDependencies:
++      '@types/node':
++        specifier: 'catalog:'
++        version: 26.6.6
++      eslint:
++        specifier: 'catalog:'
++        version: 10.11.0
++      globals:
++        specifier: 'catalog:'
++        version: 17.12.0
++      typescript:
++        specifier: 'catalog:'
++        version: 6.0.3
++      typescript-eslint:
++        specifier: 'catalog:'
++        version: 8.70.1(eslint@10.11.0)(typescript@6.0.3)
++      vitest:
++        specifier: 'catalog:'
++        version: 5.1.2(@types/node@26.6.6)(jsdom@31.0.1)(vite@8.3.1(@types/node@26.6.6)(esbuild@0.28.2)(sass-embedded@1.105.0)(sass@1.105.0))
++
+ packages:
+ 
+   '@adobe/css-tools@4.5.0':
+diff --git a/pnpm-workspace.yaml b/pnpm-workspace.yaml
+index 6cbce17..bab4521 100644
+--- a/pnpm-workspace.yaml
++++ b/pnpm-workspace.yaml
+@@ -4,6 +4,7 @@ packages:
+   - common
+   - e2e
+   - frontend
++  - infra
+ 
+ # One version for each dependency that two or more packages list. Each package lists it as "catalog:".
+ # TypeScript is locked to one version, because its minor releases can bring new type errors.
