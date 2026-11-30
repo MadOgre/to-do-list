@@ -46,9 +46,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
-      # verbose lists every test in the log, and github-actions annotates each failed test. A --reporter option replaces
-      # Vitest's default list, which holds github-actions in CI, so the command names both.
-      - run: pnpm test --reporter=verbose --reporter=github-actions
+      # verbose lists every test, and github-actions annotates each failed test. A --reporter option replaces Vitest's
+      # default list, so the command names both. pnpm test runs pnpm -r test, and --reporter-hide-prefix drops the
+      # "<package> test: " prefix, which would hide each ::error line from GitHub.
+      - run: pnpm -r --reporter-hide-prefix test --reporter=verbose --reporter=github-actions
 
   terraform:
     runs-on: ubuntu-latest
