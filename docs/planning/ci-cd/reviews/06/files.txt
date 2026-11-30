@@ -1,0 +1,9 @@
+.github/workflows/deploy-staging.yml
+.github/workflows/promote.yml
+docs/ci-cd.md
+docs/structure.md
+infra/CLAUDE.md
+infra/account/main.tf
+infra/deploy-decision/decide-promote.ts
+infra/deploy-decision/deploy-decision.ts
+infra/tests/deploy-decision.test.ts

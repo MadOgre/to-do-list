@@ -1,0 +1,10 @@
+6d2a8d5 Add Rollback with "One release back" to the Production Tag before the one Production runs
+883250f Add Rollback to the Production Tag in the text field with "The tag below"
+4971b27 Put the next Production Tag on each Promoted commit with none
+463f5c9 Add Promote of Staging's commit to Production and its OIDC role
+d2316ca Skip a Staging deploy whose commit isn't the newest master
+ac87251 Add the Staging deploy workflow and its OIDC role
+cfd51f2 Add the ruleset on master and its setup step
+4f34bde Add the PR Checks workflow
+98190d8 Add the guard on pnpm deploy:prod
+510268b Add planning docs for ci-cd

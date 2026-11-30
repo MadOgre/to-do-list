@@ -1,0 +1,303 @@
+diff --git a/.github/workflows/promote.yml b/.github/workflows/promote.yml
+index c7d8033..0545c7b 100644
+--- a/.github/workflows/promote.yml
++++ b/.github/workflows/promote.yml
+@@ -1,4 +1,5 @@
+-# The Run workflow button deploys the commit that Staging runs to Production with pnpm deploy:prod. See docs/ci-cd.md.
++# The Run workflow button deploys the commit that Staging runs to Production with pnpm deploy:prod, or does a Rollback
++# to the commit of an earlier Production Tag. See docs/ci-cd.md.
+ name: Promote
+ run-name: "Promote: ${{ inputs.what_to_deploy }}"
+ 
+@@ -10,7 +11,13 @@ on:
+         type: choice
+         options:
+           - Staging's commit
++          - The tag below
+         default: Staging's commit
++      tag:
++        description: The Production Tag for "The tag below", such as prod-2026-12-01-1
++        type: string
++        required: false
++        default: ""
+ 
+ # One Production deploy at a time; the running deploy is never cancelled.
+ concurrency:
+@@ -44,12 +51,13 @@ jobs:
+         run: node infra/deploy-decision/decide-promote.ts
+         env:
+           CHOICE: ${{ inputs.what_to_deploy }}
++          TAG_TEXT: ${{ inputs.tag }}
+           GITHUB_TOKEN: ${{ github.token }}
+       - run: git checkout --detach "$COMMIT"
+         env:
+           COMMIT: ${{ steps.decision.outputs.commit }}
+       # The next Production Tag, on the runner only, so git describe in pnpm deploy:prod shows it in /version.json.
+-      # An empty new_tag means the commit already has its Production Tag.
++      # An empty new_tag means the commit already has its Production Tag, as in each Rollback.
+       - name: Create the Production Tag
+         if: steps.decision.outputs.new_tag != ''
+         run: >-
+diff --git a/docs/ci-cd.md b/docs/ci-cd.md
+index 353eb3a..3224dac 100644
+--- a/docs/ci-cd.md
++++ b/docs/ci-cd.md
+@@ -88,14 +88,18 @@ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` p
+ 
+ ## Promote
+ 
+-`.github/workflows/promote.yml` deploys the commit that Staging runs to Production. To start it, open the **Actions** tab, choose **Promote**, and click **Run workflow**. The form has the drop-down "What to deploy", with one choice today: "Staging's commit". The run's title in the Actions tab is "Promote: `<choice>`".
++`.github/workflows/promote.yml` deploys the commit that Staging runs to Production, or does a Rollback to an earlier Production Tag. To start it, open the **Actions** tab, choose **Promote**, and click **Run workflow**. The form has the drop-down "What to deploy", with two choices today: "Staging's commit" (the default) and "The tag below". A text field under the drop-down holds the Production Tag for "The tag below". The run's title in the Actions tab is "Promote: `<choice>`".
+ 
+ - **Staging's commit.** Before the AWS login, the job reads the runs of the Staging deploy through the GitHub API, newest first. A cancelled run and a run that skipped (a re-run of an old commit) don't count. The job deploys the commit of the last Staging deploy that passed, even when a newer one still runs. The run's summary then says that a newer Staging deploy was still running.
+-- **Refusals.** The run fails before it reaches AWS, in three cases, checked in this order. Only the first one that is true shows:
++- **Refusals.** The run fails before it reaches AWS, in four cases, checked in this order. Only the first one that is true shows:
++  - The text field isn't empty: "The text field is only for The tag below. Empty the field, or choose The tag below."
+   - The newest finished Staging deploy failed: "The newest Staging deploy, for d4d4d4d, failed. Fix Staging first, or choose The tag below."
+   - No Staging deploy ever passed: "No Staging deploy has passed yet."
+   - Production already runs that commit: "Production already runs c3c3c3c (prod-2026-12-01-1)." The job reads what Production runs from `https://todos.msemko.com/version.json`. When the file can't be read, the job skips this check, deploys, and says so in the run's summary.
+-- **A fresh build.** The job checks out the commit, runs `pnpm install --frozen-lockfile`, and runs `pnpm deploy:prod`, with `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`. The script builds again, so nothing comes from the Staging deploy's files. The guard in the script checks that the commit is part of `origin/master`, so the workflow has no second guard.
++- **The tag below: a Rollback.** To go back to an earlier release, choose "The tag below", and type its Production Tag, such as `prod-2026-12-01-1`, in the text field. The Production Tags are on the repo's **Tags** page, and `git tag --list "prod-*"` lists them on the laptop. The job deploys the tag's commit, and `/version.json` then shows that tag. A Rollback creates no tag, and Staging doesn't change. A Rollback to the tag that Production already runs deploys that tag again: the refusal "Production already runs …" belongs to "Staging's commit" only. The run fails before it reaches AWS in two cases:
++  - The text field is empty: "Type a Production Tag in the text field."
++  - The text isn't a Production Tag: "v1.0 isn't a Production Tag."
++- **A fresh build.** The job checks out the commit, runs `pnpm install --frozen-lockfile`, and runs `pnpm deploy:prod`, with `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`. The script builds again, so nothing comes from the Staging deploy's files, and a Rollback works for a tag of any age. The guard in the script checks that the commit is part of `origin/master`, so the workflow has no second guard.
+ - **The Production Tag.** When the commit has no Production Tag, the job creates the next one on the runner before `pnpm deploy:prod`, so `/version.json` shows the new tag. The name is `prod-<date>-<number>`, such as `prod-2026-12-03-1`. The date is the UTC date, and the number counts the Promotes of that day, from 1. The tag is an annotated tag by `github-actions[bot]`, with the message "Promoted by run `<run number>`: `<run URL>`". The job pushes the tag only after the deploy passes, so a failed Promote pushes no tag. When the commit already has a Production Tag, the job creates no new tag, and `/version.json` shows the existing tag. The tag is only a record: no workflow starts on a tag.
+ - **A failed tag push.** When the deploy passes but the tag push fails, the run is red. Production then runs the commit, and `/version.json` shows the new tag, but GitHub doesn't have the tag. The run's summary gives the two commands that fix the tag by hand, such as:
+ 
+@@ -105,7 +109,7 @@ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` p
+   ```
+ 
+   Copy the commands from the summary, which has the real values, and run them on the laptop. A push of a Production Tag waits for your yes, as the project `CLAUDE.md` says. Push the tag before the next Promote. Without the tag on GitHub, Promote doesn't see that Production already runs the commit, and puts a second tag on it.
+-- **One Production deploy at a time.** A second click waits, and shows "Waiting". A running deploy is never cancelled.
++- **One Production deploy at a time.** Promote and Rollback share one queue. A second click waits, and shows "Waiting". A third click while the second waits cancels the second, and waits in its place. A running deploy is never cancelled.
+ - **The AWS login.** The job runs in the GitHub environment `production`, which allows only `master`, so a run from another branch fails before it reaches AWS. The environment has no required reviewer: the **Run workflow** click is the deliberate act. The job signs in through OIDC with the role `github-deploy-production` in the environment variable `AWS_ROLE_ARN`.
+ 
+ The run's summary shows the choice, the commit, the commit's Production Tag, and the link `https://todos.msemko.com`. The decision lives in `infra/deploy-decision/`, with its tests in `infra/tests/deploy-decision.test.ts`. The job has a 30-minute timeout, and the permissions `id-token: write` for the AWS login, `actions: read` for the Staging deploy runs, and `contents: write` for the tag push.
+diff --git a/docs/structure.md b/docs/structure.md
+index 9fbdbcf..71c1924 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -73,7 +73,8 @@ to-do-list/
+ │       │                   no prompt, in the GitHub environment staging, signed in to AWS through
+ │       │                   OIDC; one deploy at a time; a re-run of a commit that isn't the newest
+ │       │                   master skips before the AWS login; see docs/ci-cd.md
+-│       └── promote.yml     Promote: the Run workflow button deploys Staging's commit to Production
++│       └── promote.yml     Promote: the Run workflow button deploys Staging's commit, or does a Rollback
++│                           to the Production Tag in the text field ("The tag below"), to Production
+ │                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
+ │                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
+ │                           fails the run before the AWS login; a new Production Tag is pushed only
+@@ -477,12 +478,15 @@ to-do-list/
+     │   │                   commit isn't the newest master skips, with the summary that names master;
+     │   │                   Promote's "Staging's commit" deploys the last passed Staging deploy's commit,
+     │   │                   or refuses with the message of rule 11, and names the next Production Tag
+-    │   │                   (UTC date) for a commit with none
++    │   │                   (UTC date) for a commit with none; "The tag below" deploys the commit of
++    │   │                   the Production Tag in the text field, with no new tag, or refuses with the
++    │   │                   message of rule 20
+     │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
+     │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
+     │   │                   summary, and the outcome (deploy or skip) to the step's outputs
+     │   └── decide-promote.ts   the Promote workflow runs it with Node before the AWS login: reads the
+-    │                       Staging deploy runs from the GitHub API, the Production Tags from git and
++    │                       choice and the text field, the Staging deploy runs from the GitHub API
++    │                       (only for "Staging's commit"), the Production Tags from git and
+     │                       Production's /version.json; writes the run's summary, and the commit and the
+     │                       new Production Tag to the step's outputs, or fails the step with the refusal
+     ├── tests/
+diff --git a/infra/deploy-decision/decide-promote.ts b/infra/deploy-decision/decide-promote.ts
+index 41a1358..a8d3c05 100644
+--- a/infra/deploy-decision/decide-promote.ts
++++ b/infra/deploy-decision/decide-promote.ts
+@@ -4,9 +4,10 @@ import { execFileSync } from "node:child_process";
+ import { appendFileSync } from "node:fs";
+ 
+ import {
+-  decideStagingsCommitPromote,
++  decidePromote,
+   type ProductionTag,
+   productionVersionUrl,
++  type PromoteChoice,
+   type StagingDeployRun,
+ } from "./deploy-decision.ts";
+ 
+@@ -116,12 +117,25 @@ const readProductionVersion = async (): Promise<string | null> => {
+   }
+ };
+ 
++const readChoice = (): PromoteChoice => {
++  const choice = readVariable("CHOICE");
++  if (choice !== "Staging's commit" && choice !== "The tag below") {
++    throw new Error(`Unknown choice "${choice}" in the environment variable CHOICE`);
++  }
++  return choice;
++};
++
+ const writeSummary = (lines: string[]) => {
+   appendFileSync(readVariable("GITHUB_STEP_SUMMARY"), `${lines.join("\n\n")}\n`);
+ };
+ 
+-const decision = decideStagingsCommitPromote({
+-  stagingDeploys: await readStagingDeploys(),
++const choice = readChoice();
++const decision = decidePromote({
++  choice,
++  // GitHub passes an empty string for an empty text field.
++  tagText: process.env.TAG_TEXT ?? "",
++  // A Rollback doesn't use the Staging deploys, so a GitHub API error can't block it.
++  stagingDeploys: choice === "Staging's commit" ? await readStagingDeploys() : [],
+   productionTags: readProductionTags(),
+   productionVersion: await readProductionVersion(),
+   now: new Date(),
+@@ -135,7 +149,7 @@ if (decision.outcome === "refuse") {
+ 
+ console.log(`Promote deploys ${decision.commit}.`);
+ writeSummary([
+-  `Choice: ${readVariable("CHOICE")}`,
++  `Choice: ${choice}`,
+   `Commit: ${decision.commit}`,
+   `Production Tag: ${decision.existingTag ?? `${decision.newTag} (new, pushed after the deploy passes)`}`,
+   ...decision.notes,
+diff --git a/infra/deploy-decision/deploy-decision.ts b/infra/deploy-decision/deploy-decision.ts
+index ad9b362..965f14a 100644
+--- a/infra/deploy-decision/deploy-decision.ts
++++ b/infra/deploy-decision/deploy-decision.ts
+@@ -132,3 +132,37 @@ export const decideStagingsCommitPromote = ({
+   const newTag = existingTag === undefined ? nextProductionTag(productionTags, now) : null;
+   return { outcome: "deploy", commit, existingTag: existingTag?.name ?? null, newTag, notes };
+ };
++
++// The choices of the drop-down "What to deploy" on the Promote form.
++export type PromoteChoice = "Staging's commit" | "The tag below";
++
++interface PromoteFacts extends StagingsCommitFacts {
++  choice: PromoteChoice;
++  // The text field under the drop-down, which holds the Production Tag for "The tag below".
++  tagText: string;
++}
++
++// A Rollback deploys the commit of an earlier Production Tag, so it creates no tag.
++const decideTagBelowPromote = (tagText: string, productionTags: ProductionTag[]): PromoteDeploy | Refusal => {
++  if (tagText === "") {
++    return { outcome: "refuse", message: "Type a Production Tag in the text field." };
++  }
++  const tag = productionTags.find((productionTag) => productionTag.name === tagText);
++  if (tag === undefined) {
++    return { outcome: "refuse", message: `${tagText} isn't a Production Tag.` };
++  }
++  return { outcome: "deploy", commit: tag.commit, existingTag: tag.name, newTag: null, notes: [] };
++};
++
++export const decidePromote = ({ choice, tagText, ...facts }: PromoteFacts): PromoteDeploy | Refusal => {
++  if (choice === "The tag below") {
++    return decideTagBelowPromote(tagText, facts.productionTags);
++  }
++  if (tagText !== "") {
++    return {
++      outcome: "refuse",
++      message: "The text field is only for The tag below. Empty the field, or choose The tag below.",
++    };
++  }
++  return decideStagingsCommitPromote(facts);
++};
+diff --git a/infra/tests/deploy-decision.test.ts b/infra/tests/deploy-decision.test.ts
+index 36bc99e..6898694 100644
+--- a/infra/tests/deploy-decision.test.ts
++++ b/infra/tests/deploy-decision.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, expect, it } from "vitest";
+ 
+-import { decideStagingDeploy, decideStagingsCommitPromote } from "../deploy-decision/deploy-decision.ts";
++import { decidePromote, decideStagingDeploy, decideStagingsCommitPromote } from "../deploy-decision/deploy-decision.ts";
+ 
+ describe("the Staging deploy's decision", () => {
+   it("skips a re-run of an old Staging deploy and names the newer master commit", () => {
+@@ -247,3 +247,88 @@ describe("the Production Tag of a Promote", () => {
+     });
+   });
+ });
++
++describe('A Rollback with "The tag below"', () => {
++  it("deploys the commit of the Production Tag in the text field, and creates no new tag", () => {
++    const decision = decidePromote({
++      choice: "The tag below",
++      tagText: "prod-2026-12-01-1",
++      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
++      productionTags: [
++        { name: "prod-2026-12-01-1", commit: "b2b2b2b" },
++        { name: "prod-2026-12-03-1", commit: "d4d4d4d" },
++      ],
++      productionVersion: "prod-2026-12-03-1",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "b2b2b2b",
++      existingTag: "prod-2026-12-01-1",
++      newTag: null,
++      notes: [],
++    });
++  });
++
++  it("refuses text that isn't a Production Tag", () => {
++    const decision = decidePromote({
++      choice: "The tag below",
++      tagText: "v1.0",
++      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
++      productionVersion: "prod-2026-12-01-1",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({ outcome: "refuse", message: "v1.0 isn't a Production Tag." });
++  });
++
++  it("refuses an empty text field", () => {
++    const decision = decidePromote({
++      choice: "The tag below",
++      tagText: "",
++      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
++      productionVersion: "prod-2026-12-01-1",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({ outcome: "refuse", message: "Type a Production Tag in the text field." });
++  });
++
++  it("refuses text in the text field with \"Staging's commit\"", () => {
++    const decision = decidePromote({
++      choice: "Staging's commit",
++      tagText: "prod-2026-12-01-1",
++      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
++      productionVersion: "prod-2026-12-01-1",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "refuse",
++      message: "The text field is only for The tag below. Empty the field, or choose The tag below.",
++    });
++  });
++
++  it("deploys the Production Tag that Production already runs, with no refusal", () => {
++    const decision = decidePromote({
++      choice: "The tag below",
++      tagText: "prod-2026-12-01-1",
++      stagingDeploys: [{ commit: "b2b2b2b", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
++      productionVersion: "prod-2026-12-01-1",
++      now: new Date("2026-12-04T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "b2b2b2b",
++      existingTag: "prod-2026-12-01-1",
++      newTag: null,
++      notes: [],
++    });
++  });
++});

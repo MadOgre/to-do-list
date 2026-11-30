@@ -1,0 +1,9 @@
+ .github/workflows/deploy-staging.yml           | 17 ++++++++++----
+ docs/ci-cd.md                                  |  1 +
+ docs/structure.md                              | 18 +++++++++++----
+ infra/CLAUDE.md                                |  2 +-
+ infra/deploy-decision/decide-staging-deploy.ts | 23 ++++++++++++++++++
+ infra/deploy-decision/deploy-decision.ts       | 32 ++++++++++++++++++++++++++
+ infra/tests/deploy-decision.test.ts            | 32 ++++++++++++++++++++++++++
+ infra/tsconfig.json                            |  2 +-
+ 8 files changed, 117 insertions(+), 10 deletions(-)

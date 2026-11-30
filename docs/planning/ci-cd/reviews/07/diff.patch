@@ -1,0 +1,365 @@
+diff --git a/.github/workflows/promote.yml b/.github/workflows/promote.yml
+index 8bcc247..c7d8033 100644
+--- a/.github/workflows/promote.yml
++++ b/.github/workflows/promote.yml
+@@ -30,6 +30,9 @@ jobs:
+       actions: read
+       # The OIDC token that the AWS login trades for keys.
+       id-token: write
++    env:
++      # The message of the annotated Production Tag.
++      TAG_MESSAGE: "Promoted by run ${{ github.run_number }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+     steps:
+       # The guard in pnpm deploy:prod and git describe in bin/upload-frontend.sh need the full history and the tags.
+       - uses: actions/checkout@v7
+@@ -45,6 +48,16 @@ jobs:
+       - run: git checkout --detach "$COMMIT"
+         env:
+           COMMIT: ${{ steps.decision.outputs.commit }}
++      # The next Production Tag, on the runner only, so git describe in pnpm deploy:prod shows it in /version.json.
++      # An empty new_tag means the commit already has its Production Tag.
++      - name: Create the Production Tag
++        if: steps.decision.outputs.new_tag != ''
++        run: >-
++          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com"
++          tag -a "$NEW_TAG" -m "$TAG_MESSAGE" "$COMMIT"
++        env:
++          COMMIT: ${{ steps.decision.outputs.commit }}
++          NEW_TAG: ${{ steps.decision.outputs.new_tag }}
+       # The packages of the commit to deploy, which can differ from master's.
+       - run: pnpm install --frozen-lockfile
+       - uses: hashicorp/setup-terraform@v4
+@@ -63,3 +76,24 @@ jobs:
+         env:
+           TF_CLI_ARGS_apply: -auto-approve
+           TF_INPUT: 0
++      # Runs only after the deploy passes, so a failed Promote pushes no tag.
++      - name: Push the Production Tag
++        if: steps.decision.outputs.new_tag != ''
++        run: |
++          if ! git push origin "refs/tags/$NEW_TAG"; then
++            {
++              echo "Production runs ${COMMIT::7} with no pushed tag. /version.json already shows $NEW_TAG."
++              echo
++              echo "To fix the tag by hand, run:"
++              echo
++              echo '```'
++              echo "git tag -a $NEW_TAG -m \"$TAG_MESSAGE\" $COMMIT"
++              echo "git push origin $NEW_TAG"
++              echo '```'
++            } >> "$GITHUB_STEP_SUMMARY"
++            echo "::error::The push of $NEW_TAG failed. The run's summary gives the commands to fix the tag by hand."
++            exit 1
++          fi
++        env:
++          COMMIT: ${{ steps.decision.outputs.commit }}
++          NEW_TAG: ${{ steps.decision.outputs.new_tag }}
+diff --git a/docs/ci-cd.md b/docs/ci-cd.md
+index cebce04..353eb3a 100644
+--- a/docs/ci-cd.md
++++ b/docs/ci-cd.md
+@@ -96,7 +96,15 @@ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` p
+   - No Staging deploy ever passed: "No Staging deploy has passed yet."
+   - Production already runs that commit: "Production already runs c3c3c3c (prod-2026-12-01-1)." The job reads what Production runs from `https://todos.msemko.com/version.json`. When the file can't be read, the job skips this check, deploys, and says so in the run's summary.
+ - **A fresh build.** The job checks out the commit, runs `pnpm install --frozen-lockfile`, and runs `pnpm deploy:prod`, with `TF_CLI_ARGS_apply=-auto-approve` and `TF_INPUT=0`. The script builds again, so nothing comes from the Staging deploy's files. The guard in the script checks that the commit is part of `origin/master`, so the workflow has no second guard.
+-- **No new Production Tag yet.** When the commit already has a Production Tag, `/version.json` shows that tag. A Promote creates no tag today.
++- **The Production Tag.** When the commit has no Production Tag, the job creates the next one on the runner before `pnpm deploy:prod`, so `/version.json` shows the new tag. The name is `prod-<date>-<number>`, such as `prod-2026-12-03-1`. The date is the UTC date, and the number counts the Promotes of that day, from 1. The tag is an annotated tag by `github-actions[bot]`, with the message "Promoted by run `<run number>`: `<run URL>`". The job pushes the tag only after the deploy passes, so a failed Promote pushes no tag. When the commit already has a Production Tag, the job creates no new tag, and `/version.json` shows the existing tag. The tag is only a record: no workflow starts on a tag.
++- **A failed tag push.** When the deploy passes but the tag push fails, the run is red. Production then runs the commit, and `/version.json` shows the new tag, but GitHub doesn't have the tag. The run's summary gives the two commands that fix the tag by hand, such as:
++
++  ```sh
++  git tag -a prod-2026-12-03-2 -m "Promoted by run 42: https://github.com/MadOgre/to-do-list/actions/runs/123" <full commit>
++  git push origin prod-2026-12-03-2
++  ```
++
++  Copy the commands from the summary, which has the real values, and run them on the laptop. A push of a Production Tag waits for your yes, as the project `CLAUDE.md` says. Push the tag before the next Promote. Without the tag on GitHub, Promote doesn't see that Production already runs the commit, and puts a second tag on it.
+ - **One Production deploy at a time.** A second click waits, and shows "Waiting". A running deploy is never cancelled.
+ - **The AWS login.** The job runs in the GitHub environment `production`, which allows only `master`, so a run from another branch fails before it reaches AWS. The environment has no required reviewer: the **Run workflow** click is the deliberate act. The job signs in through OIDC with the role `github-deploy-production` in the environment variable `AWS_ROLE_ARN`.
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index 8979810..9fbdbcf 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -76,7 +76,8 @@ to-do-list/
+ │       └── promote.yml     Promote: the Run workflow button deploys Staging's commit to Production
+ │                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
+ │                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
+-│                           fails the run before the AWS login; see docs/ci-cd.md
++│                           fails the run before the AWS login; a new Production Tag is pushed only
++│                           after the deploy passes; see docs/ci-cd.md
+ ├── .vscode/
+ │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
+ │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
+@@ -475,14 +476,15 @@ to-do-list/
+     │   ├── deploy-decision.ts   the decision from facts that the workflow gathers: a Staging deploy whose
+     │   │                   commit isn't the newest master skips, with the summary that names master;
+     │   │                   Promote's "Staging's commit" deploys the last passed Staging deploy's commit,
+-    │   │                   or refuses with the message of rule 11
++    │   │                   or refuses with the message of rule 11, and names the next Production Tag
++    │   │                   (UTC date) for a commit with none
+     │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
+     │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
+     │   │                   summary, and the outcome (deploy or skip) to the step's outputs
+     │   └── decide-promote.ts   the Promote workflow runs it with Node before the AWS login: reads the
+     │                       Staging deploy runs from the GitHub API, the Production Tags from git and
+-    │                       Production's /version.json; writes the run's summary and the commit to the
+-    │                       step's outputs, or fails the step with the refusal
++    │                       Production's /version.json; writes the run's summary, and the commit and the
++    │                       new Production Tag to the step's outputs, or fails the step with the refusal
+     ├── tests/
+     │   ├── deploy-decision.test.ts   the deploy decision module, driven through its exported functions
+     │   │                   with fake facts: a skip with its summary, a deploy, or a refusal
+diff --git a/infra/deploy-decision/decide-promote.ts b/infra/deploy-decision/decide-promote.ts
+index 5445a10..41a1358 100644
+--- a/infra/deploy-decision/decide-promote.ts
++++ b/infra/deploy-decision/decide-promote.ts
+@@ -1,5 +1,5 @@
+-// The Promote workflow runs this file before it signs in to AWS. The workflow reads the step's "commit" output, and a
+-// refusal fails the step.
++// The Promote workflow runs this file before it signs in to AWS. The workflow reads the step's "commit" and "new_tag"
++// outputs, and a refusal fails the step.
+ import { execFileSync } from "node:child_process";
+ import { appendFileSync } from "node:fs";
+ 
+@@ -124,6 +124,7 @@ const decision = decideStagingsCommitPromote({
+   stagingDeploys: await readStagingDeploys(),
+   productionTags: readProductionTags(),
+   productionVersion: await readProductionVersion(),
++  now: new Date(),
+ });
+ 
+ if (decision.outcome === "refuse") {
+@@ -136,8 +137,9 @@ console.log(`Promote deploys ${decision.commit}.`);
+ writeSummary([
+   `Choice: ${readVariable("CHOICE")}`,
+   `Commit: ${decision.commit}`,
+-  `Production Tag: ${decision.existingTag ?? "none"}`,
++  `Production Tag: ${decision.existingTag ?? `${decision.newTag} (new, pushed after the deploy passes)`}`,
+   ...decision.notes,
+   "Production: https://todos.msemko.com",
+ ]);
+-appendFileSync(readVariable("GITHUB_OUTPUT"), `commit=${decision.commit}\n`);
++// An empty new_tag means the commit already has its Production Tag.
++appendFileSync(readVariable("GITHUB_OUTPUT"), `commit=${decision.commit}\nnew_tag=${decision.newTag ?? ""}\n`);
+diff --git a/infra/deploy-decision/deploy-decision.ts b/infra/deploy-decision/deploy-decision.ts
+index 217650f..ad9b362 100644
+--- a/infra/deploy-decision/deploy-decision.ts
++++ b/infra/deploy-decision/deploy-decision.ts
+@@ -50,6 +50,8 @@ interface StagingsCommitFacts {
+   productionTags: ProductionTag[];
+   // The version that Production's /version.json shows, or null when the file can't be read.
+   productionVersion: string | null;
++  // The time of the run. The new Production Tag takes its UTC date.
++  now: Date;
+ }
+ 
+ // A refusal fails the run before it reaches AWS.
+@@ -63,8 +65,8 @@ interface PromoteDeploy {
+   commit: string;
+   // The commit's Production Tag, when it already has one.
+   existingTag: string | null;
+-  // The Production Tag that this Promote creates. Promote creates no Production Tag, so it's always null.
+-  newTag: null;
++  // The Production Tag that this Promote creates, or null when the commit already has one.
++  newTag: string | null;
+   // Lines for the run's summary.
+   notes: string[];
+ }
+@@ -81,10 +83,20 @@ const productionRunsCommit = (productionVersion: string, productionTags: Product
+   return productionTags.some((tag) => tag.name === productionVersion && tag.commit === commit);
+ };
+ 
++// A Production Tag is "prod-<UTC date>-<number>", and the number counts the Promotes of that day from 1.
++const nextProductionTag = (productionTags: ProductionTag[], now: Date): string => {
++  const dayPrefix = `prod-${now.toISOString().slice(0, 10)}-`;
++  const numbersOfTheDay = productionTags
++    .filter((tag) => tag.name.startsWith(dayPrefix))
++    .map((tag) => Number(tag.name.slice(dayPrefix.length)));
++  return `${dayPrefix}${Math.max(0, ...numbersOfTheDay) + 1}`;
++};
++
+ export const decideStagingsCommitPromote = ({
+   stagingDeploys,
+   productionTags,
+   productionVersion,
++  now,
+ }: StagingsCommitFacts): PromoteDeploy | Refusal => {
+   const notes: string[] = [];
+   let lastPassed: StagingDeployRun | undefined;
+@@ -117,5 +129,6 @@ export const decideStagingsCommitPromote = ({
+   }
+ 
+   const existingTag = productionTags.find((tag) => tag.commit === commit);
+-  return { outcome: "deploy", commit, existingTag: existingTag?.name ?? null, newTag: null, notes };
++  const newTag = existingTag === undefined ? nextProductionTag(productionTags, now) : null;
++  return { outcome: "deploy", commit, existingTag: existingTag?.name ?? null, newTag, notes };
+ };
+diff --git a/infra/tests/deploy-decision.test.ts b/infra/tests/deploy-decision.test.ts
+index 3c723e2..36bc99e 100644
+--- a/infra/tests/deploy-decision.test.ts
++++ b/infra/tests/deploy-decision.test.ts
+@@ -37,9 +37,16 @@ describe("Promote with \"Staging's commit\"", () => {
+       stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
+       productionTags: [],
+       productionVersion: "b2b2b2b",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+-    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c", existingTag: null, newTag: null, notes: [] });
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "c3c3c3c",
++      existingTag: null,
++      newTag: "prod-2026-12-03-1",
++      notes: [],
++    });
+   });
+ 
+   it("deploys the last passed Staging deploy while a newer one still runs, and says so in the summary", () => {
+@@ -50,13 +57,14 @@ describe("Promote with \"Staging's commit\"", () => {
+       ],
+       productionTags: [],
+       productionVersion: "b2b2b2b",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+     expect(decision).toEqual({
+       outcome: "deploy",
+       commit: "c3c3c3c",
+       existingTag: null,
+-      newTag: null,
++      newTag: "prod-2026-12-03-1",
+       notes: ["A newer Staging deploy, for d4d4d4d, was still running."],
+     });
+   });
+@@ -69,6 +77,7 @@ describe("Promote with \"Staging's commit\"", () => {
+       ],
+       productionTags: [],
+       productionVersion: "b2b2b2b",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+     expect(decision).toEqual({
+@@ -82,6 +91,7 @@ describe("Promote with \"Staging's commit\"", () => {
+       stagingDeploys: [],
+       productionTags: [],
+       productionVersion: "b2b2b2b",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+     expect(decision).toEqual({ outcome: "refuse", message: "No Staging deploy has passed yet." });
+@@ -92,6 +102,7 @@ describe("Promote with \"Staging's commit\"", () => {
+       stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
+       productionTags: [{ name: "prod-2026-12-01-1", commit: "c3c3c3c" }],
+       productionVersion: "prod-2026-12-01-1",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+     expect(decision).toEqual({ outcome: "refuse", message: "Production already runs c3c3c3c (prod-2026-12-01-1)." });
+@@ -102,6 +113,7 @@ describe("Promote with \"Staging's commit\"", () => {
+       stagingDeploys: [{ commit: "c3c3c3c0000000000000000000000000000000c3", result: "passed" }],
+       productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b0000000000000000000000000000000b2" }],
+       productionVersion: "prod-2026-12-01-1-4-gc3c3c3c",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+     expect(decision).toEqual({
+@@ -115,6 +127,7 @@ describe("Promote with \"Staging's commit\"", () => {
+       stagingDeploys: [{ commit: "c3c3c3c0000000000000000000000000000000c3", result: "passed" }],
+       productionTags: [],
+       productionVersion: "c3c3c3c",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+     expect(decision).toEqual({ outcome: "refuse", message: "Production already runs c3c3c3c (c3c3c3c)." });
+@@ -128,6 +141,7 @@ describe("Promote with \"Staging's commit\"", () => {
+         { name: "prod-2026-12-03-2", commit: "d4d4d4d" },
+       ],
+       productionVersion: "prod-2026-12-03-1",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+     expect(decision).toEqual({
+@@ -148,9 +162,16 @@ describe("Promote with \"Staging's commit\"", () => {
+       ],
+       productionTags: [],
+       productionVersion: "b2b2b2b",
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+-    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c", existingTag: null, newTag: null, notes: [] });
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "c3c3c3c",
++      existingTag: null,
++      newTag: "prod-2026-12-03-1",
++      notes: [],
++    });
+   });
+ 
+   it("deploys when Production's version.json can't be read, and says that the check was skipped", () => {
+@@ -158,6 +179,7 @@ describe("Promote with \"Staging's commit\"", () => {
+       stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
+       productionTags: [{ name: "prod-2026-12-01-1", commit: "c3c3c3c" }],
+       productionVersion: null,
++      now: new Date("2026-12-03T15:00:00Z"),
+     });
+ 
+     expect(decision).toEqual({
+@@ -171,3 +193,57 @@ describe("Promote with \"Staging's commit\"", () => {
+     });
+   });
+ });
++
++describe("the Production Tag of a Promote", () => {
++  it("puts the first Production Tag of the day on a commit with no Production Tag", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [{ commit: "c3c3c3c", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-01-1", commit: "b2b2b2b" }],
++      productionVersion: "prod-2026-12-01-1",
++      now: new Date("2026-12-03T15:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "c3c3c3c",
++      existingTag: null,
++      newTag: "prod-2026-12-03-1",
++      notes: [],
++    });
++  });
++
++  it("numbers the second Promote of a day 2", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-03-1", commit: "c3c3c3c" }],
++      productionVersion: "prod-2026-12-03-1",
++      now: new Date("2026-12-03T18:00:00Z"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "d4d4d4d",
++      existingTag: null,
++      newTag: "prod-2026-12-03-2",
++      notes: [],
++    });
++  });
++
++  it("dates the Production Tag by the UTC date, when the local date is still the day before", () => {
++    const decision = decideStagingsCommitPromote({
++      stagingDeploys: [{ commit: "d4d4d4d", result: "passed" }],
++      productionTags: [{ name: "prod-2026-12-03-1", commit: "c3c3c3c" }],
++      productionVersion: "prod-2026-12-03-1",
++      // 23:30 on 3 December in a time zone 5 hours behind UTC, which is 04:30 on 4 December in UTC.
++      now: new Date("2026-12-03T23:30:00-05:00"),
++    });
++
++    expect(decision).toEqual({
++      outcome: "deploy",
++      commit: "d4d4d4d",
++      existingTag: null,
++      newTag: "prod-2026-12-04-1",
++      notes: [],
++    });
++  });
++});

@@ -92,6 +92,24 @@ _Avoid_: live, release
 The one shared password that Staging asks for before it shows anything. It keeps random people out, and it isn't a User's login.
 _Avoid_: login, credentials
 
+## Delivery
+
+**PR Checks**:
+The checks that GitHub runs on each PR into `master`. All of them must pass before GitHub allows the merge.
+_Avoid_: CI tests, the pipeline, status
+
+**Promote**:
+To deploy the commit that Staging runs to Production, with a button on the GitHub website.
+_Avoid_: release, ship, publish, push to prod
+
+**Production Tag**:
+The git tag that each successful Promote puts on the commit that it deployed, such as `prod-2026-12-01-1`.
+_Avoid_: release tag, version tag, version
+
+**Rollback**:
+Deploying the commit of an earlier Production Tag to Production again. Staging doesn't change.
+_Avoid_: revert, undo, restore
+
 ## Operations
 
 **List Todos**:

@@ -56,6 +56,30 @@ to-do-list/
 ├── .claude/
 │   └── settings.json       shared Claude Code project settings: enables the official Figma plugin, so
 │                           the design can be read from the Figma file
+├── .github/
+│   ├── actions/
+│   │   └── setup-workspace/action.yml   the steps every PR Check and deploy job runs after the checkout: pnpm
+│   │                                    (packageManager) and Node (engines) in the root
+│   │                                    package.json's versions, then pnpm install --frozen-lockfile
+│   ├── rulesets/
+│   │   └── master.json     the ruleset on master: a PR for every change, the six PR Checks green on
+│   │                       the newest push, the branch up to date, merge commits only, no bypass;
+│   │                       GitHub doesn't read it by itself: see docs/ci-cd.md, first-time setup
+│   └── workflows/
+│       ├── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
+│       │                   typecheck, build, unit-tests, terraform, e2e), each its own check; a new
+│       │                   push cancels the checks that still run; see docs/ci-cd.md
+│       ├── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
+│       │                   no prompt, in the GitHub environment staging, signed in to AWS through
+│       │                   OIDC; one deploy at a time; a re-run of a commit that isn't the newest
+│       │                   master skips before the AWS login; see docs/ci-cd.md
+│       └── promote.yml     Promote: the Run workflow button deploys Staging's commit, or does a Rollback
+│                           one release back from what /version.json shows ("One release back"), or
+│                           to the Production Tag in the text field ("The tag below"), to Production
+│                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
+│                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
+│                           fails the run before the AWS login; a new Production Tag is pushed only
+│                           after the deploy passes; see docs/ci-cd.md
 ├── .vscode/
 │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
 │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
@@ -66,6 +90,10 @@ to-do-list/
 │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
 │   │                         Ubuntu only. Run it after
 │   │                         pnpm install. No package.json script runs it
+│   ├── guard-deploy-prod.sh   the first step of pnpm deploy:prod: runs git fetch origin master, then
+│   │                         refuses (message, exit 1, nothing changed in AWS) when the fetch fails, the
+│   │                         working folder has uncommitted or untracked files (ignored files don't
+│   │                         count), or HEAD isn't part of origin/master
 │   └── upload-frontend.sh   the last step of pnpm deploy:staging and pnpm deploy:prod; takes staging
 │                             or prod: writes frontend/dist/version.json with the git describe value, uploads
 │                             frontend/dist/ to the Environment's site bucket with aws s3 sync --delete
@@ -82,6 +110,9 @@ to-do-list/
 ├── docs/
 │   ├── structure.md        this file
 │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
+│   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
+│   │                       and what a failed check shows; the ruleset on master, what to do in an
+│   │                       emergency; the Staging deploy; Promote; and the first-time setup
 │   ├── logging.md          how the API's two logs work and how to follow one request through both
 │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
 │   │                                      remove one, and a code template for each file
@@ -398,7 +429,8 @@ to-do-list/
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules and Node globals
 │   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
-│   │                          test (and a video with --video), and the
+│   │                          test (and a video with --video), the list reporter (in CI also the
+│   │                          github and html reporters), and the
 │   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
 │   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
 │   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
@@ -425,7 +457,8 @@ to-do-list/
 │                           lasts after a reload
 │
 └── infra/                  Terraform, one folder per separate configuration, and the package
-    │                       @to-do-list/infra for the CloudFront Function's test.
+    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test
+    │                       and the deploy decision module.
     │                       Each has its own state and is planned and applied on its own.
     │
     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
@@ -434,14 +467,37 @@ to-do-list/
     ├── package.json        the package @to-do-list/infra, for the CloudFront Function's test: its tools
     │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
     │                       test. It has no dev and no build
-    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers tests/ and
-    │                       vitest.config.ts, not the function's file
+    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers
+    │                       deploy-decision/, tests/ and vitest.config.ts, not the function's file
     ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
     │                       each test
     ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
     │                       rules for .ts files, and Node globals; lints the function's file too, and
     │                       skips the .terraform/ folders
+    ├── deploy-decision/    the deploy decision module, which decides before AWS what a deploy run deploys
+    │   ├── deploy-decision.ts   the decision from facts that the workflow gathers: a Staging deploy whose
+    │   │                   commit isn't the newest master skips, with the summary that names master;
+    │   │                   Promote's "Staging's commit" deploys the last passed Staging deploy's commit,
+    │   │                   or refuses with the message of rule 11, and names the next Production Tag
+    │   │                   (UTC date) for a commit with none; "The tag below" deploys the commit of
+    │   │                   the Production Tag in the text field, with no new tag, or refuses with the
+    │   │                   message of rule 20; "One release back" deploys the Production Tag just
+    │   │                   before the one in /version.json (by date, then number), with no new tag,
+    │   │                   or refuses
+    │   ├── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
+    │   │                   reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
+    │   │                   summary, and the outcome (deploy or skip) to the step's outputs
+    │   └── decide-promote.ts   the Promote workflow runs it with Node before the AWS login: reads the
+    │                       choice and the text field, the Staging deploy runs from the GitHub API
+    │                       (only for "Staging's commit"), the Production Tags from git and
+    │                       Production's /version.json; writes the run's summary, and the commit and the
+    │                       new Production Tag to the step's outputs, or fails the step with the refusal
     ├── tests/
+    │   ├── deploy-decision.test.ts   the deploy decision module, driven through its exported functions
+    │   │                   with fake facts: a skip with its summary, a deploy, or a refusal
+    │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
+    │   │                   real temporary git repo with a local origin: each refusal's message and exit
+    │   │                   code, and the guard's place in the package.json scripts
     │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
     │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
     │                       it, and a stand-in KeyValueStore
@@ -450,7 +506,10 @@ to-do-list/
     │   ├── main.tf                 state kept in a local file, which git ignores
     │   └── .terraform.lock.hcl     the exact provider versions this folder uses
     │
-    ├── account/            account-wide settings: the monthly cost budget and its email alerts
+    ├── account/            account-wide settings: the monthly cost budget and its email alerts, and
+    │                       the AWS login of the deploy workflows (the OIDC provider for GitHub and
+    │                       the roles github-deploy-staging and github-deploy-production, with one
+    │                       shared policy); applied from the laptop only
     │   ├── main.tf                 state kept in S3, under account/terraform.tfstate
     │   ├── terraform.tfvars.example   the variables this folder needs, with placeholders; committed
     │   ├── terraform.tfvars        your own copy, with the alert email address; gitignored

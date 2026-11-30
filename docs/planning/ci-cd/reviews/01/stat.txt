@@ -1,0 +1,7 @@
+ bin/guard-deploy-prod.sh                           |  21 ++++
+ docs/local-development.md                          |   8 +-
+ .../planning/ci-cd/tickets/01-deploy-prod-guard.md |  35 ++++--
+ docs/structure.md                                  |   9 +-
+ infra/tests/deploy-prod-guard.test.ts              | 135 +++++++++++++++++++++
+ package.json                                       |   2 +-
+ 6 files changed, 194 insertions(+), 16 deletions(-)

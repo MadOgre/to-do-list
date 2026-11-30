@@ -1,0 +1,226 @@
+diff --git a/.github/workflows/deploy-staging.yml b/.github/workflows/deploy-staging.yml
+index 396413e..921d937 100644
+--- a/.github/workflows/deploy-staging.yml
++++ b/.github/workflows/deploy-staging.yml
+@@ -28,18 +28,27 @@ jobs:
+         with:
+           fetch-depth: 0
+       - uses: ./.github/actions/setup-workspace
+-      - uses: hashicorp/setup-terraform@v4
++      # A re-run of an old commit skips, so Staging never goes behind master (rule 21).
++      - id: decision
++        run: NEWEST_MASTER_COMMIT="$(git ls-remote origin refs/heads/master | cut -f1)" node infra/deploy-decision/decide-staging-deploy.ts
++        env:
++          COMMIT: ${{ github.sha }}
++      - if: steps.decision.outputs.outcome == 'deploy'
++        uses: hashicorp/setup-terraform@v4
+         with:
+           terraform_version: 1.16.5
+           # The wrapper adds text to the terraform output that bin/upload-frontend.sh reads.
+           terraform_wrapper: false
+-      - uses: aws-actions/configure-aws-credentials@v6
++      - if: steps.decision.outputs.outcome == 'deploy'
++        uses: aws-actions/configure-aws-credentials@v6
+         with:
+           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+           aws-region: us-east-1
+       # Keep the lock file as committed, so git describe shows no -dirty.
+-      - run: terraform -chdir=infra/envs/staging init -input=false -lockfile=readonly
+-      - run: pnpm deploy:staging
++      - if: steps.decision.outputs.outcome == 'deploy'
++        run: terraform -chdir=infra/envs/staging init -input=false -lockfile=readonly
++      - if: steps.decision.outputs.outcome == 'deploy'
++        run: pnpm deploy:staging
+         env:
+           TF_CLI_ARGS_apply: -auto-approve
+           TF_INPUT: 0
+diff --git a/docs/ci-cd.md b/docs/ci-cd.md
+index 76ba01e..77ed1f3 100644
+--- a/docs/ci-cd.md
++++ b/docs/ci-cd.md
+@@ -81,6 +81,7 @@ If the checks can't pass for a reason outside the code, such as a GitHub outage,
+ - **The same `/version.json` as a laptop deploy.** The job checks out the full history with the tags, so `git describe` in `bin/upload-frontend.sh` gives the same value as on the laptop. `terraform init` keeps the lock file as committed, so the value has no `-dirty`.
+ - **One deploy at a time.** A merge while a deploy runs waits, and shows "Waiting". A third merge cancels the waiting run, and its own run waits instead. A running deploy is never cancelled.
+ - **A failed deploy stays red.** GitHub emails you, and nothing goes back automatically. When `terraform apply` fails, the upload never runs, so the site keeps the frontend of the last good deploy, but some AWS resources may already have changed. When the upload fails, the site may serve a mix of old and new frontend files. Fix the cause, then click **Re-run jobs**, or merge the fix.
++- **A re-run of an old commit skips.** Before the AWS login, the job compares its commit with the newest `master` on GitHub. When `master` has moved on, the run deploys nothing and passes, and its summary says, for example, "Skipped: master is now d4d4d4d, and its own deploy covers c3c3c3c." The deploy of the newer `master` holds the old commit's changes anyway. A re-run of the newest commit deploys as usual. The decision lives in `infra/deploy-decision/`, with its tests in `infra/tests/deploy-decision.test.ts`.
+ - **The AWS login.** The job runs in the GitHub environment `staging`, which allows only `master`. The job signs in through OIDC with the role in the environment variable `AWS_ROLE_ARN`, so GitHub stores no AWS key (ADR 0011). The role, `github-deploy-staging`, lives in `infra/account/`. Its policy allows only the services that `infra/modules/app/` uses. A new kind of resource there needs its service in the policy first, applied from the laptop. Until then, the deploy fails with an access error.
+ 
+ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` permission, for the AWS login.
+diff --git a/docs/structure.md b/docs/structure.md
+index e3974c6..9cedf14 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -71,7 +71,8 @@ to-do-list/
+ │       │                   push cancels the checks that still run; see docs/ci-cd.md
+ │       └── deploy-staging.yml   the Staging deploy: on each push to master, pnpm deploy:staging with
+ │                           no prompt, in the GitHub environment staging, signed in to AWS through
+-│                           OIDC; one deploy at a time; see docs/ci-cd.md
++│                           OIDC; one deploy at a time; a re-run of a commit that isn't the newest
++│                           master skips before the AWS login; see docs/ci-cd.md
+ ├── .vscode/
+ │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
+ │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
+@@ -449,7 +450,8 @@ to-do-list/
+ │                           lasts after a reload
+ │
+ └── infra/                  Terraform, one folder per separate configuration, and the package
+-    │                       @to-do-list/infra for the CloudFront Function's test and the deploy:prod guard's test.
++    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test
++    │                       and the deploy decision module.
+     │                       Each has its own state and is planned and applied on its own.
+     │
+     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
+@@ -458,14 +460,22 @@ to-do-list/
+     ├── package.json        the package @to-do-list/infra, for the CloudFront Function's test: its tools
+     │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
+     │                       test. It has no dev and no build
+-    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers tests/ and
+-    │                       vitest.config.ts, not the function's file
++    ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers
++    │                       deploy-decision/, tests/ and vitest.config.ts, not the function's file
+     ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
+     │                       each test
+     ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+     │                       rules for .ts files, and Node globals; lints the function's file too, and
+     │                       skips the .terraform/ folders
++    ├── deploy-decision/    the deploy decision module, which decides before AWS what a deploy run deploys
++    │   ├── deploy-decision.ts   the decision from facts that the workflow gathers: a Staging deploy whose
++    │   │                   commit isn't the newest master skips, with the summary that names master
++    │   └── decide-staging-deploy.ts   the Staging deploy workflow runs it with Node before the AWS login:
++    │                       reads COMMIT and NEWEST_MASTER_COMMIT, writes the skip summary to the run's
++    │                       summary, and the outcome (deploy or skip) to the step's outputs
+     ├── tests/
++    │   ├── deploy-decision.test.ts   the deploy decision module, driven through its exported functions
++    │   │                   with fake facts: a skip with its summary, or a deploy
+     │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
+     │   │                   real temporary git repo with a local origin: each refusal's message and exit
+     │   │                   code, and the guard's place in the package.json scripts
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index 413f95a..bde62e1 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -2,7 +2,7 @@
+ 
+ A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
+ 
+-`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`).
++`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node.
+ 
+ | Folder | Holds | State |
+ | --- | --- | --- |
+diff --git a/infra/deploy-decision/decide-staging-deploy.ts b/infra/deploy-decision/decide-staging-deploy.ts
+new file mode 100644
+index 0000000..541ad05
+--- /dev/null
++++ b/infra/deploy-decision/decide-staging-deploy.ts
+@@ -0,0 +1,23 @@
++// The Staging deploy workflow runs this file before it signs in to AWS. The workflow reads the step's "outcome" output.
++import { appendFileSync } from "node:fs";
++
++import { decideStagingDeploy } from "./deploy-decision.ts";
++
++const readVariable = (name: string): string => {
++  const value = process.env[name];
++  if (value === undefined || value === "") {
++    throw new Error(`The environment variable ${name} is missing`);
++  }
++  return value;
++};
++
++const decision = decideStagingDeploy({
++  commit: readVariable("COMMIT"),
++  newestMasterCommit: readVariable("NEWEST_MASTER_COMMIT"),
++});
++
++if (decision.outcome === "skip") {
++  console.log(decision.summary);
++  appendFileSync(readVariable("GITHUB_STEP_SUMMARY"), `${decision.summary}\n`);
++}
++appendFileSync(readVariable("GITHUB_OUTPUT"), `outcome=${decision.outcome}\n`);
+diff --git a/infra/deploy-decision/deploy-decision.ts b/infra/deploy-decision/deploy-decision.ts
+new file mode 100644
+index 0000000..4fae9ba
+--- /dev/null
++++ b/infra/deploy-decision/deploy-decision.ts
+@@ -0,0 +1,32 @@
++// Decides, before AWS, what a deploy run deploys. The workflow gathers the facts, so this module reaches no network.
++
++interface StagingDeployFacts {
++  commit: string;
++  newestMasterCommit: string;
++}
++
++interface DeployDecision {
++  outcome: "deploy";
++  commit: string;
++}
++
++interface SkipDecision {
++  outcome: "skip";
++  summary: string;
++}
++
++// The summary shows a commit the way GitHub's pages show one: its first seven characters.
++const shortCommit = (commit: string): string => commit.slice(0, 7);
++
++export const decideStagingDeploy = ({
++  commit,
++  newestMasterCommit,
++}: StagingDeployFacts): DeployDecision | SkipDecision => {
++  if (commit === newestMasterCommit) {
++    return { outcome: "deploy", commit };
++  }
++  return {
++    outcome: "skip",
++    summary: `Skipped: master is now ${shortCommit(newestMasterCommit)}, and its own deploy covers ${shortCommit(commit)}.`,
++  };
++};
+diff --git a/infra/tests/deploy-decision.test.ts b/infra/tests/deploy-decision.test.ts
+new file mode 100644
+index 0000000..3cb0153
+--- /dev/null
++++ b/infra/tests/deploy-decision.test.ts
+@@ -0,0 +1,32 @@
++import { describe, expect, it } from "vitest";
++
++import { decideStagingDeploy } from "../deploy-decision/deploy-decision.ts";
++
++describe("the Staging deploy's decision", () => {
++  it("skips a re-run of an old Staging deploy and names the newer master commit", () => {
++    const decision = decideStagingDeploy({ commit: "c3c3c3c", newestMasterCommit: "d4d4d4d" });
++
++    expect(decision).toEqual({
++      outcome: "skip",
++      summary: "Skipped: master is now d4d4d4d, and its own deploy covers c3c3c3c.",
++    });
++  });
++
++  it("names each full commit in the skip summary by its first seven characters", () => {
++    const decision = decideStagingDeploy({
++      commit: "c3c3c3c0000000000000000000000000000000c3",
++      newestMasterCommit: "d4d4d4d0000000000000000000000000000000d4",
++    });
++
++    expect(decision).toEqual({
++      outcome: "skip",
++      summary: "Skipped: master is now d4d4d4d, and its own deploy covers c3c3c3c.",
++    });
++  });
++
++  it("deploys a re-run of the newest master commit", () => {
++    const decision = decideStagingDeploy({ commit: "c3c3c3c", newestMasterCommit: "c3c3c3c" });
++
++    expect(decision).toEqual({ outcome: "deploy", commit: "c3c3c3c" });
++  });
++});
+diff --git a/infra/tsconfig.json b/infra/tsconfig.json
+index 81c7bb2..0267df8 100644
+--- a/infra/tsconfig.json
++++ b/infra/tsconfig.json
+@@ -6,5 +6,5 @@
+     "lib": ["esnext"],
+     "types": ["node"]
+   },
+-  "include": ["tests", "vitest.config.ts"]
++  "include": ["deploy-decision", "tests", "vitest.config.ts"]
+ }

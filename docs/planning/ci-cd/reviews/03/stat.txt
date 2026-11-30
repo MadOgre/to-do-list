@@ -1,0 +1,5 @@
+ .github/rulesets/master.json    | 40 ++++++++++++++++++++++++++++++++++++++++
+ .github/workflows/pr-checks.yml |  1 +
+ docs/ci-cd.md                   | 33 ++++++++++++++++++++++++++++++++-
+ docs/structure.md               |  7 ++++++-
+ 4 files changed, 79 insertions(+), 2 deletions(-)

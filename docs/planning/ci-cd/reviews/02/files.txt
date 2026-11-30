@@ -1,0 +1,7 @@
+.github/actions/setup-workspace/action.yml
+.github/workflows/pr-checks.yml
+docs/agents/verification.md
+docs/ci-cd.md
+docs/local-development.md
+docs/structure.md
+e2e/playwright.config.ts

@@ -6,5 +6,5 @@
     "lib": ["esnext"],
     "types": ["node"]
   },
-  "include": ["tests", "vitest.config.ts"]
+  "include": ["deploy-decision", "tests", "vitest.config.ts"]
 }

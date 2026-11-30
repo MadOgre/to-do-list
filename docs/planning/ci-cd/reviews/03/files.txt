@@ -1,0 +1,4 @@
+.github/rulesets/master.json
+.github/workflows/pr-checks.yml
+docs/ci-cd.md
+docs/structure.md

@@ -29,11 +29,11 @@ Run the full set:
 - `pnpm test`: every package's unit tests (not the end-to-end tests: `e2e` has no `test` script)
 - `scripts/check-infra.js`: when the branch changes `infra/`, `terraform fmt -check -recursive infra`, then `terraform init -backend=false` and `terraform validate` in each folder with a changed `.tf` file. The init needs no AWS login and touches no state
 
-`pnpm check:dev-start` (`scripts/check-dev-start.js`) starts `pnpm dev` without the agent variables, waits until the frontend answers on port 9000 and the API on port 3000, and then stops every process it started by process ID. It refuses to start when one of the ports already answers. `pnpm verify` doesn't include it, because CI will run `pnpm verify`, and CI has no use for a dev server.
+`pnpm check:dev-start` (`scripts/check-dev-start.js`) starts `pnpm dev` without the agent variables, waits until the frontend answers on port 9000 and the API on port 3000, and then stops every process it started by process ID. It refuses to start when one of the ports already answers. `pnpm verify` doesn't include it, because the PR Checks in CI run the same scripts as `pnpm verify`, and CI has no use for a dev server.
 
 ## Rules for every check
 
 - A check that passes only through a workaround (another binary, an env var, a manual step) has failed. Report it, and agree the fix with the developer.
 - Every failure seen while verifying is real, including a one-off that looks environmental. Resolve it with the developer before calling the work done.
 - Run the checks with the developer's own `pnpm`, Node and Terraform.
-- End-to-end tests aren't part of either set. They belong to CI.
+- End-to-end tests aren't part of either set. They belong to CI: the `e2e` PR Check runs them on each PR (see [`docs/ci-cd.md`](../ci-cd.md)).

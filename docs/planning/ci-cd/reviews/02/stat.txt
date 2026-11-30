@@ -1,0 +1,8 @@
+ .github/actions/setup-workspace/action.yml | 18 ++++++
+ .github/workflows/pr-checks.yml            | 91 ++++++++++++++++++++++++++++++
+ docs/agents/verification.md                |  4 +-
+ docs/ci-cd.md                              | 36 ++++++++++++
+ docs/local-development.md                  |  2 +
+ docs/structure.md                          | 14 ++++-
+ e2e/playwright.config.ts                   |  4 +-
+ 7 files changed, 165 insertions(+), 4 deletions(-)

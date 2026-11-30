@@ -1,0 +1,8 @@
+.github/workflows/deploy-staging.yml
+docs/ci-cd.md
+docs/structure.md
+infra/CLAUDE.md
+infra/deploy-decision/decide-staging-deploy.ts
+infra/deploy-decision/deploy-decision.ts
+infra/tests/deploy-decision.test.ts
+infra/tsconfig.json

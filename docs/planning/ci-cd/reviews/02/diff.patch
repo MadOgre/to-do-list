@@ -1,0 +1,248 @@
+diff --git a/.github/actions/setup-workspace/action.yml b/.github/actions/setup-workspace/action.yml
+new file mode 100644
+index 0000000..b12dd61
+--- /dev/null
++++ b/.github/actions/setup-workspace/action.yml
+@@ -0,0 +1,18 @@
++# The steps that every job needs after the checkout: pnpm and Node in the repo's versions, then the packages.
++name: Set up the workspace
++description: Install pnpm and Node in the versions of the root package.json, then install the packages from the lockfile.
++
++runs:
++  using: composite
++  steps:
++    # The version comes from packageManager in the root package.json.
++    - uses: pnpm/action-setup@v6
++
++    - uses: actions/setup-node@v7
++      with:
++        # setup-node reads engines.node from this file.
++        node-version-file: package.json
++        cache: pnpm
++
++    - run: pnpm install --frozen-lockfile
++      shell: bash
+diff --git a/.github/workflows/pr-checks.yml b/.github/workflows/pr-checks.yml
+new file mode 100644
+index 0000000..c678d57
+--- /dev/null
++++ b/.github/workflows/pr-checks.yml
+@@ -0,0 +1,91 @@
++# The PR Checks: six jobs that run at the same time on each PR into master, each on its own machine, so each failure
++# shows as its own check. The jobs run the same root scripts as pnpm verify. See docs/ci-cd.md.
++name: PR Checks
++
++on:
++  pull_request:
++    branches: [master]
++
++# A new push to the PR cancels the checks that still run for the push before it.
++concurrency:
++  group: pr-checks-${{ github.event.pull_request.number }}
++  cancel-in-progress: true
++
++permissions:
++  contents: read
++
++jobs:
++  lint:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@v7
++      - uses: ./.github/actions/setup-workspace
++      - run: pnpm lint
++
++  typecheck:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@v7
++      - uses: ./.github/actions/setup-workspace
++      - run: pnpm typecheck
++
++  build:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@v7
++      - uses: ./.github/actions/setup-workspace
++      - run: pnpm build
++
++  unit-tests:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@v7
++      - uses: ./.github/actions/setup-workspace
++      # verbose lists every test in the log, and github-actions annotates each failed test. A --reporter option replaces
++      # Vitest's default list, which holds github-actions in CI, so the command names both.
++      - run: pnpm test --reporter=verbose --reporter=github-actions
++
++  terraform:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      # scripts/check-infra.js compares the PR with the commit where it left master, so it needs the full history and a
++      # local master.
++      - uses: actions/checkout@v7
++        with:
++          fetch-depth: 0
++      - run: git branch master origin/master
++      - uses: actions/setup-node@v7
++        with:
++          node-version-file: package.json
++      - uses: hashicorp/setup-terraform@v4
++        with:
++          terraform_version: 1.16.5
++          # The wrapper only adds step outputs, which no step reads.
++          terraform_wrapper: false
++      - run: node scripts/check-infra.js
++
++  e2e:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@v7
++      - uses: ./.github/actions/setup-workspace
++      # pnpm db:reset and pnpm dev read the root .env. The e2e run sets its own table and DATABASE=local over it.
++      - run: cp .env.example .env
++      - run: bin/setup-local-deps.sh
++      - id: e2e-tests
++        run: pnpm test:e2e
++      # Only a run whose tests failed uploads the report. A failure in an earlier step has no report to upload.
++      - if: failure() && steps.e2e-tests.outcome == 'failure'
++        uses: actions/upload-artifact@v7
++        with:
++          name: e2e-report
++          path: |
++            e2e/playwright-report/
++            e2e/test-results/
++          retention-days: 14
+diff --git a/docs/agents/verification.md b/docs/agents/verification.md
+index 9c34563..2e857c0 100644
+--- a/docs/agents/verification.md
++++ b/docs/agents/verification.md
+@@ -29,11 +29,11 @@ Run the full set:
+ - `pnpm test`: every package's unit tests (not the end-to-end tests: `e2e` has no `test` script)
+ - `scripts/check-infra.js`: when the branch changes `infra/`, `terraform fmt -check -recursive infra`, then `terraform init -backend=false` and `terraform validate` in each folder with a changed `.tf` file. The init needs no AWS login and touches no state
+ 
+-`pnpm check:dev-start` (`scripts/check-dev-start.js`) starts `pnpm dev` without the agent variables, waits until the frontend answers on port 9000 and the API on port 3000, and then stops every process it started by process ID. It refuses to start when one of the ports already answers. `pnpm verify` doesn't include it, because CI will run `pnpm verify`, and CI has no use for a dev server.
++`pnpm check:dev-start` (`scripts/check-dev-start.js`) starts `pnpm dev` without the agent variables, waits until the frontend answers on port 9000 and the API on port 3000, and then stops every process it started by process ID. It refuses to start when one of the ports already answers. `pnpm verify` doesn't include it, because the PR Checks in CI run the same scripts as `pnpm verify`, and CI has no use for a dev server.
+ 
+ ## Rules for every check
+ 
+ - A check that passes only through a workaround (another binary, an env var, a manual step) has failed. Report it, and agree the fix with the developer.
+ - Every failure seen while verifying is real, including a one-off that looks environmental. Resolve it with the developer before calling the work done.
+ - Run the checks with the developer's own `pnpm`, Node and Terraform.
+-- End-to-end tests aren't part of either set. They belong to CI.
++- End-to-end tests aren't part of either set. They belong to CI: the `e2e` PR Check runs them on each PR (see [`docs/ci-cd.md`](../ci-cd.md)).
+diff --git a/docs/ci-cd.md b/docs/ci-cd.md
+new file mode 100644
+index 0000000..f98cc0e
+--- /dev/null
++++ b/docs/ci-cd.md
+@@ -0,0 +1,36 @@
++# CI/CD
++
++How the GitHub Actions workflows in `.github/workflows/` work. Today there is one workflow: the PR Checks.
++
++## The PR Checks
++
++`.github/workflows/pr-checks.yml` runs on each PR into `master`, draft PRs too. A PR into another branch starts no checks. The workflow has six jobs. Each job runs on its own machine, at the same time as the others, and shows on the PR as its own check. So one failure doesn't hide the results of the other checks.
++
++| Check | What it runs |
++| --- | --- |
++| `lint` | `pnpm lint` |
++| `typecheck` | `pnpm typecheck` |
++| `build` | `pnpm build` |
++| `unit-tests` | `pnpm test --reporter=verbose --reporter=github-actions`: the unit tests of every package with a `test` script, in one job |
++| `terraform` | `node scripts/check-infra.js` |
++| `e2e` | `pnpm test:e2e` |
++
++The jobs run the same root scripts as `pnpm verify`. A new push to the PR cancels the checks that still run, and starts six new ones.
++
++Each job installs pnpm and Node in the versions of the root `package.json` (`packageManager` and `engines`), then runs `pnpm install --frozen-lockfile`. The local action `.github/actions/setup-workspace/action.yml` holds these steps. Every job has a 15-minute timeout and only the `contents: read` permission. No check has an AWS login or a secret, so the checks run the same way on a PR from a fork.
++
++### What a failed check shows
++
++- **`unit-tests`:** a red annotation for each failed test, next to the test's line in **Files changed**. The log lists every test, with the passed ones too. A `--reporter` option replaces Vitest's default list, so the command names both reporters: `verbose` for the log, and `github-actions` for the annotations. A local `pnpm test` keeps its own reporters.
++- **`e2e`:** a red annotation for each failed test. The run's page has the artifact `e2e-report`, with Playwright's HTML report and `e2e/test-results/` (the trace and the screenshot of each failed test). GitHub keeps the artifact for 14 days. A passing run uploads nothing. Retries stay at 0, so a flaky test fails the check: click **Re-run jobs** to run it again.
++- **`terraform`:** the log names the file that fails `terraform fmt -check`, or the folder that fails `terraform validate`.
++
++### The `terraform` check
++
++The check runs on every PR, with no path filter. `scripts/check-infra.js` compares the PR with the commit where the PR left `master`, so the job fetches the full history and creates a local `master` from `origin/master`. When the PR changes nothing in `infra/`, the check passes, and its log says "No changes in infra/: the Terraform checks are skipped." The job uses Terraform 1.16.5, the version on the developer's laptop.
++
++### The `e2e` check
++
++The job copies `.env.example` to `.env`, because `pnpm db:reset` and `pnpm dev` read the root `.env`. Then the job runs `bin/setup-local-deps.sh`, which installs Java, DynamoDB Local and WebKit when they are missing. The run uses DynamoDB Local on port 8000 and the table `tdl-e2e-todos`, as a local run does. The job never reaches AWS.
++
++In CI, `e2e/playwright.config.ts` adds the `github` reporter, for the annotations, and the `html` reporter, for the report in the artifact. GitHub Actions sets the variable `CI`, which the config reads. A local run keeps the `list` reporter only.
+diff --git a/docs/local-development.md b/docs/local-development.md
+index f4270b1..369f0c4 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -112,6 +112,8 @@ A failed test leaves a screenshot, a trace and an error note in `e2e/test-result
+ 
+ Stop `pnpm dev` before the run. If `pnpm dev` runs, the run stops at once with an error that `http://localhost:9000/api/todos` is already used. If `pnpm dev` is still starting, or another server answers on port 9000, 3000 or 8000, the run stops at once with an error that names the port. Either way, the run stops before the reset, so the tests never write to your Todos.
+ 
++On each PR into `master`, the `e2e` PR Check runs the same tests in CI. See [`ci-cd.md`](ci-cd.md).
++
+ ## Settings
+ 
+ Node loads `.env` with `--env-file`. A variable already set in your shell wins over the file. On macOS, Linux and WSL, `DATABASE=staging pnpm dev` overrides it for one run, and a terminal where you once ran `export DATABASE=…` keeps that value until you close it or `unset DATABASE`.
+diff --git a/docs/structure.md b/docs/structure.md
+index c7fadec..29492ae 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -56,6 +56,15 @@ to-do-list/
+ ├── .claude/
+ │   └── settings.json       shared Claude Code project settings: enables the official Figma plugin, so
+ │                           the design can be read from the Figma file
++├── .github/
++│   ├── actions/
++│   │   └── setup-workspace/action.yml   the steps every PR Check job runs after the checkout: pnpm
++│   │                                    (packageManager) and Node (engines) in the root
++│   │                                    package.json's versions, then pnpm install --frozen-lockfile
++│   └── workflows/
++│       └── pr-checks.yml   the PR Checks: on each PR into master, six jobs at the same time (lint,
++│                           typecheck, build, unit-tests, terraform, e2e), each its own check; a new
++│                           push cancels the checks that still run; see docs/ci-cd.md
+ ├── .vscode/
+ │   ├── extensions.json     recommends the ESLint extension when the folder is opened in VS Code
+ │   └── settings.json       shared workspace settings: 2-space indentation, ESLint fixes on save
+@@ -86,6 +95,8 @@ to-do-list/
+ ├── docs/
+ │   ├── structure.md        this file
+ │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
++│   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
++│   │                       and what a failed check shows
+ │   ├── logging.md          how the API's two logs work and how to follow one request through both
+ │   ├── adding-and-removing-resources.md   every place a resource touches, the steps to add or
+ │   │                                      remove one, and a code template for each file
+@@ -402,7 +413,8 @@ to-do-list/
+ │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+ │   │                       rules and Node globals
+ │   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
+-│   │                          test (and a video with --video), and the
++│   │                          test (and a video with --video), the list reporter (in CI also the
++│   │                          github and html reporters), and the
+ │   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
+ │   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
+ │   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
+diff --git a/e2e/playwright.config.ts b/e2e/playwright.config.ts
+index d6589c1..7e87d22 100644
+--- a/e2e/playwright.config.ts
++++ b/e2e/playwright.config.ts
+@@ -8,7 +8,9 @@ export default defineConfig({
+   workers: 1,
+   fullyParallel: false,
+   retries: 0,
+-  reporter: "list",
++  // In CI, the github reporter adds an annotation for each failed test, and the html reporter makes the report that the e2e
++  // job uploads when a test fails. GitHub Actions sets CI.
++  reporter: process.env.CI ? [["list"], ["github"], ["html", { open: "never" }]] : "list",
+   use: {
+     baseURL: APP_URL,
+     trace: "retain-on-failure",

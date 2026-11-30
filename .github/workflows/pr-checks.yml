@@ -1,0 +1,92 @@
+# The PR Checks: six jobs that run at the same time on each PR into master, each on its own machine, so each failure
+# shows as its own check. The jobs run the same root scripts as pnpm verify. See docs/ci-cd.md.
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [master]
+
+# A new push to the PR cancels the checks that still run for the push before it.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# .github/rulesets/master.json requires each job by its name: rename a job there too.
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      - run: pnpm lint
+
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      - run: pnpm typecheck
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      - run: pnpm build
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      # verbose lists every test in the log, and github-actions annotates each failed test. A --reporter option replaces
+      # Vitest's default list, which holds github-actions in CI, so the command names both.
+      - run: pnpm test --reporter=verbose --reporter=github-actions
+
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # scripts/check-infra.js compares the PR with the commit where it left master, so it needs the full history and a
+      # local master.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: git branch master origin/master
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.16.5
+          # The wrapper only adds step outputs, which no step reads.
+          terraform_wrapper: false
+      - run: node scripts/check-infra.js
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-workspace
+      # pnpm db:reset and pnpm dev read the root .env. The e2e run sets its own table and DATABASE=local over it.
+      - run: cp .env.example .env
+      - run: bin/setup-local-deps.sh
+      - id: e2e-tests
+        run: pnpm test:e2e
+      # Only a run whose tests failed uploads the report. A failure in an earlier step has no report to upload.
+      - if: failure() && steps.e2e-tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            e2e/playwright-report/
+            e2e/test-results/
+          retention-days: 14

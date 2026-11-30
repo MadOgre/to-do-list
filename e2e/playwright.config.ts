@@ -8,7 +8,9 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   retries: 0,
-  reporter: "list",
+  // In CI, the github reporter adds an annotation for each failed test, and the html reporter makes the report that the e2e
+  // job uploads when a test fails. GitHub Actions sets CI.
+  reporter: process.env.CI ? [["list"], ["github"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: APP_URL,
     trace: "retain-on-failure",

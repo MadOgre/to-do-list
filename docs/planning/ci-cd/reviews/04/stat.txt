@@ -1,0 +1,7 @@
+ .github/workflows/deploy-staging.yml | 47 +++++++++++++++++++++++
+ CLAUDE.md                            |  2 +-
+ docs/ci-cd.md                        | 41 +++++++++++++++++++-
+ docs/structure.md                    | 17 ++++++---
+ infra/CLAUDE.md                      |  3 +-
+ infra/account/main.tf                | 72 +++++++++++++++++++++++++++++++++++-
+ 6 files changed, 171 insertions(+), 11 deletions(-)
