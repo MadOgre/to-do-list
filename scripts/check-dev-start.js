@@ -22,12 +22,19 @@ const ports = [9000, 3000];
 // stop too, so that no server is left running.
 const allPorts = [...ports, 8000];
 
-// True when any HTTP server answers on the port, whatever its status code.
+const requestTimeoutMs = 1000;
+
+// True when a server listens on the port: it answers HTTP, whatever the status code, or it accepts the connection and
+// stays silent past the timeout. False when nothing listens.
 const answers = (port) =>
   new Promise((resolve) => {
-    const request = http.get({ host: "localhost", port, path: "/" }, (response) => {
+    const request = http.get({ host: "localhost", port, path: "/", timeout: requestTimeoutMs }, (response) => {
       response.resume();
       resolve(true);
+    });
+    request.on("timeout", () => {
+      resolve(true);
+      request.destroy();
     });
     request.on("error", () => resolve(false));
   });

@@ -8,7 +8,16 @@ import process from "node:process";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
 
-const base = git("merge-base", "master", "HEAD");
+const findBase = () => {
+  try {
+    return git("merge-base", "master", "HEAD");
+  } catch {
+    process.stderr.write("Can't find where this branch left master. Create a local master first: git branch master origin/master\n");
+    process.exit(1);
+  }
+};
+
+const base = findBase();
 const changedFiles = [
   ...git("diff", "--name-only", base, "--", "infra").split("\n"),
   ...git("ls-files", "--others", "--exclude-standard", "--", "infra").split("\n"),
