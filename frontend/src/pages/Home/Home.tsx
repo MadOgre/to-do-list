@@ -76,7 +76,7 @@ export const Home: FC = () => {
         {isError && <Alert color="red">Could not load your todos.</Alert>}
         {todos && (
           <>
-            <Card shadow="card" padding={0}>
+            <Card shadow="card" padding={0} style={{ border: "2px solid red" }}>
               {visibleTodos.map((todo) => (
                 <TodoRow
                   key={todo.todo_id}
