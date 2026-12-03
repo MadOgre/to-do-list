@@ -47,4 +47,4 @@ Seam 4: the Seed commands' functions, as `api/tests/database/seed-staging.test.t
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+From ticket 02's review (F2): a comment in `api/dev/seeds/todos.ts` still names the removed `DEMO_OWNER_ID` constant. Fix the comment when you change the Seed.

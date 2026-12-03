@@ -3,6 +3,7 @@ import { randomUUIDv7 } from "node:crypto";
 import { createTodoBodySchema } from "@to-do-list/common";
 
 import { readJsonBody } from "../../../route-handler-tools/json-body.ts";
+import { readOwnerId } from "../../../route-handler-tools/owner.ts";
 import { json } from "../../../route-handler-tools/responses.ts";
 import type { RouteHandler } from "../../../route-handler-tools/route-handler.ts";
 import * as todosRepository from "../todos-repository.ts";
@@ -15,7 +16,7 @@ export const createTodo: RouteHandler = async (event) => {
 
   // A version 7 UUID starts with its creation time, so the newest Todo sorts last in the table.
   const todoId = randomUUIDv7();
-  const todo = await todosRepository.createTodo(todosRepository.DEMO_OWNER_ID, todoId, check.body.title);
+  const todo = await todosRepository.createTodo(readOwnerId(event), todoId, check.body.title);
 
   return {
     outcome: "created",

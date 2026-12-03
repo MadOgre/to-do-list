@@ -13,7 +13,7 @@ to-do-list/
 │                           metadata file (api/dynamodb-local-metadata.json), editor and OS files, and
 │                           Terraform's working folders,
 │                           state files, variable files, crash logs and saved plans
-├── .env.example            the API's settings that pnpm dev, pnpm invoke and pnpm db:reset read,
+├── .env.example            the API's settings (including SEED_OWNER_ID) that pnpm dev, pnpm invoke and pnpm db:reset read,
 │                           with their values; committed
 ├── .env                    your own copy of .env.example; gitignored
 ├── .nvmrc                  pins Node 26 for version managers such as fnm and nvm
@@ -328,17 +328,19 @@ to-do-list/
 │   │   │   │                         codes come from common/
 │   │   │   ├── json-body.ts          readJsonBody: reads a request body as JSON and checks it against a
 │   │   │   │                         schema from @to-do-list/common, or gives the 400 result
+│   │   │   ├── owner.ts              readOwnerId: the request's Owner, the sub claim of the token that API
+│   │   │   │                         Gateway's JWT authorizer (or the dev server) puts in the event
 │   │   │   └── responses.ts          json, noContent and errorResult (a failed request's whole result, with
 │   │   │                             the error body): build HTTP responses
 │   │   └── resources/                one folder per resource
 │   │       └── todos/
 │   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
-│   │           │                         DEMO_OWNER_ID, the one owner until the login: creates, lists,
-│   │           │                         changes and deletes one owner's Todos; the table name comes from
-│   │           │                         todosTableName, and the client's settings from DATABASE
+│   │           │                         creates, lists, changes and deletes one Owner's Todos; the table
+│   │           │                         name comes from todosTableName, and the client's settings from
+│   │           │                         DATABASE
 │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
 │   │           └── route-handlers/       one file per route
-│   │               ├── list-todos.ts             GET /api/todos: the owner's Todos, newest first
+│   │               ├── list-todos.ts             GET /api/todos: the Owner's Todos, newest first
 │   │               ├── create-todo.ts            POST /api/todos: checks the body, makes the ID (a version
 │   │               │                             7 UUID), writes the Todo and returns it with 201
 │   │               ├── set-todo-completed.ts     PATCH /api/todos/{todo_id}: sets completed if the version
@@ -364,7 +366,9 @@ to-do-list/
 │   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
 │   │   │                   throws for invoke.ts unless DATABASE is local
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
-│   │   │                   stand-in Lambda context; stops unless DATABASE is local
+│   │   │                   stand-in Lambda context, as the Owner SEED_OWNER_ID names; stops unless DATABASE is local
+│   │   ├── invoke-event.ts  withOwner: puts SEED_OWNER_ID into a sample event's claims as sub; throws "SEED_OWNER_ID
+│   │   │                   must be set in the root .env (see .env.example)" when it is missing or empty
 │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
 │   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
@@ -385,7 +389,7 @@ to-do-list/
 │   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
 │       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
 │       ├── fixtures/
-│       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
+│       │   └── events.ts   makeEvent: a whole API Gateway event, with the token's sub claim, from the parts a route handler reads
 │       ├── database/
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
@@ -395,6 +399,8 @@ to-do-list/
 │       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
 │       │   │                 server, anything else throws; staging and prod need an AWS login;
 │       │   │                 pnpm invoke accepts only local
+│       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing
+│       │   │                 or empty one throws
 │       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
 │       │   │                 DATABASE
 │       │   ├── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly

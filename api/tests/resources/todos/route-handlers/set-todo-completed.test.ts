@@ -5,7 +5,6 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
 import { makeEvent } from "../../../fixtures/events.ts";
 
 vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
-  DEMO_OWNER_ID: "demo-owner",
   setTodoCompleted: vi.fn(),
 }));
 
@@ -13,7 +12,7 @@ const ROUTE_KEY = "PATCH /api/todos/{todo_id}";
 
 // A PATCH for the Todo "test-id" that sets it completed, from version 1, unless a test gives other parts.
 const makePatchEvent = (todoId = "test-id", body = '{"completed":true,"version":1}') =>
-  makeEvent({ routeKey: ROUTE_KEY, pathParameters: { todo_id: todoId }, body });
+  makeEvent({ routeKey: ROUTE_KEY, sub: "sub-ana", pathParameters: { todo_id: todoId }, body });
 
 describe("setTodoCompleted", () => {
   it("answers 200 with the changed Todo", async () => {
@@ -22,7 +21,7 @@ describe("setTodoCompleted", () => {
 
     const result = await setTodoCompleted(makePatchEvent());
 
-    expect(todosRepository.setTodoCompleted).toHaveBeenCalledWith("demo-owner", "test-id", true, 1);
+    expect(todosRepository.setTodoCompleted).toHaveBeenCalledWith("sub-ana", "test-id", true, 1);
     expect(result.outcome).toBe("updated");
     expect(result.response.statusCode).toBe(200);
     expect(JSON.parse(result.response.body ?? "")).toEqual(todo);
@@ -33,6 +32,16 @@ describe("setTodoCompleted", () => {
 
     const result = await setTodoCompleted(makePatchEvent());
 
+    expect(result.outcome).toBe("not_found");
+    expect(result.response.statusCode).toBe(404);
+  });
+
+  it("answers 404 not_found for another User's Todo, which the repository doesn't find under the caller's Owner", async () => {
+    vi.mocked(todosRepository.setTodoCompleted).mockResolvedValue({ status: "not_found" });
+
+    const result = await setTodoCompleted(makePatchEvent("todo-b1"));
+
+    expect(todosRepository.setTodoCompleted).toHaveBeenCalledWith("sub-ana", "todo-b1", true, 1);
     expect(result.outcome).toBe("not_found");
     expect(result.response.statusCode).toBe(404);
   });

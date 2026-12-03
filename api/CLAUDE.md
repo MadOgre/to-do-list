@@ -24,11 +24,12 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
 | The route handler and result types | `src/route-handler-tools/route-handler.ts` |
 | The method type, and the startup check of `routes.json` | `src/router/routes.ts` |
 | Build a response, or a failed request's whole result | `src/route-handler-tools/responses.ts` |
+| Get the request's Owner (the token's `sub`) | `src/route-handler-tools/owner.ts` (`readOwnerId`): every route handler passes it to the repository |
 | Read and check a JSON request body | `src/route-handler-tools/json-body.ts` (`readJsonBody`) |
 | Outcome codes and the log format | `src/route-handler-tools/outcome-codes.ts` (its error codes come from `common/src/error-body.ts`), `docs/logging.md` |
 | The shapes of the request, response and error bodies | `common/src/` (the package `@to-do-list/common`) |
 | How the dev server differs from Lambda | `docs/local-development.md` |
-| Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`), `dev/sample-events/` |
+| Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`, as the Owner `SEED_OWNER_ID` names, which `dev/invoke-event.ts` (`withOwner`) puts into the event's claims), `dev/sample-events/` |
 | Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
 | Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
 | The dev server's token step and the `DEV_AUTH` check | `dev/dev-auth.ts` (`readToken`, `devAuth`) |

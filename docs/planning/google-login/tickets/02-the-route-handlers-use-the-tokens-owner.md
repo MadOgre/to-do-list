@@ -1,6 +1,6 @@
 # 02 - The Route Handlers use the token's Owner
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 01
 **Model:** sonnet
 **Skills:** `tdd` for the test-first loop at the Route Handlers' unit tests
@@ -30,21 +30,39 @@ Seam 2: the Route Handlers, through their unit tests (`makeEvent` with `sub` in 
 
 ### Rule 11: A User sees and changes only their own Todos
 
-- [ ] **List**: given Ana sends `GET /api/todos`; then the response holds only Ana's Todos, not `todo-b1`.
-- [ ] **Create**: given Ana creates "Call mom"; then the new Todo has `owner_id` `sub-ana`. Bob's list doesn't show it.
-- [ ] **Complete another User's Todo**: given Ana sends `PATCH /api/todos/todo-b1`; then `404` with the outcome `not_found`, as for a Todo that doesn't exist. `todo-b1` doesn't change.
-- [ ] **Delete another User's Todo**: given Ana sends `DELETE /api/todos/todo-b1`; then `204`, as for a Todo that doesn't exist today (`api/src/resources/todos/route-handlers/delete-todo.ts`). `todo-b1` still exists in Bob's list.
-- [ ] **Clear Completed**: given Ana and Bob each have one completed Todo; Ana clears the completed Todos; then only Ana's completed Todo is gone.
+- [x] **List**: given Ana sends `GET /api/todos`; then the response holds only Ana's Todos, not `todo-b1`.
+  Test: `api/tests/resources/todos/route-handlers/list-todos.test.ts::answers 200 with the owner's Todos, in the repository's order`
+- [x] **Create**: given Ana creates "Call mom"; then the new Todo has `owner_id` `sub-ana`. Bob's list doesn't show it.
+  Test: `api/tests/resources/todos/route-handlers/create-todo.test.ts::creates the Todo and answers 201 with it`
+- [x] **Complete another User's Todo**: given Ana sends `PATCH /api/todos/todo-b1`; then `404` with the outcome `not_found`, as for a Todo that doesn't exist. `todo-b1` doesn't change.
+  Test: `api/tests/resources/todos/route-handlers/set-todo-completed.test.ts::answers 404 not_found for another User's Todo, which the repository doesn't find under the caller's Owner`
+- [x] **Delete another User's Todo**: given Ana sends `DELETE /api/todos/todo-b1`; then `204`, as for a Todo that doesn't exist today (`api/src/resources/todos/route-handlers/delete-todo.ts`). `todo-b1` still exists in Bob's list.
+  Test: `api/tests/resources/todos/route-handlers/delete-todo.test.ts::answers 204 for another User's Todo, and asks the repository to delete it only under the caller's Owner`
+- [x] **Clear Completed**: given Ana and Bob each have one completed Todo; Ana clears the completed Todos; then only Ana's completed Todo is gone.
+  Test: `api/tests/resources/todos/route-handlers/clear-completed-todos.test.ts::clears the Completed Todos and answers 204 for ?completed=true`
 
 ## Acceptance criteria
 
-- [ ] No code reads the Demo Owner's ID any more. The Seed's data may still name `"demo-owner"` until ticket 03.
-- [ ] `pnpm invoke` with `SEED_OWNER_ID` runs a sample event as that Owner. Without it, `pnpm invoke` stops with the message above.
-- [ ] The e2e tests pass.
-- [ ] `docs/local-development.md`, `docs/logging.md` (if it names the Demo Owner) and the API's routing map describe the Owner and `pnpm invoke`'s new setting.
-- [ ] `docs/structure.md` lists each new file.
-- [ ] The commit checks in `docs/agents/verification.md` pass.
+- [x] No code reads the Demo Owner's ID any more. The Seed's data may still name `"demo-owner"` until ticket 03.
+- [x] `pnpm invoke` with `SEED_OWNER_ID` runs a sample event as that Owner. Without it, `pnpm invoke` stops with the message above.
+- [x] The e2e tests pass.
+- [x] `docs/local-development.md`, `docs/logging.md` (if it names the Demo Owner) and the API's routing map describe the Owner and `pnpm invoke`'s new setting.
+- [x] `docs/structure.md` lists each new file.
+- [x] The commit checks in `docs/agents/verification.md` pass.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: 7aa8c1084df7b020099d2b2eaa3c2f153f5865ba
+
+Review (reviews/02/): no blocking findings, so no fix round.
+- Declined: F1 (partial): the scenario tests check only the Owner that the Repository gets. The ticket's seam says "The tests check the owner ID that the Repository gets."
+- Non-blocking: F2 (wrong): a comment in `api/dev/seeds/todos.ts` still names the removed `DEMO_OWNER_ID`. Ticket 03 rewrites the Seed, and its Notes carry F2.
+- Non-blocking: S1 (judgment): `api/tests/database/invoke-event.test.ts` doesn't mirror `api/dev/`. It copies the place of `dev-database.test.ts` and `dev-auth.test.ts`.
+- Non-blocking: S2 (judgment): a vague comment on the generic in `api/dev/invoke-event.ts`.
+- Deferred: 0 findings to `observations.md`.
+
+Handoff for the next builder:
+- `readOwnerId(event)` in `api/src/route-handler-tools/owner.ts` gives each Route Handler its Owner from the `sub` claim.
+- `makeEvent` in `api/tests/fixtures/events.ts` takes an optional `sub`, with the default `"test-sub"`.
+- `withOwner` in `api/dev/invoke-event.ts` puts `SEED_OWNER_ID` into the claims for `pnpm invoke`. `.env.example` lists `SEED_OWNER_ID`.
+- The Seed's data still names `"demo-owner"`. Ticket 03 changes it.

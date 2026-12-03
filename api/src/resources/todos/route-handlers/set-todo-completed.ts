@@ -1,6 +1,7 @@
 import { setTodoCompletedBodySchema } from "@to-do-list/common";
 
 import { readJsonBody } from "../../../route-handler-tools/json-body.ts";
+import { readOwnerId } from "../../../route-handler-tools/owner.ts";
 import { errorResult, json } from "../../../route-handler-tools/responses.ts";
 import type { RouteHandler } from "../../../route-handler-tools/route-handler.ts";
 import { isValidTodoId } from "../todo-id.ts";
@@ -18,7 +19,7 @@ export const setTodoCompleted: RouteHandler = async (event) => {
   }
 
   const { completed, version } = check.body;
-  const result = await todosRepository.setTodoCompleted(todosRepository.DEMO_OWNER_ID, todoId, completed, version);
+  const result = await todosRepository.setTodoCompleted(readOwnerId(event), todoId, completed, version);
   if (result.status === "not_found") {
     return errorResult(404, "not_found", `no todo with ID ${todoId}`);
   }
