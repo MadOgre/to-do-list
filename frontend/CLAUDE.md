@@ -8,16 +8,28 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 
 - Every mutation invalidates `["todos"]` when it settles, whether it worked or failed, so the list refetches.
 - A failed mutation shows a pop-up message from one place: the `MutationCache` in `src/query-client.ts`. `src/api/error-text.ts` turns the API's error body into the text that people see. A failed read shows in the Page, through the query's `isError`.
+- Each request carries the stored User's access token as `Authorization: Bearer <token>`: an interceptor on `apiClient` (`src/api/api-client.ts`) reads it from the one `UserManager` (`src/auth/user-manager.ts`).
 - The Todo types come from `@to-do-list/common`, through `src/types/todo.ts`.
 - The Home Page keeps the Restore Demo Todos link in its code, hidden, until it gets a new use.
+
+## Sign-in
+
+`oidc-client-ts` runs the sign-in and keeps the stored User in `localStorage`. `react-oidc-context`'s `<AuthProvider>` (in `src/main.tsx`) gives it to `useAuth()`. Cognito's settings come from `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID`, set in the gitignored `.env.local`.
+
+- Only the to-do screen at `/` needs a sign-in: `SignInRequired` wraps it in `src/routes.tsx`. A signed-out person goes to the Sign-in Page at `/sign-in` before the Home Page renders, so no todos request goes out. Every other address needs none.
+- A signed-in person who opens `/sign-in` goes to `/`.
+- `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
+- While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
 
 ## Where to find
 
 | Task | Go to |
 | --- | --- |
-| Providers (Mantine, notifications, modals, React Query, router) and the CSS load order | `src/main.tsx` |
+| Providers (Mantine, notifications, modals, React Query, the sign-in's AuthProvider, router) and the CSS load order | `src/main.tsx` |
 | How a failed change is shown, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
 | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
+| The sign-in's settings, and whether a person is signed in | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts` |
+| The guard of the to-do screen, and the Sign-in Page | `src/components/SignInRequired/`, `src/pages/SignIn/` |
 | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
 | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |
 | Todo and filter types | `src/types/todo.ts`, `src/types/todo-filter.ts` |
@@ -26,7 +38,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 | Sass helpers and breakpoints (they must match the theme) | `src/styles/_mantine.scss` |
 | Design sizes and colors from Figma | `docs/planning/todo-list-mvp/design/FIGMA.md` and `STYLEGUIDE.md` |
 | Dev server port, `/api` proxy, `@/` alias, Sass injection, chunk-size warning limit | `vite.config.ts` |
-| Unit tests: the config, the setup (jest-dom, cleanup, the `matchMedia` stand-in) and the `render` helper with `MantineProvider` | `vitest.config.ts`, `tests/setup.ts`, `tests/test-utils/render.tsx` |
+| Unit tests: the config (with fake Cognito values), the setup (jest-dom, cleanup, the `matchMedia` stand-in) and the `render` helper with `MantineProvider` | `vitest.config.ts`, `tests/setup.ts`, `tests/test-utils/render.tsx` |
 | A component's or a function's tests | `tests/components/<Name>.test.tsx`, `tests/<area>/<file>.test.ts` |
 
 ## Gotchas

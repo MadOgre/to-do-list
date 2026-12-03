@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "pnpm -r --parallel dev",
+    "dev:offline": "cross-env DEV_AUTH=e2e VITE_COGNITO_DOMAIN=https://auth.e2e.invalid VITE_COGNITO_CLIENT_ID=e2e-client pnpm dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint . && pnpm -r lint",
@@ -24,6 +25,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@stylistic/eslint-plugin": "^5.10.0",
+    "cross-env": "10.1.0",
     "eslint": "catalog:",
     "eslint-plugin-perfectionist": "^5.12.1",
     "typescript": "catalog:"

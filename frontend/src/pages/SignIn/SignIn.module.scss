@@ -1,0 +1,82 @@
+// Sizes from the "Sign in with Google" artboards (docs/planning/google-login/design/DESIGN.md): the phone layout below
+// `sm`, the desktop layout from `sm` up.
+
+// The design starts this Page's column lower than the Home Page's on desktop.
+.column {
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    padding-top: mantine.rem(70);
+  }
+}
+
+.card {
+  gap: mantine.rem(16);
+  padding: mantine.rem(32) mantine.rem(20) mantine.rem(28);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    gap: mantine.rem(24);
+    padding: mantine.rem(48) mantine.rem(24) mantine.rem(40);
+  }
+}
+
+.title {
+  font-size: mantine.rem(16);
+  font-weight: 700;
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    font-size: mantine.rem(22);
+  }
+}
+
+.text {
+  line-height: 1.5;
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    line-height: 1.4;
+  }
+}
+
+// The card color and the theme's border, in place of Mantine's default variant colors.
+.button {
+  --button-height: #{mantine.rem(48)};
+  --button-fz: #{mantine.rem(12)};
+  // Mantine's own hover rule takes the text color from this variable. Without it, the text turns the filled variant's
+  // white.
+  --button-hover-color: var(--mantine-color-text);
+
+  border: 1px solid var(--mantine-color-default-border);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    --button-height: #{mantine.rem(64)};
+    --button-fz: #{mantine.rem(18)};
+  }
+
+  // The border turns into the check gradient: the card color fills the inside, and the gradient shows only through the
+  // transparent 1px border, as on a Todo's check. The last layer keeps the card color as the background color, under the
+  // gradient.
+  @include mantine.hover {
+    border-color: transparent;
+    background:
+      linear-gradient(var(--mantine-color-body), var(--mantine-color-body)) padding-box,
+      var(--mantine-gradient-check) border-box var(--mantine-color-body);
+  }
+}
+
+.buttonSection {
+  margin-inline-end: mantine.rem(12);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    margin-inline-end: mantine.rem(16);
+  }
+}
+
+.googleIcon {
+  width: mantine.rem(20);
+  height: mantine.rem(20);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    width: mantine.rem(24);
+    height: mantine.rem(24);
+  }
+}

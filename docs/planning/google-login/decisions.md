@@ -743,3 +743,9 @@ Source: questions-round-07.md, Q4. The developer kept every value.
 - **The first-time setup:** the spec gives a numbered checklist for the manual steps, in order: the two Google Cloud projects and their OAuth clients, the two Google secrets in Parameter Store, the `forward_to_email` value, the SES address verification, the Production Google project's publishing, and `SEED_OWNER_ID` in the root `.env`.
 
 Everything else, the builder decides alone.
+
+## Rulings during implementation
+
+- **`pnpm dev:offline` on every OS (ticket 04):** the script sets its variables with `cross-env` 10.1.0, a root dev dependency. Reason: `cmd.exe` and PowerShell on native Windows don't understand the POSIX form `VAR=value command`. The developer approved the package.
+- **An e2e failure that comes back (ticket 04):** the fix round runs the full e2e suite several times, and finds the cause.
+- **The bundle-size warning (ticket 04):** `chunkSizeWarningLimit` goes from 700 to 800. Reason: the main chunk is 736 kB, and the app's own code is only 13.5 kB of it. The libraries are a fixed cost, so lazy loading by route would barely help.

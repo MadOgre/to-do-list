@@ -14,3 +14,8 @@ Why deferred: the origin ids `"site-bucket"` and `"api"` each appear twice in `i
 Found: prod-environment, branch review @ c247ab9
 Axis: spec
 Why deferred: `bin/upload-frontend.sh` writes the `git describe` value into `version.json` with no escaping. Git allows `"` in a tag name, but the project's tags don't use it. The developer judged the risk low.
+
+## Lighter libraries for the frontend bundle
+Found: 04-the-sign-in-page-guards-the-to-do-screen @ 942eaea
+Axis: standards
+Why deferred: the main chunk is 736 kB minified and 224 kB gzipped, and the app's own code is only 13.5 kB of it. Three libraries have lighter options: `zod` (83.5 kB, `zod/mini`), `axios` (50.4 kB, the built-in `fetch`) and `react-router` (91.1 kB). Each change is its own piece of work, outside the google-login feature.

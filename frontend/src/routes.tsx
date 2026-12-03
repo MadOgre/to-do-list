@@ -1,9 +1,11 @@
 import { createBrowserRouter } from "react-router";
 
-import { Home, NotFound } from "@/pages";
+import { SignInRequired } from "@/components";
+import { Home, NotFound, SignIn } from "@/pages";
 
-// Data-mode router.
+// Data-mode router. Only the to-do screen needs a sign-in.
 export const router = createBrowserRouter([
-  { path: "/", element: <Home /> },
+  { path: "/", element: <SignInRequired><Home /></SignInRequired> },
+  { path: "/sign-in", element: <SignIn /> },
   { path: "*", element: <NotFound /> },
 ]);

@@ -23,6 +23,8 @@ to-do-list/
 │                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm verify
 │                           (the full check before a PR: install, lint, typecheck, build, test and
 │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
+│                           pnpm dev:offline (pnpm dev with DEV_AUTH=e2e and the e2e config's fake
+│                           Cognito values, for contributors without Staging access),
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
 │                           API's Seed Staging), pnpm deploy:staging
 │                           (build every package, terraform apply in infra/envs/staging, then
@@ -166,7 +168,8 @@ to-do-list/
 │                               sizes and colors measured from it, so Figma needn't be queried again)
 │
 ├── frontend/               the React app, as the package @to-do-list/frontend
-│   ├── package.json        its libraries (React, Mantine, React Router, React Query, axios, the shared schemas from common/), its tools
+│   ├── package.json        its libraries (React, Mantine, React Router, React Query, axios, the sign-in libraries
+│   │                       oidc-client-ts and react-oidc-context, the shared schemas from common/), its tools
 │   │                       (Vite and its plugins, Sass, the React lint plugins, Vitest, jsdom and
 │   │                       Testing Library), and its scripts: dev, build, typecheck, lint, preview, test
 │   ├── GUIDE.md            two of the frontend's designs (errors from the API, barrels and lazy-loaded
@@ -177,13 +180,16 @@ to-do-list/
 │   │                       color scheme before the app loads (Mantine's ColorSchemeScript, inlined),
 │   │                       holds the root element and loads src/main.tsx
 │   ├── .env                environment variables for every mode: VITE_API_BASE_URL, the base URL of
-│   │                       the shared axios instance, is /api. Override it in a gitignored .env.local
+│   │                       the shared axios instance, is /api. Override it in a gitignored .env.local.
+│   │                       A comment names VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID, which
+│   │                       only .env.local sets
 │   ├── vite.config.ts      Vite config: the React plugin, the checker plugin that shows TypeScript and
 │   │                       ESLint errors during pnpm dev, the dev server on localhost and fixed port
 │   │                       9000, the proxy that sends /api to the API's dev server on port 3000, the
 │   │                       injection of Mantine's Sass helpers into every SCSS file, and the @/ alias
 │   ├── vitest.config.ts    the unit tests' config: vite.config.ts merged with the test settings (the
-│   │                       files in tests/, jsdom, the setup file, mocks cleared before each test)
+│   │                       files in tests/, jsdom, fake Cognito values, the setup file, mocks cleared
+│   │                       before each test)
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules, the React Hooks and React Refresh rules, and browser globals
 │   ├── tsconfig.json       only references the two configs below, so tsc -b checks both
@@ -196,17 +202,19 @@ to-do-list/
 │   │   ├── main.tsx        the entry point. Loads Mantine's styles, then the global styles, and
 │   │   │                   renders the app with the Mantine provider (the theme, its CSS variables
 │   │   │                   resolver, and the color scheme starting from the OS setting), the pop-up
-│   │   │                   messages, the React Query provider, the router and React Query Devtools
-│   │   │                   (development only)
-│   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at / and the
-│   │   │                   NotFound Page for anything else
+│   │   │                   messages, the React Query provider, the sign-in's AuthProvider, the router
+│   │   │                   and React Query Devtools (development only)
+│   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at /, behind
+│   │   │                   SignInRequired, the Sign-in Page at /sign-in, and the NotFound Page for
+│   │   │                   anything else
 │   │   ├── query-client.ts the React Query client. Its MutationCache shows a red pop-up message for
 │   │   │                   every failed change, with the text from api/error-text.ts
 │   │   ├── vite-env.d.ts   types the environment variables, and makes reading an undeclared one a
 │   │   │                   type error
 │   │   ├── api/
 │   │   │   ├── api-client.ts   the shared axios instance that the API Functions use, with its base URL
-│   │   │   │                   from VITE_API_BASE_URL
+│   │   │   │                   from VITE_API_BASE_URL. Each request carries the stored User's access
+│   │   │   │                   token as Authorization: Bearer <token>
 │   │   │   ├── error-text.ts   the text that people see for each error outcome of the API, and
 │   │   │   │                   getErrorText, which reads the outcome from a failed request's error body
 │   │   │   ├── todos.ts        the Todo API Functions, one request each: list, create, set completed,
@@ -216,12 +224,23 @@ to-do-list/
 │   │   │   ├── todos.ts        the Todo API Hooks: one query and four mutations. Each mutation
 │   │   │   │                   refreshes the Todo list when it settles, whether it worked or failed
 │   │   │   └── index.ts        barrel for the API Hooks
+│   │   ├── auth/
+│   │   │   ├── user-manager.ts     the one UserManager of oidc-client-ts, with Cognito's settings from
+│   │   │   │                       VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID: the scopes, the
+│   │   │   │                       automatic renewal, and the stored User in localStorage
+│   │   │   ├── use-sign-in-status.ts   useSignInStatus: loading, signed in or signed out. It renews an
+│   │   │   │                           expired access token with the refresh token first
+│   │   │   └── index.ts        barrel for the sign-in
 │   │   ├── components/     the Shared Components, one folder each: <Name>/<Name>.tsx and its scoped
 │   │   │   │               styles in <Name>/<Name>.module.scss
 │   │   │   ├── NewTodoInput/   "Create a new todo…" with a decorative circle. On Enter it creates the
 │   │   │   │                   trimmed, non-empty title, and clears once the create succeeds
 │   │   │   ├── PageLayout/     what every Page shares: the background image for the color scheme and
 │   │   │   │                   layout, the "TODO" header with the theme toggle, and the column width
+│   │   │   ├── PageLoader/     the PageLayout with a Loader where the card goes, while the sign-in
+│   │   │   │                   library loads the stored User
+│   │   │   ├── SignInRequired/ shows its children to a signed-in person, and sends a signed-out
+│   │   │   │                   person to /sign-in
 │   │   │   ├── ThemeToggle/    a moon in light and a sun in dark, switching the color scheme
 │   │   │   ├── TodoRow/        a round check in a clickable gutter, and the title, struck through when
 │   │   │   │                   Completed
@@ -234,6 +253,7 @@ to-do-list/
 │   │   │   │                                          scheme and layout, used by PageLayout's SCSS module
 │   │   │   ├── icon-{moon,sun,check,cross}.svg   the design's icons: the theme toggle's moon and sun,
 │   │   │   │                                     the Completed check, and the ✕ for deleting
+│   │   │   ├── icon-google.svg   Google's four-color "G", on the Sign-in Page's button
 │   │   │   └── index.ts        barrel for the images imported from TypeScript
 │   │   ├── pages/          the Pages, one folder each: <Name>/<Name>.tsx and, when it has styles,
 │   │   │   │               <Name>/<Name>.module.scss
@@ -243,6 +263,8 @@ to-do-list/
 │   │   │   │               Shows an error alert if the Todos can't be loaded
 │   │   │   ├── NotFound/   shown for any unknown URL: in the PageLayout, a card with a link back to
 │   │   │   │               the Todo list
+│   │   │   ├── SignIn/     the Sign-in Page at /sign-in: in the PageLayout, a card with "Sign in" and
+│   │   │   │               "Continue with Google". A signed-in person goes on to /
 │   │   │   └── index.ts    barrel for the Pages
 │   │   ├── styles/
 │   │   │   ├── global.scss     global styles for every Page, loaded once in main.tsx after Mantine's
@@ -446,22 +468,28 @@ to-do-list/
 │   ├── package.json        its tool (Playwright), its lint tools, and its scripts (typecheck, lint,
 │   │                       test:e2e, which pnpm test leaves out)
 │   ├── tsconfig.json       extends tsconfig.base.json with Node types; covers tests/,
-│   │                       check-ports-free.ts, fixtures.ts, playwright.config.ts and run-tests.ts
+│   │                       check-ports-free.ts, fake-cognito.ts, fixtures.ts, playwright.config.ts and
+│   │                       run-tests.ts
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules and Node globals
 │   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
 │   │                          test (and a video with --video), the list reporter (in CI also the
 │   │                          github and html reporters), and the
 │   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
-│   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
+│   │                          tdl-e2e-todos, with DEV_AUTH=e2e and the fake Cognito values, which
+│   │                          fails at once if pnpm dev already runs
 │   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
 │   │                       playwright test with the other arguments
 │   ├── check-ports-free.ts the webServer's first step: stops the run before the reset while a server
 │   │                       answers on port 9000, 3000 or 8000, also a pnpm dev that is still starting
+│   ├── fake-cognito.ts     the fake Cognito domain and client ID that the run gives the React front end
 │   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
-│   │                       every Todo through the API, and it gives createTodo (Active or Completed)
+│   │                       every Todo through the API, and it gives createTodo (Active or Completed).
+│   │                       Each test starts with a stored User in localStorage, unless it sets
+│   │                       signedIn: false. accessTokenExpiresIn sets the access token's expiry
 │   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
 │   └── tests/
+│       ├── access-token.spec.ts   each todos request carries the stored User's access token
 │       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
 │       │                                       reload) and deleting them (the dialogs, Clear Completed)
 │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
@@ -472,8 +500,13 @@ to-do-list/
 │       │                       back to the list
 │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
 │       │                          items left, and the filters' place on a phone and a desktop
+│       ├── sign-in-page.spec.ts   the Sign-in Page: a signed-out person on / goes there, an unknown
+│       │                          address needs no sign-in, a signed-in person goes on to /, and a
+│       │                          new User's empty list
 │       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
 │       │                           with two tabs against the real API
+│       ├── stay-signed-in.spec.ts   a reload and a new tab stay signed in, and an expired access token
+│       │                            is renewed first
 │       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
 │                           lasts after a reload
 │

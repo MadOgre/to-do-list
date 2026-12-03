@@ -1,0 +1,1128 @@
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 2d199e5..1fa8cd0 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -30,8 +30,9 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
+    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
+ 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
+ 6. **Set `SEED_OWNER_ID` in `.env`** to the `sub` of your own Staging User: sign in to the Staging app with your Google account, then open the Cognito console, the Staging user pool, Users, and copy your User's `sub`. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it.
+-7. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
+-8. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
++7. **Set Cognito's values in `frontend/.env.local`,** after the first Staging deploy: copy `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID` from `terraform output` in `infra/envs/staging/`. Git ignores the file. `frontend/.env` lists the two names in a comment. Without them, the app stops at load with `VITE_COGNITO_DOMAIN must be set in frontend/.env.local (see docs/local-development.md)` in the browser's console. Without access to Staging, skip steps 6 and 7, and use [`pnpm dev:offline`](#without-staging-access-pnpm-devoffline).
++8. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
++9. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
+ 
+ ## Running it
+ 
+@@ -51,6 +52,37 @@ The frontend and the API listen on localhost only, so they aren't reachable from
+ 
+ Ctrl+C stops all three. pnpm may then print `Failed` for a package, which only means it was stopped.
+ 
++### Signing in
++
++The to-do screen at `/` needs a sign-in. A signed-out person goes to the Sign-in Page at `/sign-in`. Every other address, such as an unknown one, needs none. `pnpm dev` uses Staging's Cognito user pool, with the values from step 7 of [First-time setup](#first-time-setup).
++
++After the sign-in, the browser keeps the stored User in `localStorage`, so a reload or a new tab stays signed in. The sign-in library, `oidc-client-ts`, stores it under the key `oidc.user:<VITE_COGNITO_DOMAIN>:<VITE_COGNITO_CLIENT_ID>`. When the access token has expired, the app renews it with the refresh token before it shows the page. Each todos request carries the access token in its `Authorization: Bearer <token>` header. The settings are in `frontend/src/auth/user-manager.ts`.
++
++### Without Staging access: `pnpm dev:offline`
++
++Without a Google account on the Staging test list, use `pnpm dev:offline` in place of `pnpm dev`, from the repo root. It runs `pnpm dev` with `DEV_AUTH=e2e` and the e2e config's fake Cognito values (`e2e/fake-cognito.ts`), as shell variables. So every request acts as `e2e-user`, and the React front end has no Cognito to reach. "Continue with Google" and "Sign out" don't work in this mode.
++
++1. Set `SEED_OWNER_ID=e2e-user` in the root `.env`, and run `pnpm db:reset`.
++2. Run `pnpm dev:offline`, and open <http://localhost:9000>. The Sign-in Page shows.
++3. Open the browser's console, and run this snippet. It writes a fake stored User, as the e2e tests do, and reloads the page:
++
++   ```js
++   localStorage.setItem("oidc.user:https://auth.e2e.invalid:e2e-client", JSON.stringify({
++     access_token: "e2e-token",
++     refresh_token: "e2e-refresh",
++     id_token: "e2e-id",
++     token_type: "Bearer",
++     scope: "openid email profile",
++     profile: { sub: "e2e-user", name: "E2E User", email: "e2e@example.com" },
++     expires_at: Math.floor(Date.now() / 1000) + 24 * 60 * 60,
++   }));
++   location.reload();
++   ```
++
++4. The to-do screen shows the six Demo Todos.
++
++The fake access token expires after 24 hours. The app then tries to renew it at `https://auth.e2e.invalid`, which doesn't exist, and the Sign-in Page shows again. Run the snippet again.
++
+ ### The proxy
+ 
+ The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api` in `frontend/.env`). Vite's dev server passes every request whose path starts with `/api` on to the API's dev server, with the path unchanged, because the API's routes start with `/api` too. So <http://localhost:9000/api/anything> reaches the API, and answers with the API's 404. The proxy is set in `frontend/vite.config.ts`, and it names port 3000. The API's dev server always listens on port 3000, so the proxy never changes.
+@@ -105,7 +137,7 @@ On any other error, Seed Staging prints the AWS SDK's message, prints no counts,
+ 
+ ## End-to-end tests
+ 
+-`pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local`. So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
++`pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `TODOS_TABLE=tdl-e2e-todos`, `DATABASE=local`, `DEV_AUTH=e2e` and fake Cognito values (`e2e/fake-cognito.ts`). Each test starts with a stored User in `localStorage`, so it is signed in, and no request reaches Cognito (`e2e/fixtures.ts`). So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
+ 
+ Do this once, after the [First-time setup](#first-time-setup):
+ 
+@@ -127,13 +159,19 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
+ | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
+ | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
+ | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+-| `DEV_AUTH` | Only the e2e config sets it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
++| `DEV_AUTH` | Only the e2e config and `pnpm dev:offline` set it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
+ | `SEED_OWNER_ID` | The Owner of the Demo Todos, and the Owner that `pnpm invoke` runs a sample event as: the `sub` claim of your own Staging User. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it. The e2e config sets `e2e-user`. |
+ | `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
+ 
+ When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
+ 
+-The frontend's settings are in `frontend/.env` (committed, with safe defaults). Override them in `frontend/.env.local`, which git ignores.
++The frontend's settings are in `frontend/.env` (committed, with safe defaults). Override them in `frontend/.env.local`, which git ignores. A shell variable wins over both files.
++
++| Variable | What it's for |
++| --- | --- |
++| `VITE_API_BASE_URL` | The API's base URL: `/api`, through [the proxy](#the-proxy). |
++| `VITE_COGNITO_DOMAIN` | The Cognito user pool's domain, such as `https://auth.todos-staging.msemko.com`. The app sends the token requests there. No default: set it in `frontend/.env.local`. |
++| `VITE_COGNITO_CLIENT_ID` | The Cognito app client's ID. No default: set it in `frontend/.env.local`. |
+ 
+ ## What it doesn't imitate
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index 7714b3d..884fc33 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -23,6 +23,8 @@ to-do-list/
+ │                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm verify
+ │                           (the full check before a PR: install, lint, typecheck, build, test and
+ │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
++│                           pnpm dev:offline (pnpm dev with DEV_AUTH=e2e and the e2e config's fake
++│                           Cognito values, for contributors without Staging access),
+ │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
+ │                           API's Seed Staging), pnpm deploy:staging
+ │                           (build every package, terraform apply in infra/envs/staging, then
+@@ -166,7 +168,8 @@ to-do-list/
+ │                               sizes and colors measured from it, so Figma needn't be queried again)
+ │
+ ├── frontend/               the React app, as the package @to-do-list/frontend
+-│   ├── package.json        its libraries (React, Mantine, React Router, React Query, axios, the shared schemas from common/), its tools
++│   ├── package.json        its libraries (React, Mantine, React Router, React Query, axios, the sign-in libraries
++│   │                       oidc-client-ts and react-oidc-context, the shared schemas from common/), its tools
+ │   │                       (Vite and its plugins, Sass, the React lint plugins, Vitest, jsdom and
+ │   │                       Testing Library), and its scripts: dev, build, typecheck, lint, preview, test
+ │   ├── GUIDE.md            two of the frontend's designs (errors from the API, barrels and lazy-loaded
+@@ -177,13 +180,16 @@ to-do-list/
+ │   │                       color scheme before the app loads (Mantine's ColorSchemeScript, inlined),
+ │   │                       holds the root element and loads src/main.tsx
+ │   ├── .env                environment variables for every mode: VITE_API_BASE_URL, the base URL of
+-│   │                       the shared axios instance, is /api. Override it in a gitignored .env.local
++│   │                       the shared axios instance, is /api. Override it in a gitignored .env.local.
++│   │                       A comment names VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID, which
++│   │                       only .env.local sets
+ │   ├── vite.config.ts      Vite config: the React plugin, the checker plugin that shows TypeScript and
+ │   │                       ESLint errors during pnpm dev, the dev server on localhost and fixed port
+ │   │                       9000, the proxy that sends /api to the API's dev server on port 3000, the
+ │   │                       injection of Mantine's Sass helpers into every SCSS file, and the @/ alias
+ │   ├── vitest.config.ts    the unit tests' config: vite.config.ts merged with the test settings (the
+-│   │                       files in tests/, jsdom, the setup file, mocks cleared before each test)
++│   │                       files in tests/, jsdom, fake Cognito values, the setup file, mocks cleared
++│   │                       before each test)
+ │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+ │   │                       rules, the React Hooks and React Refresh rules, and browser globals
+ │   ├── tsconfig.json       only references the two configs below, so tsc -b checks both
+@@ -196,17 +202,19 @@ to-do-list/
+ │   │   ├── main.tsx        the entry point. Loads Mantine's styles, then the global styles, and
+ │   │   │                   renders the app with the Mantine provider (the theme, its CSS variables
+ │   │   │                   resolver, and the color scheme starting from the OS setting), the pop-up
+-│   │   │                   messages, the React Query provider, the router and React Query Devtools
+-│   │   │                   (development only)
+-│   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at / and the
+-│   │   │                   NotFound Page for anything else
++│   │   │                   messages, the React Query provider, the sign-in's AuthProvider, the router
++│   │   │                   and React Query Devtools (development only)
++│   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at /, behind
++│   │   │                   SignInRequired, the Sign-in Page at /sign-in, and the NotFound Page for
++│   │   │                   anything else
+ │   │   ├── query-client.ts the React Query client. Its MutationCache shows a red pop-up message for
+ │   │   │                   every failed change, with the text from api/error-text.ts
+ │   │   ├── vite-env.d.ts   types the environment variables, and makes reading an undeclared one a
+ │   │   │                   type error
+ │   │   ├── api/
+ │   │   │   ├── api-client.ts   the shared axios instance that the API Functions use, with its base URL
+-│   │   │   │                   from VITE_API_BASE_URL
++│   │   │   │                   from VITE_API_BASE_URL. Each request carries the stored User's access
++│   │   │   │                   token as Authorization: Bearer <token>
+ │   │   │   ├── error-text.ts   the text that people see for each error outcome of the API, and
+ │   │   │   │                   getErrorText, which reads the outcome from a failed request's error body
+ │   │   │   ├── todos.ts        the Todo API Functions, one request each: list, create, set completed,
+@@ -216,12 +224,23 @@ to-do-list/
+ │   │   │   ├── todos.ts        the Todo API Hooks: one query and four mutations. Each mutation
+ │   │   │   │                   refreshes the Todo list when it settles, whether it worked or failed
+ │   │   │   └── index.ts        barrel for the API Hooks
++│   │   ├── auth/
++│   │   │   ├── user-manager.ts     the one UserManager of oidc-client-ts, with Cognito's settings from
++│   │   │   │                       VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID: the scopes, the
++│   │   │   │                       automatic renewal, and the stored User in localStorage
++│   │   │   ├── use-sign-in-status.ts   useSignInStatus: loading, signed in or signed out. It renews an
++│   │   │   │                           expired access token with the refresh token first
++│   │   │   └── index.ts        barrel for the sign-in
+ │   │   ├── components/     the Shared Components, one folder each: <Name>/<Name>.tsx and its scoped
+ │   │   │   │               styles in <Name>/<Name>.module.scss
+ │   │   │   ├── NewTodoInput/   "Create a new todo…" with a decorative circle. On Enter it creates the
+ │   │   │   │                   trimmed, non-empty title, and clears once the create succeeds
+ │   │   │   ├── PageLayout/     what every Page shares: the background image for the color scheme and
+ │   │   │   │                   layout, the "TODO" header with the theme toggle, and the column width
++│   │   │   ├── PageLoader/     the PageLayout with a Loader where the card goes, while the sign-in
++│   │   │   │                   library loads the stored User
++│   │   │   ├── SignInRequired/ shows its children to a signed-in person, and sends a signed-out
++│   │   │   │                   person to /sign-in
+ │   │   │   ├── ThemeToggle/    a moon in light and a sun in dark, switching the color scheme
+ │   │   │   ├── TodoRow/        a round check in a clickable gutter, and the title, struck through when
+ │   │   │   │                   Completed
+@@ -234,6 +253,7 @@ to-do-list/
+ │   │   │   │                                          scheme and layout, used by PageLayout's SCSS module
+ │   │   │   ├── icon-{moon,sun,check,cross}.svg   the design's icons: the theme toggle's moon and sun,
+ │   │   │   │                                     the Completed check, and the ✕ for deleting
++│   │   │   ├── icon-google.svg   Google's four-color "G", on the Sign-in Page's button
+ │   │   │   └── index.ts        barrel for the images imported from TypeScript
+ │   │   ├── pages/          the Pages, one folder each: <Name>/<Name>.tsx and, when it has styles,
+ │   │   │   │               <Name>/<Name>.module.scss
+@@ -243,6 +263,8 @@ to-do-list/
+ │   │   │   │               Shows an error alert if the Todos can't be loaded
+ │   │   │   ├── NotFound/   shown for any unknown URL: in the PageLayout, a card with a link back to
+ │   │   │   │               the Todo list
++│   │   │   ├── SignIn/     the Sign-in Page at /sign-in: in the PageLayout, a card with "Sign in" and
++│   │   │   │               "Continue with Google". A signed-in person goes on to /
+ │   │   │   └── index.ts    barrel for the Pages
+ │   │   ├── styles/
+ │   │   │   ├── global.scss     global styles for every Page, loaded once in main.tsx after Mantine's
+@@ -446,22 +468,28 @@ to-do-list/
+ │   ├── package.json        its tool (Playwright), its lint tools, and its scripts (typecheck, lint,
+ │   │                       test:e2e, which pnpm test leaves out)
+ │   ├── tsconfig.json       extends tsconfig.base.json with Node types; covers tests/,
+-│   │                       check-ports-free.ts, fixtures.ts, playwright.config.ts and run-tests.ts
++│   │                       check-ports-free.ts, fake-cognito.ts, fixtures.ts, playwright.config.ts and
++│   │                       run-tests.ts
+ │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+ │   │                       rules and Node globals
+ │   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
+ │   │                          test (and a video with --video), the list reporter (in CI also the
+ │   │                          github and html reporters), and the
+ │   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
+-│   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
++│   │                          tdl-e2e-todos, with DEV_AUTH=e2e and the fake Cognito values, which
++│   │                          fails at once if pnpm dev already runs
+ │   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
+ │   │                       playwright test with the other arguments
+ │   ├── check-ports-free.ts the webServer's first step: stops the run before the reset while a server
+ │   │                       answers on port 9000, 3000 or 8000, also a pnpm dev that is still starting
++│   ├── fake-cognito.ts     the fake Cognito domain and client ID that the run gives the React front end
+ │   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
+-│   │                       every Todo through the API, and it gives createTodo (Active or Completed)
++│   │                       every Todo through the API, and it gives createTodo (Active or Completed).
++│   │                       Each test starts with a stored User in localStorage, unless it sets
++│   │                       signedIn: false. accessTokenExpiresIn sets the access token's expiry
+ │   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
+ │   └── tests/
++│       ├── access-token.spec.ts   each todos request carries the stored User's access token
+ │       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
+ │       │                                       reload) and deleting them (the dialogs, Clear Completed)
+ │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
+@@ -472,8 +500,13 @@ to-do-list/
+ │       │                       back to the list
+ │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
+ │       │                          items left, and the filters' place on a phone and a desktop
++│       ├── sign-in-page.spec.ts   the Sign-in Page: a signed-out person on / goes there, an unknown
++│       │                          address needs no sign-in, a signed-in person goes on to /, and a
++│       │                          new User's empty list
+ │       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
+ │       │                           with two tabs against the real API
++│       ├── stay-signed-in.spec.ts   a reload and a new tab stay signed in, and an expired access token
++│       │                            is renewed first
+ │       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
+ │                           lasts after a reload
+ │
+diff --git a/e2e/CLAUDE.md b/e2e/CLAUDE.md
+index 4a76672..34f401b 100644
+--- a/e2e/CLAUDE.md
++++ b/e2e/CLAUDE.md
+@@ -6,11 +6,12 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
+ 
+ ## Run path
+ 
+-`pnpm test:e2e` (repo root) → the package's `test:e2e` → `run-tests.ts`, which handles `--video` and then runs `playwright test` → the `webServer` in `playwright.config.ts` runs `node e2e/check-ports-free.ts && pnpm db:reset && pnpm dev` from the repo root, with `TODOS_TABLE=tdl-e2e-todos` and `DATABASE=local` → Playwright waits for `/api/todos` → the tests run one at a time → Playwright stops the servers.
++`pnpm test:e2e` (repo root) → the package's `test:e2e` → `run-tests.ts`, which handles `--video` and then runs `playwright test` → the `webServer` in `playwright.config.ts` runs `node e2e/check-ports-free.ts && pnpm db:reset && pnpm dev` from the repo root, with `TODOS_TABLE=tdl-e2e-todos`, `DATABASE=local`, `DEV_AUTH=e2e` and the fake Cognito values of `fake-cognito.ts` → Playwright waits for `/api/todos` → the tests run one at a time → Playwright stops the servers.
+ 
+ - `reuseExistingServer: false`: a running `pnpm dev` stops the run before the reset, so the tests never write to the developer's Todos.
+ - `check-ports-free.ts`: a server on port 9000, 3000 or 8000 stops the run before the reset. It stops a `pnpm dev` that is still starting, or whose API is down: that one answers `/api/todos` with a 502, which `reuseExistingServer` lets through.
+ - The automatic fixture in `fixtures.ts` deletes every Todo through the API before each test. `createTodo` creates a Todo through the API, Active or Completed.
++- Each test's browser starts with a stored User in `localStorage` (the `storageState` fixture in `fixtures.ts`), so it is signed in as `e2e-user`. A test of the Sign-in Page sets `test.use({ signedIn: false })`. `accessTokenExpiresIn` sets the token's expiry in seconds, negative for an expired one. No request reaches Cognito: a test answers one with `page.route` on `FAKE_COGNITO_DOMAIN`.
+ 
+ ## Where to find
+ 
+@@ -20,6 +21,7 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
+ | The `--video` flag, which Playwright's command line lacks | `run-tests.ts` |
+ | The check that the ports are free before the run | `check-ports-free.ts` |
+ | Set up a test's Todos | `fixtures.ts` (`createTodo`) |
++| Start signed out, or with an expired access token | `fixtures.ts` (`signedIn`, `accessTokenExpiresIn`) |
+ | Add a test | `tests/<group>.spec.ts`, one `test.describe` per file, with `test` and `expect` from `../fixtures.ts` |
+ | The one-time WebKit setup | `docs/local-development.md`, "End-to-end tests" |
+ 
+diff --git a/e2e/fake-cognito.ts b/e2e/fake-cognito.ts
+new file mode 100644
+index 0000000..9067499
+--- /dev/null
++++ b/e2e/fake-cognito.ts
+@@ -0,0 +1,5 @@
++// The fake Cognito settings that the e2e run gives the React front end in place of Staging's. No request reaches this
++// domain: `.invalid` never exists on the internet, and a test answers each request with `page.route`. The root
++// package.json's `dev:offline` script repeats both values, because a package.json can't import them.
++export const FAKE_COGNITO_DOMAIN = "https://auth.e2e.invalid";
++export const FAKE_COGNITO_CLIENT_ID = "e2e-client";
+diff --git a/e2e/fixtures.ts b/e2e/fixtures.ts
+index b19185f..cf9d4a3 100644
+--- a/e2e/fixtures.ts
++++ b/e2e/fixtures.ts
+@@ -1,5 +1,7 @@
+ import { type APIRequestContext, test as base } from "@playwright/test";
+ 
++import { FAKE_COGNITO_CLIENT_ID, FAKE_COGNITO_DOMAIN } from "./fake-cognito.ts";
++
+ // The fields of the API's Todo that the set-up needs.
+ interface CreatedTodo {
+   todo_id: string;
+@@ -17,6 +19,33 @@ interface TodoFixtures {
+   createTodo: CreateTodo;
+ }
+ 
++// Set them with `test.use`. A test of the Sign-in Page sets `signedIn: false`.
++interface SignInOptions {
++  // Whether the test starts with a stored User in localStorage.
++  signedIn: boolean;
++  // Seconds from the test's start until the stored User's access token expires. Negative: it expired that long ago.
++  accessTokenExpiresIn: number;
++}
++
++const ONE_DAY_IN_SECONDS = 24 * 60 * 60;
++
++// The key under which oidc-client-ts stores the User: "oidc." + "user:<authority>:<client_id>". The front end's
++// authority is the Cognito domain.
++const STORED_USER_KEY = `oidc.user:${FAKE_COGNITO_DOMAIN}:${FAKE_COGNITO_CLIENT_ID}`;
++
++// The same entry that oidc-client-ts writes after a real sign-in. The tokens are plain strings, not JWTs: in e2e mode
++// the dev server acts as e2e-user whatever the token is.
++const makeStoredUser = (accessTokenExpiresIn: number) => ({
++  access_token: "e2e-token",
++  refresh_token: "e2e-refresh",
++  id_token: "e2e-id",
++  token_type: "Bearer",
++  scope: "openid email profile",
++  profile: { sub: "e2e-user", name: "E2E User", email: "e2e@example.com" },
++  // A Unix time in seconds.
++  expires_at: Math.floor(Date.now() / 1000) + accessTokenExpiresIn,
++});
++
+ const deleteEveryTodo = async (request: APIRequestContext) => {
+   const listResponse = await request.get("/api/todos", { failOnStatusCode: true });
+   const todos = (await listResponse.json()) as CreatedTodo[];
+@@ -38,8 +67,23 @@ const makeCreateTodo =
+       }
+     };
+ 
+-// Every test starts from an empty list, also a test that doesn't create a Todo, so the fixture is automatic.
+-export const test = base.extend<TodoFixtures>({
++export const test = base.extend<TodoFixtures & SignInOptions>({
++  signedIn: [true, { option: true }],
++  // Far in the future, so the front end never renews the token during a test.
++  accessTokenExpiresIn: [ONE_DAY_IN_SECONDS, { option: true }],
++  // Each test's browser context starts with the stored User, so a reload or a new tab finds it, as after a real sign-in.
++  storageState: async ({ accessTokenExpiresIn, baseURL, signedIn }, use) => {
++    if (!signedIn) {
++      await use(undefined);
++      return;
++    }
++    if (!baseURL) {
++      throw new Error("The stored User needs the baseURL of playwright.config.ts");
++    }
++    const storedUser = { name: STORED_USER_KEY, value: JSON.stringify(makeStoredUser(accessTokenExpiresIn)) };
++    await use({ cookies: [], origins: [{ origin: baseURL, localStorage: [storedUser] }] });
++  },
++  // Every test starts from an empty list, also a test that doesn't create a Todo, so the fixture is automatic.
+   createTodo: [
+     async ({ request }, use) => {
+       await deleteEveryTodo(request);
+diff --git a/e2e/playwright.config.ts b/e2e/playwright.config.ts
+index 2c13ed9..b892991 100644
+--- a/e2e/playwright.config.ts
++++ b/e2e/playwright.config.ts
+@@ -1,5 +1,7 @@
+ import { defineConfig, devices } from "@playwright/test";
+ 
++import { FAKE_COGNITO_CLIENT_ID, FAKE_COGNITO_DOMAIN } from "./fake-cognito.ts";
++
+ const APP_URL = "http://localhost:9000";
+ 
+ export default defineConfig({
+@@ -33,6 +35,9 @@ export default defineConfig({
+       DEV_AUTH: "e2e",
+       // The reset writes the Demo Todos under this Owner, the one that DEV_AUTH=e2e acts as. CI has no root .env.
+       SEED_OWNER_ID: "e2e-user",
++      // The React front end's sign-in settings: a stored User of the fixture in fixtures.ts signs the tests in.
++      VITE_COGNITO_DOMAIN: FAKE_COGNITO_DOMAIN,
++      VITE_COGNITO_CLIENT_ID: FAKE_COGNITO_CLIENT_ID,
+       // The API logs each request at INFO, which floods the run's output.
+       POWERTOOLS_LOG_LEVEL: "WARN",
+     },
+diff --git a/e2e/tests/access-token.spec.ts b/e2e/tests/access-token.spec.ts
+new file mode 100644
+index 0000000..0b03a34
+--- /dev/null
++++ b/e2e/tests/access-token.spec.ts
+@@ -0,0 +1,21 @@
++import { expect, test } from "../fixtures.ts";
++
++test.describe("The access token", () => {
++  test("goes with each todos request as a Bearer token", async ({ page }) => {
++    const authorizationHeaders: (string | undefined)[] = [];
++    page.on("request", (request) => {
++      if (new URL(request.url()).pathname.startsWith("/api/todos")) {
++        authorizationHeaders.push(request.headers()["authorization"]);
++      }
++    });
++    await page.goto("/");
++    const input = page.getByLabel("Create a new todo");
++
++    await input.fill("Buy milk");
++    await input.press("Enter");
++
++    await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++    // The first list, the create, and the list again after the create.
++    expect(authorizationHeaders).toEqual(["Bearer e2e-token", "Bearer e2e-token", "Bearer e2e-token"]);
++  });
++});
+diff --git a/e2e/tests/sign-in-page.spec.ts b/e2e/tests/sign-in-page.spec.ts
+new file mode 100644
+index 0000000..09218f3
+--- /dev/null
++++ b/e2e/tests/sign-in-page.spec.ts
+@@ -0,0 +1,45 @@
++import { expect, test } from "../fixtures.ts";
++
++test.describe("The Sign-in Page", () => {
++  test.describe("when the person isn't signed in", () => {
++    test.use({ signedIn: false });
++
++    test("guards the to-do screen, and loads no Todos", async ({ page }) => {
++      const todosRequests: string[] = [];
++      page.on("request", (request) => {
++        if (new URL(request.url()).pathname.startsWith("/api/todos")) {
++          todosRequests.push(request.url());
++        }
++      });
++
++      await page.goto("/");
++
++      await expect(page).toHaveURL("/sign-in");
++      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
++      await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
++      expect(todosRequests).toEqual([]);
++    });
++
++    test("shows the NotFound Page for an unknown address, with no sign-in", async ({ page }) => {
++      await page.goto("/nothing-here");
++
++      await expect(page).toHaveURL("/nothing-here");
++      await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
++    });
++  });
++
++  test.describe("when the person is signed in", () => {
++    test("sends the person on to the to-do screen", async ({ page }) => {
++      await page.goto("/sign-in");
++
++      await expect(page).toHaveURL("/");
++      await expect(page.getByLabel("Create a new todo")).toBeVisible();
++    });
++
++    test("shows a new User an empty list", async ({ page }) => {
++      await page.goto("/");
++
++      await expect(page.getByText("Nothing to do. Add a todo above.")).toBeVisible();
++    });
++  });
++});
+diff --git a/e2e/tests/stay-signed-in.spec.ts b/e2e/tests/stay-signed-in.spec.ts
+new file mode 100644
+index 0000000..4468319
+--- /dev/null
++++ b/e2e/tests/stay-signed-in.spec.ts
+@@ -0,0 +1,72 @@
++import type { Request } from "@playwright/test";
++
++import { FAKE_COGNITO_DOMAIN } from "../fake-cognito.ts";
++import { expect, test } from "../fixtures.ts";
++
++const isCognitoRequest = (request: Request) => request.url().startsWith(FAKE_COGNITO_DOMAIN);
++
++test.describe("Staying signed in", () => {
++  test.describe("with an access token that expires in 30 minutes", () => {
++    test.use({ accessTokenExpiresIn: 30 * 60 });
++
++    test("shows the User's list after a reload, with no request to Cognito", async ({ createTodo, page }) => {
++      const cognitoRequests: string[] = [];
++      page.on("request", (request) => {
++        if (isCognitoRequest(request)) {
++          cognitoRequests.push(request.url());
++        }
++      });
++      await createTodo("Buy milk");
++      await page.goto("/");
++      await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++
++      await page.reload();
++
++      await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++      expect(cognitoRequests).toEqual([]);
++    });
++
++    test("shows the User's list in a new tab, with no request to Cognito", async ({ context, createTodo, page }) => {
++      const cognitoRequests: string[] = [];
++      context.on("request", (request) => {
++        if (isCognitoRequest(request)) {
++          cognitoRequests.push(request.url());
++        }
++      });
++      await createTodo("Buy milk");
++      await page.goto("/");
++      await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++
++      const newTab = await context.newPage();
++      await newTab.goto("/");
++
++      await expect(newTab.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++      expect(cognitoRequests).toEqual([]);
++    });
++  });
++
++  test.describe("with an access token that expired an hour ago", () => {
++    test.use({ accessTokenExpiresIn: -60 * 60 });
++
++    test("renews the access token on a reload, then shows the User's list", async ({ createTodo, page }) => {
++      const renewalRequests: string[] = [];
++      await page.route(`${FAKE_COGNITO_DOMAIN}/oauth2/token`, async (route) => {
++        renewalRequests.push(route.request().url());
++        await route.fulfill({
++          // The token request is a cross-origin fetch, so the browser reads the answer only with this header.
++          headers: { "Access-Control-Allow-Origin": "*" },
++          json: { access_token: "e2e-renewed-token", token_type: "Bearer", expires_in: 3600 },
++        });
++      });
++      const visitedPaths: string[] = [];
++      page.on("framenavigated", (frame) => visitedPaths.push(new URL(frame.url()).pathname));
++      await createTodo("Buy milk");
++
++      await page.goto("/");
++
++      await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++      expect(renewalRequests).toEqual([`${FAKE_COGNITO_DOMAIN}/oauth2/token`]);
++      expect(visitedPaths).not.toContain("/sign-in");
++    });
++  });
++});
+diff --git a/e2e/tsconfig.json b/e2e/tsconfig.json
+index dfdfb47..5528b06 100644
+--- a/e2e/tsconfig.json
++++ b/e2e/tsconfig.json
+@@ -6,5 +6,5 @@
+     "lib": ["esnext"],
+     "types": ["node"]
+   },
+-  "include": ["tests", "check-ports-free.ts", "fixtures.ts", "playwright.config.ts", "run-tests.ts"]
++  "include": ["tests", "check-ports-free.ts", "fake-cognito.ts", "fixtures.ts", "playwright.config.ts", "run-tests.ts"]
+ }
+diff --git a/frontend/.env b/frontend/.env
+index 0598355..8e1e364 100644
+--- a/frontend/.env
++++ b/frontend/.env
+@@ -1,2 +1,7 @@
+ # Base URL for the shared axios instance. Override it in .env.local (gitignored).
+ VITE_API_BASE_URL=/api
++
++# Cognito's settings for the sign-in, with no value here. Set them in .env.local, from `terraform output` in
++# infra/envs/staging/ (see docs/local-development.md):
++# VITE_COGNITO_DOMAIN: the user pool's domain, such as https://auth.todos-staging.msemko.com
++# VITE_COGNITO_CLIENT_ID: the app client's ID
+diff --git a/frontend/CLAUDE.md b/frontend/CLAUDE.md
+index f5b4757..5e8bd89 100644
+--- a/frontend/CLAUDE.md
++++ b/frontend/CLAUDE.md
+@@ -8,16 +8,28 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ 
+ - Every mutation invalidates `["todos"]` when it settles, whether it worked or failed, so the list refetches.
+ - A failed mutation shows a pop-up message from one place: the `MutationCache` in `src/query-client.ts`. `src/api/error-text.ts` turns the API's error body into the text that people see. A failed read shows in the Page, through the query's `isError`.
++- Each request carries the stored User's access token as `Authorization: Bearer <token>`: an interceptor on `apiClient` (`src/api/api-client.ts`) reads it from the one `UserManager` (`src/auth/user-manager.ts`).
+ - The Todo types come from `@to-do-list/common`, through `src/types/todo.ts`.
+ - The Home Page keeps the Restore Demo Todos link in its code, hidden, until it gets a new use.
+ 
++## Sign-in
++
++`oidc-client-ts` runs the sign-in and keeps the stored User in `localStorage`. `react-oidc-context`'s `<AuthProvider>` (in `src/main.tsx`) gives it to `useAuth()`. Cognito's settings come from `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID`, set in the gitignored `.env.local`.
++
++- Only the to-do screen at `/` needs a sign-in: `SignInRequired` wraps it in `src/routes.tsx`. A signed-out person goes to the Sign-in Page at `/sign-in` before the Home Page renders, so no todos request goes out. Every other address needs none.
++- A signed-in person who opens `/sign-in` goes to `/`.
++- `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
++- While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
++
+ ## Where to find
+ 
+ | Task | Go to |
+ | --- | --- |
+-| Providers (Mantine, notifications, modals, React Query, router) and the CSS load order | `src/main.tsx` |
++| Providers (Mantine, notifications, modals, React Query, the sign-in's AuthProvider, router) and the CSS load order | `src/main.tsx` |
+ | How a failed change is shown, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
+ | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
++| The sign-in's settings, and whether a person is signed in | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts` |
++| The guard of the to-do screen, and the Sign-in Page | `src/components/SignInRequired/`, `src/pages/SignIn/` |
+ | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
+ | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |
+ | Todo and filter types | `src/types/todo.ts`, `src/types/todo-filter.ts` |
+@@ -26,7 +38,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ | Sass helpers and breakpoints (they must match the theme) | `src/styles/_mantine.scss` |
+ | Design sizes and colors from Figma | `docs/planning/todo-list-mvp/design/FIGMA.md` and `STYLEGUIDE.md` |
+ | Dev server port, `/api` proxy, `@/` alias, Sass injection, chunk-size warning limit | `vite.config.ts` |
+-| Unit tests: the config, the setup (jest-dom, cleanup, the `matchMedia` stand-in) and the `render` helper with `MantineProvider` | `vitest.config.ts`, `tests/setup.ts`, `tests/test-utils/render.tsx` |
++| Unit tests: the config (with fake Cognito values), the setup (jest-dom, cleanup, the `matchMedia` stand-in) and the `render` helper with `MantineProvider` | `vitest.config.ts`, `tests/setup.ts`, `tests/test-utils/render.tsx` |
+ | A component's or a function's tests | `tests/components/<Name>.test.tsx`, `tests/<area>/<file>.test.ts` |
+ 
+ ## Gotchas
+diff --git a/frontend/package.json b/frontend/package.json
+index 1820135..3d239a5 100644
+--- a/frontend/package.json
++++ b/frontend/package.json
+@@ -18,8 +18,10 @@
+     "@tanstack/react-query": "^5.104.0",
+     "@to-do-list/common": "workspace:*",
+     "axios": "^1.20.0",
++    "oidc-client-ts": "3.5.0",
+     "react": "^19.2.8",
+     "react-dom": "^19.2.8",
++    "react-oidc-context": "3.3.1",
+     "react-router": "^8.4.0"
+   },
+   "devDependencies": {
+diff --git a/frontend/src/api/api-client.ts b/frontend/src/api/api-client.ts
+index 0373e27..0f73040 100644
+--- a/frontend/src/api/api-client.ts
++++ b/frontend/src/api/api-client.ts
+@@ -1,6 +1,17 @@
+ import axios from "axios";
+ 
++import { userManager } from "@/auth";
++
+ // The shared axios instance that the API Functions in todos.ts use. The base URL is /api, from VITE_API_BASE_URL.
+ export const apiClient = axios.create({
+   baseURL: import.meta.env.VITE_API_BASE_URL,
+ });
++
++// Each request carries the stored User's access token, which the API checks.
++apiClient.interceptors.request.use(async (config) => {
++  const user = await userManager.getUser();
++  if (user) {
++    config.headers.Authorization = `Bearer ${user.access_token}`;
++  }
++  return config;
++});
+diff --git a/frontend/src/auth/index.ts b/frontend/src/auth/index.ts
+new file mode 100644
+index 0000000..bf2cbd5
+--- /dev/null
++++ b/frontend/src/auth/index.ts
+@@ -0,0 +1,2 @@
++export * from "./use-sign-in-status";
++export * from "./user-manager";
+diff --git a/frontend/src/auth/use-sign-in-status.ts b/frontend/src/auth/use-sign-in-status.ts
+new file mode 100644
+index 0000000..59cdd69
+--- /dev/null
++++ b/frontend/src/auth/use-sign-in-status.ts
+@@ -0,0 +1,36 @@
++import { useEffect, useRef, useState } from "react";
++import { useAuth } from "react-oidc-context";
++
++export type SignInStatus = "loading" | "signed-in" | "signed-out";
++
++// Whether a person is signed in, for the Pages that depend on it. A stored User whose access token has expired is
++// still signed in while its refresh token is valid: the hook renews the access token first, and reports "loading"
++// until the renewal ends. The library's automatic renewal runs only before the token expires, not after a reload.
++export const useSignInStatus = (): SignInStatus => {
++  const auth = useAuth();
++  const { isAuthenticated, isLoading, user } = auth;
++  // A ref, so the renewal starts once, also when StrictMode runs the effect twice.
++  const renewalStarted = useRef(false);
++  const [renewalEnded, setRenewalEnded] = useState(false);
++  const canRenew = !isAuthenticated && Boolean(user?.refresh_token);
++
++  useEffect(() => {
++    if (isLoading || !canRenew || renewalStarted.current) {
++      return;
++    }
++    renewalStarted.current = true;
++    // signinSilent uses the refresh token. It never rejects: on a failure it puts the error into auth.error.
++    void auth.signinSilent().then(() => setRenewalEnded(true));
++  }, [auth, canRenew, isLoading]);
++
++  if (isLoading) {
++    return "loading";
++  }
++  if (isAuthenticated) {
++    return "signed-in";
++  }
++  if (canRenew && !renewalEnded) {
++    return "loading";
++  }
++  return "signed-out";
++};
+diff --git a/frontend/src/auth/user-manager.ts b/frontend/src/auth/user-manager.ts
+new file mode 100644
+index 0000000..40c43e7
+--- /dev/null
++++ b/frontend/src/auth/user-manager.ts
+@@ -0,0 +1,28 @@
++import { UserManager, WebStorageStateStore } from "oidc-client-ts";
++
++const readCognitoSetting = (name: string, value: string | undefined) => {
++  if (!value) {
++    throw new Error(`${name} must be set in frontend/.env.local (see docs/local-development.md)`);
++  }
++  return value;
++};
++
++const cognitoDomain = readCognitoSetting("VITE_COGNITO_DOMAIN", import.meta.env.VITE_COGNITO_DOMAIN);
++
++// The one UserManager of oidc-client-ts. <AuthProvider> runs the sign-in with it, and apiClient reads the access token
++// from it.
++export const userManager = new UserManager({
++  // The library builds the stored User's localStorage key from the authority and the client ID.
++  authority: cognitoDomain,
++  client_id: readCognitoSetting("VITE_COGNITO_CLIENT_ID", import.meta.env.VITE_COGNITO_CLIENT_ID),
++  redirect_uri: `${window.location.origin}/auth/callback`,
++  scope: "openid email profile",
++  // Cognito's endpoints on its domain, given here so that the library never sends a discovery request.
++  metadata: {
++    token_endpoint: `${cognitoDomain}/oauth2/token`,
++  },
++  // Renews the access token shortly before it expires.
++  automaticSilentRenew: true,
++  // localStorage, so a reload or a new tab finds the stored User (the library's default is sessionStorage).
++  userStore: new WebStorageStateStore({ store: window.localStorage }),
++});
+diff --git a/frontend/src/components/PageLayout/PageLayout.tsx b/frontend/src/components/PageLayout/PageLayout.tsx
+index 92a990e..8363390 100644
+--- a/frontend/src/components/PageLayout/PageLayout.tsx
++++ b/frontend/src/components/PageLayout/PageLayout.tsx
+@@ -8,14 +8,16 @@ import classes from "./PageLayout.module.scss";
+ 
+ export interface PageLayoutProps {
+   children: ReactNode;
++  // Extra classes for the column, for a Page whose design spaces it differently.
++  className?: string | undefined;
+ }
+ 
+ // What every Page shares: the light or dark background image, the "TODO" header with the theme toggle, and the
+ // design's column width. The Page's own content goes below the header.
+-export const PageLayout: FC<PageLayoutProps> = ({ children }) => (
++export const PageLayout: FC<PageLayoutProps> = ({ children, className }) => (
+   <div className={classes.page}>
+     <div className={classes.background} />
+-    <Container component="main" className={classes.main}>
++    <Container component="main" className={className ? `${classes.main} ${className}` : classes.main}>
+       <Group component="header" justify="space-between" wrap="nowrap" className={classes.header}>
+         <Title order={1} className={classes.title}>TODO</Title>
+         <ThemeToggle />
+diff --git a/frontend/src/components/PageLoader/PageLoader.tsx b/frontend/src/components/PageLoader/PageLoader.tsx
+new file mode 100644
+index 0000000..996b09d
+--- /dev/null
++++ b/frontend/src/components/PageLoader/PageLoader.tsx
+@@ -0,0 +1,15 @@
++import { Center, Loader } from "@mantine/core";
++import type { FC } from "react";
++
++// From its own file, not the `@/components` barrel, which re-exports this file too.
++import { PageLayout } from "@/components/PageLayout/PageLayout";
++
++// Shown while the sign-in library loads the stored User: the page's background and header, with a Loader where the
++// card goes.
++export const PageLoader: FC = () => (
++  <PageLayout>
++    <Center>
++      <Loader />
++    </Center>
++  </PageLayout>
++);
+diff --git a/frontend/src/components/SignInRequired/SignInRequired.tsx b/frontend/src/components/SignInRequired/SignInRequired.tsx
+new file mode 100644
+index 0000000..580457d
+--- /dev/null
++++ b/frontend/src/components/SignInRequired/SignInRequired.tsx
+@@ -0,0 +1,24 @@
++import type { FC, ReactNode } from "react";
++import { Navigate } from "react-router";
++
++import { useSignInStatus } from "@/auth";
++// From its own file, not the `@/components` barrel, which re-exports this file too.
++import { PageLoader } from "@/components/PageLoader/PageLoader";
++
++export interface SignInRequiredProps {
++  children: ReactNode;
++}
++
++// Shows its children only to a signed-in person. A signed-out person goes to the Sign-in Page, before the children
++// render, so they send no request.
++export const SignInRequired: FC<SignInRequiredProps> = ({ children }) => {
++  const status = useSignInStatus();
++
++  if (status === "loading") {
++    return <PageLoader />;
++  }
++  if (status === "signed-out") {
++    return <Navigate to="/sign-in" replace />;
++  }
++  return children;
++};
+diff --git a/frontend/src/components/index.ts b/frontend/src/components/index.ts
+index 054aa05..7af848e 100644
+--- a/frontend/src/components/index.ts
++++ b/frontend/src/components/index.ts
+@@ -1,5 +1,7 @@
+ export * from "./NewTodoInput/NewTodoInput";
+ export * from "./PageLayout/PageLayout";
++export * from "./PageLoader/PageLoader";
++export * from "./SignInRequired/SignInRequired";
+ export * from "./ThemeToggle/ThemeToggle";
+ export * from "./TodoFilters/TodoFilters";
+ export * from "./TodoFooter/TodoFooter";
+diff --git a/frontend/src/images/icon-google.svg b/frontend/src/images/icon-google.svg
+new file mode 100644
+index 0000000..5815018
+--- /dev/null
++++ b/frontend/src/images/icon-google.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+diff --git a/frontend/src/images/index.ts b/frontend/src/images/index.ts
+index 457ea82..af03dcc 100644
+--- a/frontend/src/images/index.ts
++++ b/frontend/src/images/index.ts
+@@ -1,4 +1,5 @@
+ export { default as checkIcon } from "./icon-check.svg";
+ export { default as crossIcon } from "./icon-cross.svg";
++export { default as googleIcon } from "./icon-google.svg";
+ export { default as moonIcon } from "./icon-moon.svg";
+ export { default as sunIcon } from "./icon-sun.svg";
+diff --git a/frontend/src/main.tsx b/frontend/src/main.tsx
+index 7930ec4..58dcc07 100644
+--- a/frontend/src/main.tsx
++++ b/frontend/src/main.tsx
+@@ -10,8 +10,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
+ import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
+ import { StrictMode } from "react";
+ import { createRoot } from "react-dom/client";
++import { AuthProvider } from "react-oidc-context";
+ import { RouterProvider } from "react-router/dom";
+ 
++import { userManager } from "@/auth";
+ import { queryClient } from "@/query-client";
+ import { router } from "@/routes";
+ import "@/styles/global.scss";
+@@ -26,7 +28,10 @@ createRoot(document.getElementById("root")!).render(
+       {/* Renders the dialogs that `modals.openConfirmModal` opens. */}
+       <ModalsProvider>
+         <QueryClientProvider client={queryClient}>
+-          <RouterProvider router={router} />
++          {/* Loads the stored User and gives it to useAuth(). Its settings are in auth/user-manager.ts. */}
++          <AuthProvider userManager={userManager}>
++            <RouterProvider router={router} />
++          </AuthProvider>
+           {/* Rendered only in development; production builds get an empty stub. */}
+           <ReactQueryDevtools />
+         </QueryClientProvider>
+diff --git a/frontend/src/pages/SignIn/SignIn.module.scss b/frontend/src/pages/SignIn/SignIn.module.scss
+new file mode 100644
+index 0000000..1fc12e3
+--- /dev/null
++++ b/frontend/src/pages/SignIn/SignIn.module.scss
+@@ -0,0 +1,78 @@
++// Sizes from the "Sign in with Google" artboards (docs/planning/google-login/design/DESIGN.md): the phone layout below
++// `sm`, the desktop layout from `sm` up.
++
++// The design starts this Page's column lower than the Home Page's on desktop.
++.column {
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    padding-top: mantine.rem(70);
++  }
++}
++
++.card {
++  gap: mantine.rem(16);
++  padding: mantine.rem(32) mantine.rem(20) mantine.rem(28);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    gap: mantine.rem(24);
++    padding: mantine.rem(48) mantine.rem(24) mantine.rem(40);
++  }
++}
++
++.title {
++  font-size: mantine.rem(16);
++  font-weight: 700;
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    font-size: mantine.rem(22);
++  }
++}
++
++.text {
++  line-height: 1.5;
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    line-height: 1.4;
++  }
++}
++
++// The card color and the theme's border, in place of Mantine's default variant colors.
++.button {
++  --button-height: #{mantine.rem(48)};
++  --button-fz: #{mantine.rem(12)};
++
++  border: 1px solid var(--mantine-color-default-border);
++  background: var(--mantine-color-body);
++  color: var(--mantine-color-text);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    --button-height: #{mantine.rem(64)};
++    --button-fz: #{mantine.rem(18)};
++  }
++
++  // The border turns into the check gradient: the card color fills the inside, and the gradient shows only through the
++  // transparent 1px border, as on a Todo's check.
++  @include mantine.hover {
++    border-color: transparent;
++    background:
++      linear-gradient(var(--mantine-color-body), var(--mantine-color-body)) padding-box,
++      var(--mantine-gradient-check) border-box;
++  }
++}
++
++.buttonSection {
++  margin-inline-end: mantine.rem(12);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    margin-inline-end: mantine.rem(16);
++  }
++}
++
++.googleIcon {
++  width: mantine.rem(20);
++  height: mantine.rem(20);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    width: mantine.rem(24);
++    height: mantine.rem(24);
++  }
++}
+diff --git a/frontend/src/pages/SignIn/SignIn.tsx b/frontend/src/pages/SignIn/SignIn.tsx
+new file mode 100644
+index 0000000..8f1fc1b
+--- /dev/null
++++ b/frontend/src/pages/SignIn/SignIn.tsx
+@@ -0,0 +1,36 @@
++import { Button, Card, Image, Text, Title } from "@mantine/core";
++import type { FC } from "react";
++import { Navigate } from "react-router";
++
++import { useSignInStatus } from "@/auth";
++import { PageLayout, PageLoader } from "@/components";
++import { googleIcon } from "@/images";
++
++import classes from "./SignIn.module.scss";
++
++// The Page where a signed-out person signs in. A signed-in person has nothing to do here, and goes to the to-do screen.
++export const SignIn: FC = () => {
++  const status = useSignInStatus();
++
++  if (status === "loading") {
++    return <PageLoader />;
++  }
++  if (status === "signed-in") {
++    return <Navigate to="/" replace />;
++  }
++  return (
++    <PageLayout className={classes.column}>
++      <Card shadow="card" className={classes.card}>
++        <Title order={2} className={classes.title}>Sign in</Title>
++        <Text fz="inherit" className={classes.text}>Pick up your todos on any device.</Text>
++        <Button
++          fullWidth
++          leftSection={<Image src={googleIcon} alt="" className={classes.googleIcon} />}
++          classNames={{ root: classes.button, section: classes.buttonSection }}
++        >
++          Continue with Google
++        </Button>
++      </Card>
++    </PageLayout>
++  );
++};
+diff --git a/frontend/src/pages/index.ts b/frontend/src/pages/index.ts
+index 828f1c2..f057f16 100644
+--- a/frontend/src/pages/index.ts
++++ b/frontend/src/pages/index.ts
+@@ -1,2 +1,3 @@
+ export * from "./Home/Home";
+ export * from "./NotFound/NotFound";
++export * from "./SignIn/SignIn";
+diff --git a/frontend/src/routes.tsx b/frontend/src/routes.tsx
+index 35ea568..7b98cbc 100644
+--- a/frontend/src/routes.tsx
++++ b/frontend/src/routes.tsx
+@@ -1,9 +1,11 @@
+ import { createBrowserRouter } from "react-router";
+ 
+-import { Home, NotFound } from "@/pages";
++import { SignInRequired } from "@/components";
++import { Home, NotFound, SignIn } from "@/pages";
+ 
+-// Data-mode router.
++// Data-mode router. Only the to-do screen needs a sign-in.
+ export const router = createBrowserRouter([
+-  { path: "/", element: <Home /> },
++  { path: "/", element: <SignInRequired><Home /></SignInRequired> },
++  { path: "/sign-in", element: <SignIn /> },
+   { path: "*", element: <NotFound /> },
+ ]);
+diff --git a/frontend/src/vite-env.d.ts b/frontend/src/vite-env.d.ts
+index 4434206..47f1920 100644
+--- a/frontend/src/vite-env.d.ts
++++ b/frontend/src/vite-env.d.ts
+@@ -5,6 +5,8 @@ interface ViteTypeOptions {
+ 
+ interface ImportMetaEnv {
+   readonly VITE_API_BASE_URL: string;
++  readonly VITE_COGNITO_DOMAIN?: string;
++  readonly VITE_COGNITO_CLIENT_ID?: string;
+ }
+ 
+ interface ImportMeta {
+diff --git a/frontend/vitest.config.ts b/frontend/vitest.config.ts
+index 441fb67..66cee64 100644
+--- a/frontend/vitest.config.ts
++++ b/frontend/vitest.config.ts
+@@ -10,6 +10,11 @@ export default mergeConfig(
+       include: ["tests/**/*.test.{ts,tsx}"],
+       // jsdom gives Node a browser's document and window, so components can render with no browser.
+       environment: "jsdom",
++      // The sign-in settings that src/auth/user-manager.ts requires. No test sends a request to this domain.
++      env: {
++        VITE_COGNITO_DOMAIN: "https://auth.test.invalid",
++        VITE_COGNITO_CLIENT_ID: "test-client",
++      },
+       // Runs before each test file: the DOM matchers, the stubs for what jsdom lacks, and the cleanup.
+       setupFiles: ["./tests/setup.ts"],
+       // Each test starts with empty mocks: no calls left over from the test before it.
+diff --git a/package.json b/package.json
+index 2b18e6d..4172dac 100644
+--- a/package.json
++++ b/package.json
+@@ -8,6 +8,7 @@
+   },
+   "scripts": {
+     "dev": "pnpm -r --parallel dev",
++    "dev:offline": "DEV_AUTH=e2e VITE_COGNITO_DOMAIN=https://auth.e2e.invalid VITE_COGNITO_CLIENT_ID=e2e-client pnpm dev",
+     "build": "pnpm -r build",
+     "typecheck": "pnpm -r typecheck",
+     "lint": "eslint . && pnpm -r lint",
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 42de5a9..cea7d7f 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -163,12 +163,18 @@ importers:
+       axios:
+         specifier: ^1.20.0
+         version: 1.20.0
++      oidc-client-ts:
++        specifier: 3.5.0
++        version: 3.5.0
+       react:
+         specifier: ^19.2.8
+         version: 19.3.0
+       react-dom:
+         specifier: ^19.2.8
+         version: 19.3.0(react@19.3.0)
++      react-oidc-context:
++        specifier: 3.3.1
++        version: 3.3.1(oidc-client-ts@3.5.0)(react@19.3.0)
+       react-router:
+         specifier: ^8.4.0
+         version: 8.4.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+@@ -1871,6 +1877,10 @@ packages:
+     engines: {node: '>=6'}
+     hasBin: true
+ 
++  jwt-decode@4.0.0:
++    resolution: {integrity: sha512-+KJGIyHgkGuIq3IEBNftfhW/LfWhXUIY6OmyVWjliu5KH1y0fw7VQ8YndE2O4qZdMSd9SqbnC8GOcZEy0Om7sA==}
++    engines: {node: '>=18'}
++
+   keyv@5.6.0:
+     resolution: {integrity: sha512-CYDD3SOtsHtyXeEORYRx2qBtpDJFjRTGXUtmNEMGyzYOKj1TE3tycdlho7kA1Ufx9OYWZzg52QFBGALTirzDSw==}
+ 
+@@ -2067,6 +2077,10 @@ packages:
+     resolution: {integrity: sha512-5vvB5+W7ePv+p3uqxi+RcW1XAzLW0/hxt3/4X4Lc4qHudzOhmBiBwOY6DRob4WnanAEGvNcLjF+KNOufrUoEQw==}
+     engines: {node: '>=12.20.0'}
+ 
++  oidc-client-ts@3.5.0:
++    resolution: {integrity: sha512-l2q8l9CTCTOlbX+AnK4p3M+4CEpKpyQhle6blQkdFhm0IsBqsxm15bYaSa11G7pWdsYr6epdsRZxJpCyCRbT8A==}
++    engines: {node: '>=18'}
++
+   on-finished@2.4.2:
+     resolution: {integrity: sha512-ATWUv387i+nLD49EiDoOft5scf32Vsdz3ktrQJG9bi7jRFmaXTssvyvj1EmeKVVgvesbqUtvQQvaS2TpTukAZQ==}
+     engines: {node: '>= 0.8'}
+@@ -2198,6 +2212,13 @@ packages:
+       react: ^0.14 || ^15.0.0 || ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+       react-dom: ^0.14 || ^15.0.0 || ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+ 
++  react-oidc-context@3.3.1:
++    resolution: {integrity: sha512-/Azvm9W4DhhOtSDBE73kFInh1b6zZRRfILKbgmk2syExMF0PCYJOn/dGdOOi2BFX8x0rCeUe45NXHU+/+xDcrQ==}
++    engines: {node: '>=18'}
++    peerDependencies:
++      oidc-client-ts: ^3.1.0
++      react: '>=16.14.0'
++
+   react-remove-scroll-bar@2.3.8:
+     resolution: {integrity: sha512-9r+yi9+mgU33AKcj6IbT9oRCO78WriSj6t/cF8DWBZJ9aOGPOTEDvdUDz1FwKim7QXWwmHqtdHnRJfhAxEG46Q==}
+     engines: {node: '>=10'}
+@@ -4516,6 +4537,8 @@ snapshots:
+ 
+   json5@2.2.3: {}
+ 
++  jwt-decode@4.0.0: {}
++
+   keyv@5.6.0:
+     dependencies:
+       '@keyv/serialize': 1.1.1
+@@ -4667,6 +4690,10 @@ snapshots:
+ 
+   obug@3.0.0: {}
+ 
++  oidc-client-ts@3.5.0:
++    dependencies:
++      jwt-decode: 4.0.0
++
+   on-finished@2.4.2:
+     dependencies:
+       ee-first: 1.1.1
+@@ -4791,6 +4818,11 @@ snapshots:
+       react: 19.3.0
+       react-dom: 19.3.0(react@19.3.0)
+ 
++  react-oidc-context@3.3.1(oidc-client-ts@3.5.0)(react@19.3.0):
++    dependencies:
++      oidc-client-ts: 3.5.0
++      react: 19.3.0
++
+   react-remove-scroll-bar@2.3.8(@types/react@19.3.0)(react@19.3.0):
+     dependencies:
+       react: 19.3.0
