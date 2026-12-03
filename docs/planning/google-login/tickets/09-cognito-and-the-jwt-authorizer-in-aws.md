@@ -1,0 +1,74 @@
+# 09 - Cognito and the JWT authorizer in AWS
+
+**Status:** todo
+**Blocked by:** 08
+**Model:** opus
+**Skills:** None
+**Pattern:** Cognito: first of its kind, confirmed by the spec's Prior Art, in one new file such as `infra/modules/app/cognito.tf`. Its custom domain copies `infra/modules/app/domain.tf`: copy the ACM certificate, its validation and the Route 53 record. The JWT authorizer: `aws_apigatewayv2_route.api` in `infra/modules/app/main.tf`: copy how it generates one route from each entry of `api/routes.json`, and put the authorizer on each one. The deploy roles: `local.deploy_policy` in `infra/account/main.tf`: copy its statements, and add `cognito-idp`, `ssm`, `wafv2` and `pricingplanmanager`. The deploy scripts: the root `package.json`'s `deploy:staging` and `deploy:prod`, and `bin/upload-frontend.sh`: copy how they read the Terraform outputs. Don't copy: the password store's output.
+
+## What to build
+
+A person signs in with Google on Staging and on Production, and API Gateway refuses every todos request without a valid access token.
+
+**Cognito, for each Environment.** One user pool, one app client and one custom domain. Google is the only identity provider. Self sign-up with a password is off. The Google identity provider maps Google's `email` and `name` into Cognito's `email` and `name` attributes. The token lifetimes are Cognito's defaults: 1 hour for the access token and the ID token, 30 days for the refresh token.
+
+- The Google client ID, the scopes and the attribute mapping live in the Terraform code. Terraform reads the Google client secret from a `SecureString` parameter in Parameter Store, with a data source.
+- The custom domains are `auth.todos.msemko.com` for Production and `auth.todos-staging.msemko.com` for Staging, each with an ACM certificate and a Route 53 record.
+- Production's app client allows the callback URL `https://todos.msemko.com/auth/callback` and the sign-out URL `https://todos.msemko.com/sign-in`. Staging's app client allows `https://todos-staging.msemko.com/auth/callback` and `https://todos-staging.msemko.com/sign-in`, and also `http://localhost:9000/auth/callback` and `http://localhost:9000/sign-in`.
+- Production's user pool has deletion protection on. Staging's user pool has it off.
+- Each new resource's name starts with the module's `local.prefix`, such as `tdl-staging-users`.
+
+**The JWT authorizer.** API Gateway's JWT authorizer checks the access token on every route that Terraform generates from the route list. It uses the user pool's issuer URL and the app client's client ID.
+
+**The deploy.** `pnpm deploy:staging` and `pnpm deploy:prod` build the API, run `terraform apply`, then build the React front end with Cognito's settings from the Terraform outputs, then upload the React front end. The deploy roles get `cognito-idp`, `ssm` (read of the Google secret parameter), `wafv2` and `pricingplanmanager`. The deploy roles' policy goes live only when the developer applies the account configuration from the laptop (ADR 0011). The developer applies it before the first deploy of this ticket.
+
+**The first-time setup.** Write the details of these steps of the spec's checklist into the docs, as numbered steps:
+
+1. Create the two Google Cloud projects and their OAuth clients. The Staging project stays in Testing mode.
+2. Put the two Google client secrets into Parameter Store.
+5. Publish the Production Google project.
+6. After the first Staging deploy, copy Cognito's values from `terraform output` in the Staging configuration into the gitignored `frontend/.env.local`.
+
+**The cleanup.** The feature's closing checklist has two steps: `pnpm db:reset` locally, and `pnpm seed:staging` after the Staging deploy. Both delete the Demo Owner's Todos with no new code. Production keeps its Demo Owner's Todos.
+
+Every `terraform apply`, deploy and Parameter Store write waits for the developer's yes.
+
+## Seam under test
+
+None in code. The spec's "Verified another way" covers this ticket: the manual checks after a deploy to Staging, and locally where the check says so. `terraform validate` and `terraform plan -lock=false` check the configuration before the deploy.
+
+## Do not
+
+- Don't check the token in Lambda (Rejected Alternatives: "Lambda checks the token with `aws-jwt-verify`").
+- Don't use one published Google project for both Environments (Rejected Alternatives: any Google account could sign in to Staging).
+- Don't add a third user pool for local development (Rejected Alternatives).
+- Don't load Cognito's settings from a runtime `auth-config.json` (Rejected Alternatives).
+- Don't change the throttling (Rejected Alternatives). Log retention stays at 14 days, and the throttling stays at rate 10 and burst 20 (Invariant 9).
+- Owner safety (ADR 0015): a change that forces Terraform to replace a user pool needs a migration plan first.
+- Secrets: the Google client secret never reaches git.
+- Production stays open to everyone. Anyone with a Google account can sign in (Invariant 7).
+- A request that API Gateway refuses never reaches Lambda. API Gateway's access log records it with its `correlation_id` and status `401` (Invariant 8).
+- The monthly cost budget of 10 USD and its alerts stay (Invariant 11).
+- The Production table keeps its deletion protection and point-in-time recovery (Invariant 12).
+
+## Testing acceptance criteria
+
+None: the rules of this ticket are "Verified another way". The manual checks are in Acceptance criteria.
+
+## Acceptance criteria
+
+- [ ] `terraform fmt -check`, `terraform validate` and `terraform plan -lock=false` pass for the account, Staging and Production configurations.
+- [ ] **Rule 2, the real sign-in:** sign in with Google on Staging and locally. The to-do screen shows the developer's list. Verified by a manual check, because Google blocks automated browsers.
+- [ ] **Rule 6, the renewal:** leave the to-do screen open for 65 minutes, then create a Todo. The Todo saves with no sign-in. Verified by a manual check, because the e2e tests use a fake token.
+- [ ] **Rule 9, Cognito's side of "Sign out":** after "Sign out", click "Continue with Google". Google asks which account to use, because Cognito's session ended. Verified by a manual check on Staging.
+- [ ] **Rule 10, API Gateway's `401`:** `curl -i https://todos-staging.msemko.com/api/todos` with no token answers `401`. Verified by a manual check, because API Gateway runs only in AWS.
+- [ ] The committed `frontend/.env` lists the new Vite variable names in a comment.
+- [ ] First-time setup steps 1, 2, 5 and 6 are in the docs, with their details.
+- [ ] The cleanup checklist ran: `pnpm db:reset` locally, and `pnpm seed:staging` after the Staging deploy.
+- [ ] The infra routing map, `docs/local-development.md` and `docs/ci-cd.md` describe Cognito, the authorizer and the new deploy step.
+- [ ] `docs/structure.md` lists each new file.
+- [ ] The commit checks in `docs/agents/verification.md` pass.
+
+## Notes
+
+(Empty. `/forge:implement` adds notes here.)

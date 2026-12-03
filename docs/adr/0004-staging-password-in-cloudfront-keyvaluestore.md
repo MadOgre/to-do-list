@@ -1,5 +1,7 @@
 # The Staging Password lives in a CloudFront KeyValueStore, and a CloudFront Function checks it
 
+Superseded by ADR 0013.
+
 Staging asks for one shared basic-auth password, the Staging Password, on every path: the pages and `/api/*`. A CloudFront Function checks each request, and reads the password from a CloudFront KeyValueStore. Terraform creates the store empty, and the developer puts the password in by hand with the AWS CLI. The password then lives in one place only: not in git, not in the function code and not in the Terraform state. A password change takes effect within seconds, with no deploy, and the cost is close to zero.
 
 ## Considered Options
