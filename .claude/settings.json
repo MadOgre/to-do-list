@@ -1,9 +1,10 @@
 {
-  "enabledPlugins": {
-    "figma@claude-plugins-official": true,
-    "forge@msemko-plugins": true
-  },
   "permissions": {
-    "deny": ["Read(/DEV-PLANS.md)"]
+    "deny": [
+      "Read(/DEV-PLANS.md)"
+    ]
+  },
+  "enabledPlugins": {
+    "forge@msemko-plugins": true
   }
 }
