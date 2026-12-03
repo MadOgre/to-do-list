@@ -59,7 +59,7 @@ A Todo a User has marked as done.
 _Avoid_: done, finished, checked
 
 **Owner**:
-The User a Todo belongs to. A User sees and changes only the Todos that they own. The Todos from before Sign In existed belong to the Demo Owner.
+The User a Todo belongs to. A User sees and changes only the Todos that they own. The Todos from before Sign In existed belong to the Demo Owner (`"demo-owner"`), which only Seed Staging still clears.
 _Avoid_: account; and user for the Owner of a Todo (see User)
 
 **User**:
@@ -155,9 +155,9 @@ Deleting the local todos table, creating it again, and filling it with the Demo 
 _Avoid_: restore, reseed, clear all
 
 **Seed**:
-Filling a newly created local todos table with the Demo Todos. Reset Local Database ends with the Seed.
+Filling a newly created local todos table with the Demo Todos, under the Owner that `SEED_OWNER_ID` names. Reset Local Database ends with the Seed.
 _Avoid_: populate, fixtures
 
 **Seed Staging**:
-Writing the Demo Todos to the staging todos table in AWS, after a warning and a yes. It is separate from Reset Local Database.
+Writing the Demo Todos to the staging todos table in AWS under `SEED_OWNER_ID`, after a warning and a yes. It first deletes only the Todos of `SEED_OWNER_ID` and of `"demo-owner"`. It is separate from Reset Local Database.
 _Avoid_: seed, reset staging

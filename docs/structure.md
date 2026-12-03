@@ -13,7 +13,7 @@ to-do-list/
 │                           metadata file (api/dynamodb-local-metadata.json), editor and OS files, and
 │                           Terraform's working folders,
 │                           state files, variable files, crash logs and saved plans
-├── .env.example            the API's settings (including SEED_OWNER_ID) that pnpm dev, pnpm invoke and pnpm db:reset read,
+├── .env.example            the API's settings (including SEED_OWNER_ID) that pnpm dev, pnpm invoke, pnpm db:reset and pnpm seed:staging read,
 │                           with their values; committed
 ├── .env                    your own copy of .env.example; gitignored
 ├── .nvmrc                  pins Node 26 for version managers such as fnm and nvm
@@ -371,17 +371,20 @@ to-do-list/
 │   │   │                   must be set in the root .env (see .env.example)" when it is missing or empty
 │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
-│   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
+│   │   │                   in DynamoDB Local, creates it again and writes the Seed under SEED_OWNER_ID (stops before
+│   │   │                   anything changes when it is missing); never AWS,
 │   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
-│   │   │                   isn't running
+│   │   │                   isn't running; exports resetTodosTable, which a test runs with fake clients
 │   │   ├── seed-staging.ts  Seed Staging (pnpm seed:staging): checks the AWS login and the table
-│   │   │                   tdl-staging-todos, asks for exactly yes, then deletes every Todo in the
-│   │   │                   table and writes the Seed; exports the warning and the confirmation step,
+│   │   │                   tdl-staging-todos, asks for exactly yes, then deletes the Todos of SEED_OWNER_ID
+│   │   │                   and "demo-owner" and writes the Seed under SEED_OWNER_ID; exports seedStaging (with injected clients and input), the warning, the delete and the confirmation step,
 │   │   │                   which returns "Stopped. Nothing changed." for anything but exactly yes
 │   │   ├── seeds/
-│   │   │   ├── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
-│   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName): writes every Todo of the
-│   │   │                   Seed and returns how many it wrote; Reset Local Database and Seed Staging call it
+│   │   │   ├── seed-owner.ts  seedOwnerId: returns SEED_OWNER_ID, or throws "SEED_OWNER_ID must be set in the
+│   │   │   │               root .env (see .env.example)" when it is missing or empty
+│   │   │   ├── todos.ts    DEMO_TODOS: the six Demo Todos of the Seed, with fixed IDs
+│   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName, ownerId): writes every Demo Todo
+│   │   │                   under ownerId and returns how many it wrote; Reset Local Database and Seed Staging call it
 │   │   └── sample-events/  sample API Gateway events for pnpm invoke, one folder per resource.
 │   │       │               The dev server doesn't restart when one changes
 │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
@@ -403,8 +406,14 @@ to-do-list/
 │       │   │                 or empty one throws
 │       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
 │       │   │                 DATABASE
-│       │   ├── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
-│       │   │                 yes continues, anything else prints "Stopped. Nothing changed."
+│       │   ├── seed-owner.test.ts   the Seed's Owner: SEED_OWNER_ID, and its error when missing or empty
+│       │   ├── seed-staging.test.ts   Seed Staging's warning, its delete (only SEED_OWNER_ID's and demo-owner's
+│       │   │                 Todos), and its confirmation step: only exactly yes continues, anything else prints
+│       │   │                 "Stopped. Nothing changed."; and the whole run: the owner check comes before the
+│       │   │                 warning, the yes and any table change
+│       │   ├── reset-local-db.test.ts   Reset Local Database: the Seed goes under SEED_OWNER_ID's owner; a
+│       │   │                 missing or empty one stops before the table changes
+│       │   ├── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner
 │       │   └── todos-table-name.test.ts   the todos table: fixed for staging and prod, whatever
 │       │                     TODOS_TABLE says; TODOS_TABLE, and its error when missing, for local and
 │       │                     no DATABASE

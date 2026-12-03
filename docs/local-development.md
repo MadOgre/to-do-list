@@ -29,8 +29,9 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
      On Windows itself, run the commands in PowerShell, with `curl.exe` in place of `curl` and `mkdir` without `-p`.
    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
-6. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
-7. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
+6. **Set `SEED_OWNER_ID` in `.env`** to the `sub` of your own Staging User: sign in to the Staging app with your Google account, then open the Cognito console, the Staging user pool, Users, and copy your User's `sub`. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it.
+7. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
+8. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
 
 ## Running it
 
@@ -76,7 +77,7 @@ The dev server also plays API Gateway's JWT authorizer (`api/dev/dev-auth.ts`). 
 
 ## Reset Local Database
 
-`pnpm db:reset`, from the repo root, deletes the local todos table, creates it again, and writes the six Demo Todos from `api/dev/seeds/todos.ts`. Each reset puts back the same six Todos, with the same IDs.
+`pnpm db:reset`, from the repo root, deletes the local todos table, creates it again, and writes the six Demo Todos from `api/dev/seeds/todos.ts` under the Owner that `SEED_OWNER_ID` names. Each reset puts back the same six Todos, with the same IDs. Without `SEED_OWNER_ID`, or with an empty one, the reset stops with `SEED_OWNER_ID must be set in the root .env (see .env.example)` before it changes the table.
 
 The reset works whether `pnpm dev` runs or not. If DynamoDB Local runs already, the reset uses it and leaves it running. If DynamoDB Local isn't running, the reset starts it, prints `DynamoDB Local isn't running. Starting it…`, resets the table, and stops DynamoDB Local again with `Stopped DynamoDB Local.` If DynamoDB Local doesn't answer within 10 seconds, for example because it isn't installed, the reset stops with an error and exits with code 1. The reset checks only that a program answers on port 8000. If a foreign program uses the port, the reset fails: free the port.
 
@@ -84,16 +85,17 @@ The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials,
 
 ## Seed Staging
 
-`pnpm seed:staging`, from the repo root, deletes every Todo in the AWS table `tdl-staging-todos`, then writes the six Demo Todos from `api/dev/seeds/todos.ts`, with their fixed IDs. It changes Staging's real data, so it asks first. Each run leaves the same six Todos, with the same IDs.
+`pnpm seed:staging`, from the repo root, deletes the Todos of two owner IDs in the AWS table `tdl-staging-todos`: `SEED_OWNER_ID` and `"demo-owner"`. Other Users' Todos stay. Then it writes the six Demo Todos from `api/dev/seeds/todos.ts` under `SEED_OWNER_ID`, with their fixed IDs. It changes Staging's real data, so it asks first. Each run leaves the same six Todos, with the same IDs.
 
 1. Run `aws login` first. Seed Staging uses your AWS login and the real DynamoDB in `us-east-1`, whatever `DATABASE` and `TODOS_TABLE` in `.env` say. It names `tdl-staging-todos` itself.
-2. Run `pnpm seed:staging`. It prints "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:".
+2. Run `pnpm seed:staging`. It prints "This deletes the Todos of the owner IDs <SEED_OWNER_ID> and "demo-owner" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under <SEED_OWNER_ID>. Type yes to continue:".
 3. Type `yes`, then press Enter. Seed Staging prints "Deleted N Todos. Wrote 6 Todos.", where N is the number of Todos that it deleted.
 
 Only exactly `yes` continues. Anything else, such as `y`, `YES`, `yes ` with a space or an empty line, prints "Stopped. Nothing changed.", and the table stays as it was.
 
 Seed Staging stops with exit code 1, before the warning, and deletes nothing in these cases:
 
+- `SEED_OWNER_ID` is missing or empty: "SEED_OWNER_ID must be set in the root .env (see .env.example)". This check comes first.
 - You aren't logged in to AWS: "Not logged in to AWS. Run aws login, then run pnpm seed:staging again."
 - Staging isn't deployed: "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first."
 
@@ -126,7 +128,7 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
 | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
 | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
 | `DEV_AUTH` | Only the e2e config sets it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
-| `SEED_OWNER_ID` | The Owner that `pnpm invoke` runs a sample event as: the `sub` claim of your own Staging User. `pnpm invoke` stops without it. |
+| `SEED_OWNER_ID` | The Owner of the Demo Todos, and the Owner that `pnpm invoke` runs a sample event as: the `sub` claim of your own Staging User. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it. The e2e config sets `e2e-user`. |
 | `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
 
 When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.

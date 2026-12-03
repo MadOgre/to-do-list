@@ -30,7 +30,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
 | The shapes of the request, response and error bodies | `common/src/` (the package `@to-do-list/common`) |
 | How the dev server differs from Lambda | `docs/local-development.md` |
 | Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`, as the Owner `SEED_OWNER_ID` names, which `dev/invoke-event.ts` (`withOwner`) puts into the event's claims), `dev/sample-events/` |
-| Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
+| Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts`, written under `SEED_OWNER_ID` (`dev/seeds/seed-owner.ts`) |
 | Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
 | The dev server's token step and the `DEV_AUTH` check | `dev/dev-auth.ts` (`readToken`, `devAuth`) |
 | Recognize a missing or rejected AWS login in the dev tools | `dev/aws-credentials-error.ts` (`isCredentialsError`) |
