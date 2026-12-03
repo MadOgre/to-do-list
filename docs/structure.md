@@ -205,8 +205,8 @@ to-do-list/
 │   │   │                   messages, the React Query provider, the sign-in's AuthProvider, the router
 │   │   │                   and React Query Devtools (development only)
 │   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at /, behind
-│   │   │                   SignInRequired, the Sign-in Page at /sign-in, and the NotFound Page for
-│   │   │                   anything else
+│   │   │                   SignInRequired, the Sign-in Page at /sign-in, the SignInCallback Page
+│   │   │                   at /auth/callback, and the NotFound Page for anything else
 │   │   ├── query-client.ts the React Query client. Its MutationCache shows a red pop-up message for
 │   │   │                   every failed change, with the text from api/error-text.ts
 │   │   ├── vite-env.d.ts   types the environment variables, and makes reading an undeclared one a
@@ -264,7 +264,11 @@ to-do-list/
 │   │   │   ├── NotFound/   shown for any unknown URL: in the PageLayout, a card with a link back to
 │   │   │   │               the Todo list
 │   │   │   ├── SignIn/     the Sign-in Page at /sign-in: in the PageLayout, a card with "Sign in" and
-│   │   │   │               "Continue with Google". A signed-in person goes on to /
+│   │   │   │               "Continue with Google", which sends the browser to Cognito's Google
+│   │   │   │               sign-in. Shows a failed sign-in's text once. A signed-in person goes on to /
+│   │   │   ├── SignInCallback/ the Page at /auth/callback, where Cognito sends the browser back: the
+│   │   │   │               library ends the sign-in, then the Page goes to /, or to /sign-in with
+│   │   │   │               the error text
 │   │   │   └── index.ts    barrel for the Pages
 │   │   ├── styles/
 │   │   │   ├── global.scss     global styles for every Page, loaded once in main.tsx after Mantine's
@@ -285,6 +289,7 @@ to-do-list/
 │   │   │   │                       cards in the design's card color
 │   │   │   └── index.ts        barrel for the theme and its CSS variables resolver
 │   │   └── types/          shared types, one file per type and the types derived from it
+│   │       ├── sign-in-page-state.ts   the navigation state that asks the Sign-in Page for a text
 │   │       ├── todo.ts         the Todo type and the two request bodies' types, from common/
 │   │       ├── todo-filter.ts  which Todos the list shows: all, active or completed
 │   │       └── index.ts        barrel for the shared types
@@ -492,6 +497,9 @@ to-do-list/
 │       ├── access-token.spec.ts   each todos request carries the stored User's access token
 │       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
 │       │                                       reload) and deleting them (the dialogs, Clear Completed)
+│       ├── continue-with-google.spec.ts   "Continue with Google" and the callback: the trip to Cognito,
+│       │                                  the return, the failed sign-ins with their text, and a
+│       │                                  signed-in person on the callback
 │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
 │       │                          and the 500-character limit
 │       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a

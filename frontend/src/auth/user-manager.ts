@@ -19,6 +19,7 @@ export const userManager = new UserManager({
   scope: "openid email profile",
   // Cognito's endpoints on its domain, given here so that the library never sends a discovery request.
   metadata: {
+    authorization_endpoint: `${cognitoDomain}/oauth2/authorize`,
     token_endpoint: `${cognitoDomain}/oauth2/token`,
   },
   // Renews the access token shortly before it expires.

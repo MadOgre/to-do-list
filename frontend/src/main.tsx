@@ -28,8 +28,10 @@ createRoot(document.getElementById("root")!).render(
       {/* Renders the dialogs that `modals.openConfirmModal` opens. */}
       <ModalsProvider>
         <QueryClientProvider client={queryClient}>
-          {/* Loads the stored User and gives it to useAuth(). Its settings are in auth/user-manager.ts. */}
-          <AuthProvider userManager={userManager}>
+          {/* Loads the stored User and gives it to useAuth(). Its settings are in auth/user-manager.ts. The SignInCallback
+              Page handles the return from Cognito, so the provider skips its own callback step, which loads no stored User
+              after a failed callback. */}
+          <AuthProvider userManager={userManager} skipSigninCallback>
             <RouterProvider router={router} />
           </AuthProvider>
           {/* Rendered only in development; production builds get an empty stub. */}

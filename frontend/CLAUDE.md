@@ -20,6 +20,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 - A signed-in person who opens `/sign-in` goes to `/`.
 - `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
 - While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
+- "Continue with Google" calls `signinRedirect`, and Cognito sends the browser back to the `SignInCallback` Page at `/auth/callback` (`src/pages/SignInCallback/`). The Page runs the library's callback itself: `<AuthProvider>` has `skipSigninCallback`. A failure sends a signed-out person to `/sign-in` with the navigation state `SignInPageState` (`src/types/`), and the Sign-in Page shows the text once.
 
 ## Where to find
 
@@ -29,7 +30,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 | How a failed change is shown, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
 | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
 | The sign-in's settings, and whether a person is signed in | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts` |
-| The guard of the to-do screen, and the Sign-in Page | `src/components/SignInRequired/`, `src/pages/SignIn/` |
+| The guard of the to-do screen, the Sign-in Page and the callback page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/` |
 | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
 | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |
 | Todo and filter types | `src/types/todo.ts`, `src/types/todo-filter.ts` |

@@ -1,0 +1,531 @@
+diff --git a/docs/planning/google-login/tickets/05-continue-with-google-and-the-callback.md b/docs/planning/google-login/tickets/05-continue-with-google-and-the-callback.md
+index 61c74c7..23341a1 100644
+--- a/docs/planning/google-login/tickets/05-continue-with-google-and-the-callback.md
++++ b/docs/planning/google-login/tickets/05-continue-with-google-and-the-callback.md
+@@ -1,6 +1,6 @@
+ # 05 - "Continue with Google" and the callback
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** 04
+ **Model:** opus
+ **Skills:** `tdd` for the test-first loop at the browser seam
+@@ -32,26 +32,36 @@ Seam 1: the app in the browser at `http://localhost:9000` (Playwright, with the
+ 
+ ### Rule 2: "Continue with Google" signs the person in
+ 
+-- [ ] **The click**: given the Sign-in Page on `http://localhost:9000/sign-in`; then the browser goes to `https://auth.todos-staging.msemko.com/oauth2/authorize`, with `identity_provider=Google`, `response_type=code`, a `code_challenge` with `code_challenge_method=S256`, and `redirect_uri=http://localhost:9000/auth/callback`.
+-- [ ] **The return**: given Cognito sends the browser to `/auth/callback?code=abc123&state=<the stored state>`, and the token request succeeds **(Illustration: the e2e test answers it)**; then the address becomes `/`, and the to-do screen shows the User's list. The address no longer holds the code.
++- [x] **The click**: given the Sign-in Page on `http://localhost:9000/sign-in`; then the browser goes to `https://auth.todos-staging.msemko.com/oauth2/authorize`, with `identity_provider=Google`, `response_type=code`, a `code_challenge` with `code_challenge_method=S256`, and `redirect_uri=http://localhost:9000/auth/callback`.
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person isn't signed in > sends the browser straight to Cognito's Google sign-in, with PKCE`
++- [x] **The return**: given Cognito sends the browser to `/auth/callback?code=abc123&state=<the stored state>`, and the token request succeeds **(Illustration: the e2e test answers it)**; then the address becomes `/`, and the to-do screen shows the User's list. The address no longer holds the code.
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person isn't signed in > signs the person in on the return from Cognito, and shows the User's list`
+ 
+ ### Rule 4: A failed or canceled sign-in shows an error
+ 
+-- [ ] **Canceled at Google**: given Cognito sends the browser to `/auth/callback?error=access_denied&state=<the stored state>`; then the address becomes `/sign-in`, and the Sign-in Page shows "Could not sign you in. Try again." above the button. No User is stored.
+-- [ ] **The token request fails**: given `/auth/callback?code=abc123&state=<the stored state>`, and the token request answers `400` with `{"error":"invalid_grant"}`; then the same: `/sign-in` with "Could not sign you in. Try again."
+-- [ ] **A wrong `state`**: given `/auth/callback?code=abc123&state=not-the-stored-one`; then the same. No token request is sent.
+-- [ ] **Another click**: given the error text shows, and the person clicks "Continue with Google"; then the browser goes to Cognito again, as in rule 2.
++- [x] **Canceled at Google**: given Cognito sends the browser to `/auth/callback?error=access_denied&state=<the stored state>`; then the address becomes `/sign-in`, and the Sign-in Page shows "Could not sign you in. Try again." above the button. No User is stored.
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person isn't signed in > shows the sign-in error on the Sign-in Page when the person cancels at Google`
++- [x] **The token request fails**: given `/auth/callback?code=abc123&state=<the stored state>`, and the token request answers `400` with `{"error":"invalid_grant"}`; then the same: `/sign-in` with "Could not sign you in. Try again."
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person isn't signed in > shows the sign-in error when the token request fails`
++- [x] **A wrong `state`**: given `/auth/callback?code=abc123&state=not-the-stored-one`; then the same. No token request is sent.
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person isn't signed in > shows the sign-in error for a state that doesn't match, and sends no token request`
++- [x] **Another click**: given the error text shows, and the person clicks "Continue with Google"; then the browser goes to Cognito again, as in rule 2.
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person isn't signed in > starts a new sign-in on another click after the sign-in error`
+ 
+ In the e2e run, the fake Cognito domain from the e2e config takes the place of `auth.todos-staging.msemko.com` in "The click".
+ 
+ ## Acceptance criteria
+ 
+-- [ ] A reload of `/sign-in` after the error shows the Sign-in Page with no text.
+-- [ ] A signed-in person on `/auth/callback` goes to `/` with no error text, in both of rule 3's cases.
+-- [ ] The frontend's routing map names the callback page.
+-- [ ] `docs/structure.md` lists each new file.
+-- [ ] The commit checks in `docs/agents/verification.md` pass.
++- [x] A reload of `/sign-in` after the error shows the Sign-in Page with no text.
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person isn't signed in > shows the sign-in error once: a reload of the Sign-in Page shows no text`
++- [x] A signed-in person on `/auth/callback` goes to `/` with no error text, in both of rule 3's cases.
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person is signed in > sends the person on to the to-do screen from the callback with no sign-in in progress`
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person signed in in a second tab during a sign-in > keeps the stored User when the first tab's sign-in fails, and shows the to-do screen`
++  Test: `e2e/tests/continue-with-google.spec.ts::Continue with Google > when the person signed in in a second tab during a sign-in > stores the new User when the first tab's sign-in succeeds, and shows the to-do screen`
++- [x] The frontend's routing map names the callback page.
++- [x] `docs/structure.md` lists each new file.
++- [x] The commit checks in `docs/agents/verification.md` pass.
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++Base: 0252947cb4afc92cda26f18618e14706f9dc216f
+diff --git a/docs/structure.md b/docs/structure.md
+index 884fc33..5e73620 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -205,8 +205,8 @@ to-do-list/
+ │   │   │                   messages, the React Query provider, the sign-in's AuthProvider, the router
+ │   │   │                   and React Query Devtools (development only)
+ │   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at /, behind
+-│   │   │                   SignInRequired, the Sign-in Page at /sign-in, and the NotFound Page for
+-│   │   │                   anything else
++│   │   │                   SignInRequired, the Sign-in Page at /sign-in, the SignInCallback Page
++│   │   │                   at /auth/callback, and the NotFound Page for anything else
+ │   │   ├── query-client.ts the React Query client. Its MutationCache shows a red pop-up message for
+ │   │   │                   every failed change, with the text from api/error-text.ts
+ │   │   ├── vite-env.d.ts   types the environment variables, and makes reading an undeclared one a
+@@ -264,7 +264,11 @@ to-do-list/
+ │   │   │   ├── NotFound/   shown for any unknown URL: in the PageLayout, a card with a link back to
+ │   │   │   │               the Todo list
+ │   │   │   ├── SignIn/     the Sign-in Page at /sign-in: in the PageLayout, a card with "Sign in" and
+-│   │   │   │               "Continue with Google". A signed-in person goes on to /
++│   │   │   │               "Continue with Google", which sends the browser to Cognito's Google
++│   │   │   │               sign-in. Shows a failed sign-in's text once. A signed-in person goes on to /
++│   │   │   ├── SignInCallback/ the Page at /auth/callback, where Cognito sends the browser back: the
++│   │   │   │               library ends the sign-in, then the Page goes to /, or to /sign-in with
++│   │   │   │               the error text
+ │   │   │   └── index.ts    barrel for the Pages
+ │   │   ├── styles/
+ │   │   │   ├── global.scss     global styles for every Page, loaded once in main.tsx after Mantine's
+@@ -285,6 +289,7 @@ to-do-list/
+ │   │   │   │                       cards in the design's card color
+ │   │   │   └── index.ts        barrel for the theme and its CSS variables resolver
+ │   │   └── types/          shared types, one file per type and the types derived from it
++│   │       ├── sign-in-page-state.ts   the navigation state that asks the Sign-in Page for a text
+ │   │       ├── todo.ts         the Todo type and the two request bodies' types, from common/
+ │   │       ├── todo-filter.ts  which Todos the list shows: all, active or completed
+ │   │       └── index.ts        barrel for the shared types
+@@ -492,6 +497,9 @@ to-do-list/
+ │       ├── access-token.spec.ts   each todos request carries the stored User's access token
+ │       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
+ │       │                                       reload) and deleting them (the dialogs, Clear Completed)
++│       ├── continue-with-google.spec.ts   "Continue with Google" and the callback: the trip to Cognito,
++│       │                                  the return, the failed sign-ins with their text, and a
++│       │                                  signed-in person on the callback
+ │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
+ │       │                          and the 500-character limit
+ │       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a
+diff --git a/e2e/tests/continue-with-google.spec.ts b/e2e/tests/continue-with-google.spec.ts
+new file mode 100644
+index 0000000..9b8fe50
+--- /dev/null
++++ b/e2e/tests/continue-with-google.spec.ts
+@@ -0,0 +1,221 @@
++import type { BrowserContext, Page } from "@playwright/test";
++
++import { FAKE_COGNITO_DOMAIN } from "../fake-cognito.ts";
++import { expect, test } from "../fixtures.ts";
++
++const toBase64Url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
++
++// The front end reads the User's profile from the ID token, and never checks its signature: Cognito's token request
++// over HTTPS is what the front end trusts.
++const ID_TOKEN = [
++  toBase64Url({ alg: "RS256", typ: "JWT" }),
++  toBase64Url({ sub: "e2e-user", name: "E2E User", email: "e2e@example.com" }),
++  "signature",
++].join(".");
++
++// Clicks "Continue with Google" and catches the browser's trip to Cognito. Returns the state that the front end stored
++// for this sign-in. Cognito would send the browser on to Google, and Google back to Cognito: the test skips both, and
++// then opens the callback address itself, as Cognito's redirect would.
++const startSignIn = async (page: Page) => {
++  const authorizeRequest = page.waitForRequest(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`);
++  await page.route(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`, async (route) => {
++    await route.fulfill({ contentType: "text/html", body: "Cognito" });
++  });
++  await page.getByRole("button", { name: "Continue with Google" }).click();
++  const storedState = new URL((await authorizeRequest).url()).searchParams.get("state");
++  if (!storedState) {
++    throw new Error("The authorize request has no state");
++  }
++  return storedState;
++};
++
++// Answers the front end's token request with a successful sign-in, and returns the list of the requests.
++const answerTokenRequest = async (page: Page, accessToken = "e2e-token") => {
++  const tokenRequests: string[] = [];
++  await page.route(`${FAKE_COGNITO_DOMAIN}/oauth2/token`, async (route) => {
++    tokenRequests.push(route.request().url());
++    await route.fulfill({
++      // The token request is a cross-origin fetch, so the browser reads the answer only with this header.
++      headers: { "Access-Control-Allow-Origin": "*" },
++      json: {
++        access_token: accessToken,
++        id_token: ID_TOKEN,
++        refresh_token: "e2e-refresh",
++        token_type: "Bearer",
++        expires_in: 3600,
++      },
++    });
++  });
++  return tokenRequests;
++};
++
++// Signs the person in from start to end in a new tab of the same browser.
++const signInInSecondTab = async (context: BrowserContext) => {
++  const secondTab = await context.newPage();
++  await answerTokenRequest(secondTab);
++  await secondTab.goto("/sign-in");
++  const secondTabState = await startSignIn(secondTab);
++  await secondTab.goto(`/auth/callback?code=abc123&state=${secondTabState}`);
++  await expect(secondTab).toHaveURL("/");
++};
++
++// The Sign-in Page shows "Could not sign you in. Try again." above the button.
++const expectSignInError = async (page: Page) => {
++  await expect(page).toHaveURL("/sign-in");
++  const alert = page.getByRole("alert");
++  await expect(alert).toHaveText("Could not sign you in. Try again.");
++  const alertBox = await alert.boundingBox();
++  const buttonBox = await page.getByRole("button", { name: "Continue with Google" }).boundingBox();
++  expect(alertBox!.y).toBeLessThan(buttonBox!.y);
++};
++
++// With no stored User, the to-do screen sends the person to the Sign-in Page.
++const expectNoStoredUser = async (page: Page) => {
++  await page.goto("/");
++  await expect(page).toHaveURL("/sign-in");
++};
++
++test.describe("Continue with Google", () => {
++  test.describe("when the person isn't signed in", () => {
++    test.use({ signedIn: false });
++
++    test("sends the browser straight to Cognito's Google sign-in, with PKCE", async ({ page }) => {
++      const authorizeRequest = page.waitForRequest(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`);
++      await page.route(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`, async (route) => {
++        await route.fulfill({ contentType: "text/html", body: "Cognito" });
++      });
++      await page.goto("/sign-in");
++
++      await page.getByRole("button", { name: "Continue with Google" }).click();
++
++      const authorizeUrl = new URL((await authorizeRequest).url());
++      expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe("https://auth.e2e.invalid/oauth2/authorize");
++      expect(authorizeUrl.searchParams.get("identity_provider")).toBe("Google");
++      expect(authorizeUrl.searchParams.get("response_type")).toBe("code");
++      expect(authorizeUrl.searchParams.get("code_challenge")).toBeTruthy();
++      expect(authorizeUrl.searchParams.get("code_challenge_method")).toBe("S256");
++      expect(authorizeUrl.searchParams.get("redirect_uri")).toBe("http://localhost:9000/auth/callback");
++    });
++
++    test("signs the person in on the return from Cognito, and shows the User's list", async ({ createTodo, page }) => {
++      await createTodo("Buy milk");
++      await answerTokenRequest(page);
++      await page.goto("/sign-in");
++      const storedState = await startSignIn(page);
++
++      await page.goto(`/auth/callback?code=abc123&state=${storedState}`);
++
++      await expect(page).toHaveURL("/");
++      await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++    });
++
++    test("shows the sign-in error on the Sign-in Page when the person cancels at Google", async ({ page }) => {
++      await page.goto("/sign-in");
++      const storedState = await startSignIn(page);
++
++      await page.goto(`/auth/callback?error=access_denied&state=${storedState}`);
++
++      await expectSignInError(page);
++      await expectNoStoredUser(page);
++    });
++
++    test("shows the sign-in error when the token request fails", async ({ page }) => {
++      await page.route(`${FAKE_COGNITO_DOMAIN}/oauth2/token`, async (route) => {
++        await route.fulfill({
++          status: 400,
++          headers: { "Access-Control-Allow-Origin": "*" },
++          json: { error: "invalid_grant" },
++        });
++      });
++      await page.goto("/sign-in");
++      const storedState = await startSignIn(page);
++
++      await page.goto(`/auth/callback?code=abc123&state=${storedState}`);
++
++      await expectSignInError(page);
++      await expectNoStoredUser(page);
++    });
++
++    test("shows the sign-in error for a state that doesn't match, and sends no token request", async ({ page }) => {
++      const tokenRequests = await answerTokenRequest(page);
++      await page.goto("/sign-in");
++      await startSignIn(page);
++
++      await page.goto("/auth/callback?code=abc123&state=not-the-stored-one");
++
++      await expectSignInError(page);
++      expect(tokenRequests).toEqual([]);
++    });
++
++    test("starts a new sign-in on another click after the sign-in error", async ({ createTodo, page }) => {
++      await createTodo("Buy milk");
++      await answerTokenRequest(page);
++      await page.goto("/sign-in");
++      const canceledState = await startSignIn(page);
++      await page.goto(`/auth/callback?error=access_denied&state=${canceledState}`);
++      await expectSignInError(page);
++
++      const newState = await startSignIn(page);
++      await page.goto(`/auth/callback?code=abc123&state=${newState}`);
++
++      await expect(page).toHaveURL("/");
++      await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++    });
++
++    test("shows the sign-in error once: a reload of the Sign-in Page shows no text", async ({ page }) => {
++      await page.goto("/sign-in");
++      const storedState = await startSignIn(page);
++      await page.goto(`/auth/callback?error=access_denied&state=${storedState}`);
++      await expectSignInError(page);
++
++      await page.reload();
++
++      await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
++      await expect(page.getByRole("alert")).toHaveCount(0);
++    });
++  });
++
++  test.describe("when the person is signed in", () => {
++    test("sends the person on to the to-do screen from the callback with no sign-in in progress", async ({ createTodo, page }) => {
++      await createTodo("Buy milk");
++
++      await page.goto("/auth/callback");
++
++      await expect(page).toHaveURL("/");
++      await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++      await expect(page.getByRole("alert")).toHaveCount(0);
++    });
++  });
++
++  // The first tab starts a sign-in, and the person then signs in in a second tab. The first tab's sign-in is still in
++  // progress for a signed-in person.
++  test.describe("when the person signed in in a second tab during a sign-in", () => {
++    test.use({ signedIn: false });
++
++    test("keeps the stored User when the first tab's sign-in fails, and shows the to-do screen", async ({ context, createTodo, page }) => {
++      await createTodo("Buy milk");
++      await page.goto("/sign-in");
++      const firstTabState = await startSignIn(page);
++      await signInInSecondTab(context);
++
++      await page.goto(`/auth/callback?error=access_denied&state=${firstTabState}`);
++
++      await expect(page).toHaveURL("/");
++      await expect(page.getByRole("checkbox", { name: "Buy milk" })).toBeVisible();
++      await expect(page.getByRole("alert")).toHaveCount(0);
++    });
++
++    test("stores the new User when the first tab's sign-in succeeds, and shows the to-do screen", async ({ context, page }) => {
++      await page.goto("/sign-in");
++      const firstTabState = await startSignIn(page);
++      await signInInSecondTab(context);
++      await answerTokenRequest(page, "first-tab-token");
++      const todosRequest = page.waitForRequest("/api/todos");
++
++      await page.goto(`/auth/callback?code=abc123&state=${firstTabState}`);
++
++      await expect(page).toHaveURL("/");
++      expect((await todosRequest).headers().authorization).toBe("Bearer first-tab-token");
++    });
++  });
++});
+diff --git a/frontend/CLAUDE.md b/frontend/CLAUDE.md
+index 5e8bd89..fee40bd 100644
+--- a/frontend/CLAUDE.md
++++ b/frontend/CLAUDE.md
+@@ -20,6 +20,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ - A signed-in person who opens `/sign-in` goes to `/`.
+ - `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
+ - While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
++- "Continue with Google" calls `signinRedirect`, and Cognito sends the browser back to the `SignInCallback` Page at `/auth/callback` (`src/pages/SignInCallback/`). The Page runs the library's callback itself: `<AuthProvider>` has `skipSigninCallback`. A failure sends a signed-out person to `/sign-in` with the navigation state `SignInPageState` (`src/types/`), and the Sign-in Page shows the text once.
+ 
+ ## Where to find
+ 
+@@ -29,7 +30,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ | How a failed change is shown, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
+ | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
+ | The sign-in's settings, and whether a person is signed in | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts` |
+-| The guard of the to-do screen, and the Sign-in Page | `src/components/SignInRequired/`, `src/pages/SignIn/` |
++| The guard of the to-do screen, the Sign-in Page and the callback page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/` |
+ | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
+ | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |
+ | Todo and filter types | `src/types/todo.ts`, `src/types/todo-filter.ts` |
+diff --git a/frontend/src/auth/user-manager.ts b/frontend/src/auth/user-manager.ts
+index 40c43e7..785e76e 100644
+--- a/frontend/src/auth/user-manager.ts
++++ b/frontend/src/auth/user-manager.ts
+@@ -19,6 +19,7 @@ export const userManager = new UserManager({
+   scope: "openid email profile",
+   // Cognito's endpoints on its domain, given here so that the library never sends a discovery request.
+   metadata: {
++    authorization_endpoint: `${cognitoDomain}/oauth2/authorize`,
+     token_endpoint: `${cognitoDomain}/oauth2/token`,
+   },
+   // Renews the access token shortly before it expires.
+diff --git a/frontend/src/main.tsx b/frontend/src/main.tsx
+index 58dcc07..fe9d714 100644
+--- a/frontend/src/main.tsx
++++ b/frontend/src/main.tsx
+@@ -28,8 +28,10 @@ createRoot(document.getElementById("root")!).render(
+       {/* Renders the dialogs that `modals.openConfirmModal` opens. */}
+       <ModalsProvider>
+         <QueryClientProvider client={queryClient}>
+-          {/* Loads the stored User and gives it to useAuth(). Its settings are in auth/user-manager.ts. */}
+-          <AuthProvider userManager={userManager}>
++          {/* Loads the stored User and gives it to useAuth(). Its settings are in auth/user-manager.ts. The SignInCallback
++              Page handles the return from Cognito, so the provider skips its own callback step, which loads no stored User
++              after a failed callback. */}
++          <AuthProvider userManager={userManager} skipSigninCallback>
+             <RouterProvider router={router} />
+           </AuthProvider>
+           {/* Rendered only in development; production builds get an empty stub. */}
+diff --git a/frontend/src/pages/SignIn/SignIn.tsx b/frontend/src/pages/SignIn/SignIn.tsx
+index 8f1fc1b..199e70a 100644
+--- a/frontend/src/pages/SignIn/SignIn.tsx
++++ b/frontend/src/pages/SignIn/SignIn.tsx
+@@ -1,16 +1,36 @@
+-import { Button, Card, Image, Text, Title } from "@mantine/core";
+-import type { FC } from "react";
+-import { Navigate } from "react-router";
++import { Alert, Button, Card, Image, Text, Title } from "@mantine/core";
++import { type FC, useEffect, useState } from "react";
++import { useAuth } from "react-oidc-context";
++import { Navigate, useLocation, useNavigate } from "react-router";
+ 
+ import { useSignInStatus } from "@/auth";
+ import { PageLayout, PageLoader } from "@/components";
+ import { googleIcon } from "@/images";
++import type { SignInPageState } from "@/types";
+ 
+ import classes from "./SignIn.module.scss";
+ 
+ // The Page where a signed-out person signs in. A signed-in person has nothing to do here, and goes to the to-do screen.
+ export const SignIn: FC = () => {
++  const auth = useAuth();
+   const status = useSignInStatus();
++  const location = useLocation();
++  const navigate = useNavigate();
++  // Each text shows once: the Page keeps the text, and removes it from the history entry, which a reload would read
++  // again.
++  const [signInFailed] = useState(() => (location.state as SignInPageState | null)?.signInFailed ?? false);
++
++  // Only while the Page shows: for a signed-in person, this navigation would undo the <Navigate> to the to-do screen.
++  useEffect(() => {
++    if (status === "signed-out" && location.state) {
++      void navigate(location.pathname, { replace: true, state: null });
++    }
++  }, [location, navigate, status]);
++
++  // With identity_provider, Cognito sends the browser straight on to Google, with no Cognito page in between.
++  const continueWithGoogle = () => {
++    void auth.signinRedirect({ extraQueryParams: { identity_provider: "Google" } });
++  };
+ 
+   if (status === "loading") {
+     return <PageLoader />;
+@@ -23,10 +43,12 @@ export const SignIn: FC = () => {
+       <Card shadow="card" className={classes.card}>
+         <Title order={2} className={classes.title}>Sign in</Title>
+         <Text fz="inherit" className={classes.text}>Pick up your todos on any device.</Text>
++        {signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
+         <Button
+           fullWidth
+           leftSection={<Image src={googleIcon} alt="" className={classes.googleIcon} />}
+           classNames={{ root: classes.button, section: classes.buttonSection }}
++          onClick={continueWithGoogle}
+         >
+           Continue with Google
+         </Button>
+diff --git a/frontend/src/pages/SignInCallback/SignInCallback.tsx b/frontend/src/pages/SignInCallback/SignInCallback.tsx
+new file mode 100644
+index 0000000..83e66e7
+--- /dev/null
++++ b/frontend/src/pages/SignInCallback/SignInCallback.tsx
+@@ -0,0 +1,39 @@
++import { type FC, useEffect, useRef, useState } from "react";
++import { Navigate } from "react-router";
++
++import { userManager, useSignInStatus } from "@/auth";
++import { PageLoader } from "@/components";
++import type { SignInPageState } from "@/types";
++
++type CallbackResult = "pending" | "succeeded" | "failed";
++
++// The Page at /auth/callback, where Cognito sends the browser back after Google. The library checks the state, and
++// exchanges the code for the tokens. The redirect to the next Page removes the code and the state from the address.
++export const SignInCallback: FC = () => {
++  const [result, setResult] = useState<CallbackResult>("pending");
++  const status = useSignInStatus();
++  // A ref, so the callback runs once, also when StrictMode runs the effect twice: the library deletes the stored state
++  // on the first run.
++  const callbackStarted = useRef(false);
++
++  useEffect(() => {
++    if (callbackStarted.current) {
++      return;
++    }
++    callbackStarted.current = true;
++    void userManager.signinRedirectCallback().then(
++      () => setResult("succeeded"),
++      () => setResult("failed"),
++    );
++  }, []);
++
++  if (result === "pending" || status === "loading") {
++    return <PageLoader />;
++  }
++  // A failed callback keeps the stored User, so a signed-in person stays signed in, with no text.
++  if (result === "failed" && status === "signed-out") {
++    const signInPageState: SignInPageState = { signInFailed: true };
++    return <Navigate to="/sign-in" replace state={signInPageState} />;
++  }
++  return <Navigate to="/" replace />;
++};
+diff --git a/frontend/src/pages/index.ts b/frontend/src/pages/index.ts
+index f057f16..10e73a4 100644
+--- a/frontend/src/pages/index.ts
++++ b/frontend/src/pages/index.ts
+@@ -1,3 +1,4 @@
+ export * from "./Home/Home";
+ export * from "./NotFound/NotFound";
+ export * from "./SignIn/SignIn";
++export * from "./SignInCallback/SignInCallback";
+diff --git a/frontend/src/routes.tsx b/frontend/src/routes.tsx
+index 7b98cbc..5ecbfb1 100644
+--- a/frontend/src/routes.tsx
++++ b/frontend/src/routes.tsx
+@@ -1,11 +1,12 @@
+ import { createBrowserRouter } from "react-router";
+ 
+ import { SignInRequired } from "@/components";
+-import { Home, NotFound, SignIn } from "@/pages";
++import { Home, NotFound, SignIn, SignInCallback } from "@/pages";
+ 
+ // Data-mode router. Only the to-do screen needs a sign-in.
+ export const router = createBrowserRouter([
+   { path: "/", element: <SignInRequired><Home /></SignInRequired> },
+   { path: "/sign-in", element: <SignIn /> },
++  { path: "/auth/callback", element: <SignInCallback /> },
+   { path: "*", element: <NotFound /> },
+ ]);
+diff --git a/frontend/src/types/index.ts b/frontend/src/types/index.ts
+index e37cb06..983bc67 100644
+--- a/frontend/src/types/index.ts
++++ b/frontend/src/types/index.ts
+@@ -1,2 +1,3 @@
++export * from "./sign-in-page-state";
+ export * from "./todo";
+ export * from "./todo-filter";
+diff --git a/frontend/src/types/sign-in-page-state.ts b/frontend/src/types/sign-in-page-state.ts
+new file mode 100644
+index 0000000..cdfb63a
+--- /dev/null
++++ b/frontend/src/types/sign-in-page-state.ts
+@@ -0,0 +1,4 @@
++// The navigation state that another Page passes to the Sign-in Page, to show a text there.
++export interface SignInPageState {
++  signInFailed: boolean;
++}
