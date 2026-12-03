@@ -3,7 +3,7 @@ import { type FC, useEffect, useState } from "react";
 import { useAuth } from "react-oidc-context";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 
-import { useSignInStatus } from "@/auth";
+import { useSessionEnded, useSignInStatus } from "@/auth";
 import { CardFooter, PageLayout, PageLoader } from "@/components";
 import { googleIcon } from "@/images";
 import type { SignInPageState } from "@/types";
@@ -18,7 +18,10 @@ export const SignIn: FC = () => {
   const navigate = useNavigate();
   // Each text shows once: the Page keeps the text, and removes it from the history entry, which a reload would read
   // again.
-  const [signInFailed] = useState(() => (location.state as SignInPageState | null)?.signInFailed ?? false);
+  const [pageState] = useState(() => (location.state as SignInPageState | null) ?? {});
+  // Also when the session ends on this Page itself: a failed renewal of an expired stored User.
+  const sessionEndedHere = useSessionEnded();
+  const sessionEnded = Boolean(pageState.sessionEnded) || sessionEndedHere;
 
   // Only while the Page shows: for a signed-in person, this navigation would undo the <Navigate> to the to-do screen.
   useEffect(() => {
@@ -44,7 +47,8 @@ export const SignIn: FC = () => {
         <div className={classes.body}>
           <Title order={2} className={classes.title}>Sign in</Title>
           <Text fz="inherit" className={classes.text}>Pick up your todos on any device.</Text>
-          {signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
+          {pageState.signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
+          {sessionEnded && <Alert color="red">Your session ended. Sign in again.</Alert>}
           <Button
             fullWidth
             leftSection={<Image src={googleIcon} alt="" className={classes.googleIcon} />}

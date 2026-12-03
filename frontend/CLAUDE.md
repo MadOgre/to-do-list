@@ -8,6 +8,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 
 - Every mutation invalidates `["todos"]` when it settles, whether it worked or failed, so the list refetches.
 - A failed mutation shows a pop-up message from one place: the `MutationCache` in `src/query-client.ts`. `src/api/error-text.ts` turns the API's error body into the text that people see. A failed read shows in the Page, through the query's `isError`.
+- A `401` from any request, a read or a change, ends the session in the same file, with no pop-up message and no retry: `endSession` (`src/auth/session-end.ts`) deletes the stored User, and the Sign-in Page shows "Your session ended. Sign in again."
 - Each request carries the stored User's access token as `Authorization: Bearer <token>`: an interceptor on `apiClient` (`src/api/api-client.ts`) reads it from the one `UserManager` (`src/auth/user-manager.ts`).
 - The Todo types come from `@to-do-list/common`, through `src/types/todo.ts`.
 - The Home Page keeps the Restore Demo Todos link in its code, hidden, until it gets a new use.
@@ -19,6 +20,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 - Only the to-do screen at `/` needs a sign-in: `SignInRequired` wraps it in `src/routes.tsx`. A signed-out person goes to the Sign-in Page at `/sign-in` before the Home Page renders, so no todos request goes out. Every other address needs none, such as the Privacy Policy Page at `/privacy` (`src/pages/PrivacyPolicy/`), whose footer link goes back to `/` or to `/sign-in`.
 - A signed-in person who opens `/sign-in` goes to `/`.
 - `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
+- A failed renewal ends the session too: the hook's renewal, and the library's automatic renewal through its `silentRenewError` event. `endSession` tells each mounted `useSessionEnded` first, so `SignInRequired` and the NotFound Page send the person to `/sign-in` with `sessionEnded` in `SignInPageState`, and the Sign-in Page shows the text. On `/privacy`, the person stays, with no text. "Sign out" doesn't use `endSession`.
 - While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
 - "Continue with Google" calls `signinRedirect`, and Cognito sends the browser back to the `SignInCallback` Page at `/auth/callback` (`src/pages/SignInCallback/`). The Page runs the library's callback itself: `<AuthProvider>` has `skipSigninCallback`. A failure sends a signed-out person to `/sign-in` with the navigation state `SignInPageState` (`src/types/`), and the Sign-in Page shows the text once.
 
@@ -27,9 +29,9 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 | Task | Go to |
 | --- | --- |
 | Providers (Mantine, notifications, modals, React Query, the sign-in's AuthProvider, router) and the CSS load order | `src/main.tsx` |
-| How a failed change is shown, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
+| How a failed change is shown, a `401`, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
 | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
-| The sign-in's settings, and whether a person is signed in | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts` |
+| The sign-in's settings, whether a person is signed in, and the end of a session | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts`, `src/auth/session-end.ts` |
 | The guard of the to-do screen, the Sign-in Page, the callback page and the Privacy Policy Page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/`, `src/pages/PrivacyPolicy/` |
 | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
 | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |

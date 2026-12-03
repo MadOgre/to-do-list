@@ -1,0 +1,511 @@
+diff --git a/docs/planning/google-login/tickets/07-a-failed-renewal-or-a-401-ends-the-session.md b/docs/planning/google-login/tickets/07-a-failed-renewal-or-a-401-ends-the-session.md
+index 1337267..8d7f728 100644
+--- a/docs/planning/google-login/tickets/07-a-failed-renewal-or-a-401-ends-the-session.md
++++ b/docs/planning/google-login/tickets/07-a-failed-renewal-or-a-401-ends-the-session.md
+@@ -1,6 +1,6 @@
+ # 07 - A failed renewal or a `401` ends the session
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** 06
+ **Model:** opus
+ **Skills:** `tdd` for the test-first loop at the browser seam
+@@ -28,14 +28,19 @@ Seam 1: the app in the browser at `http://localhost:9000` (Playwright, with the
+ 
+ ### Rule 7: A failed renewal shows the Sign-in Page
+ 
+-- [ ] **The refresh token expired**: given a stored User whose access token expired a minute ago; the renewal request to `/oauth2/token` answers `400` with `{"error":"invalid_grant"}`; then the stored User is deleted, the address becomes `/sign-in`, and the Sign-in Page shows "Your session ended. Sign in again."
+-- [ ] **On the Privacy Policy Page**: given the same stored User; the person reads `/privacy` when the renewal fails; then the stored User is deleted. The address stays `/privacy`, and the footer link reads "Back to sign in". No text shows.
+-- [ ] **Cognito can't be reached**: given the same, but the renewal request fails with a network error; then the same result.
++- [x] **The refresh token expired**: given a stored User whose access token expired a minute ago; the renewal request to `/oauth2/token` answers `400` with `{"error":"invalid_grant"}`; then the stored User is deleted, the address becomes `/sign-in`, and the Sign-in Page shows "Your session ended. Sign in again."
++  Test: `e2e/tests/failed-renewal.spec.ts::A failed renewal ends the session when the refresh token has expired`
++- [x] **On the Privacy Policy Page**: given the same stored User; the person reads `/privacy` when the renewal fails; then the stored User is deleted. The address stays `/privacy`, and the footer link reads "Back to sign in". No text shows.
++  Test: `e2e/tests/failed-renewal.spec.ts::A failed renewal ends the session on the Privacy Policy Page, and the person stays there`
++- [x] **Cognito can't be reached**: given the same, but the renewal request fails with a network error; then the same result.
++  Test: `e2e/tests/failed-renewal.spec.ts::A failed renewal ends the session when Cognito can't be reached`
+ 
+ ### Rule 13: A `401` from the API ends the session
+ 
+-- [ ] **Loading the list**: given a signed-in User; `GET /api/todos` answers `401`; then the stored User is deleted, the address becomes `/sign-in`, and the Sign-in Page shows "Your session ended. Sign in again."
+-- [ ] **A change**: given a signed-in User on `/`; the person creates "Call mom", and `POST /api/todos` answers `401`; then the same. No pop-up message shows.
++- [x] **Loading the list**: given a signed-in User; `GET /api/todos` answers `401`; then the stored User is deleted, the address becomes `/sign-in`, and the Sign-in Page shows "Your session ended. Sign in again."
++  Test: `e2e/tests/unauthorized-response.spec.ts::A 401 from the API ends the session when the list loads`
++- [x] **A change**: given a signed-in User on `/`; the person creates "Call mom", and `POST /api/todos` answers `401`; then the same. No pop-up message shows.
++  Test: `e2e/tests/unauthorized-response.spec.ts::A 401 from the API ends the session when a change gets a 401, with no pop-up message`
+ 
+ ## Acceptance criteria
+ 
+@@ -46,4 +51,4 @@ Seam 1: the app in the browser at `http://localhost:9000` (Playwright, with the
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++Base: ee53e928946d04804f1151aa7acbf41c191a43b3
+diff --git a/docs/structure.md b/docs/structure.md
+index 8f71bdc..bd3e442 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -207,8 +207,9 @@ to-do-list/
+ │   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at /, behind
+ │   │   │                   SignInRequired, the Sign-in Page at /sign-in, the SignInCallback Page
+ │   │   │                   at /auth/callback, and the NotFound Page for anything else
+-│   │   ├── query-client.ts the React Query client. Its MutationCache shows a red pop-up message for
+-│   │   │                   every failed change, with the text from api/error-text.ts
++│   │   ├── query-client.ts the React Query client. A 401 from any request ends the session, with no
++│   │   │                   pop-up message. Its MutationCache shows a red pop-up message for every
++│   │   │                   other failed change, with the text from api/error-text.ts
+ │   │   ├── vite-env.d.ts   types the environment variables, and makes reading an undeclared one a
+ │   │   │                   type error
+ │   │   ├── api/
+@@ -225,6 +226,8 @@ to-do-list/
+ │   │   │   │                   refreshes the Todo list when it settles, whether it worked or failed
+ │   │   │   └── index.ts        barrel for the API Hooks
+ │   │   ├── auth/
++│   │   │   ├── session-end.ts      endSession, which deletes the stored User after a failed renewal or
++│   │   │   │                       a 401, and useSessionEnded, which tells a Page that it happened
+ │   │   │   ├── user-manager.ts     the one UserManager of oidc-client-ts, with Cognito's settings from
+ │   │   │   │                       VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID: the scopes, the
+ │   │   │   │                       automatic renewal, and the stored User in localStorage
+@@ -242,7 +245,7 @@ to-do-list/
+ │   │   │   ├── PageLoader/     the PageLayout with a Loader where the card goes, while the sign-in
+ │   │   │   │                   library loads the stored User
+ │   │   │   ├── SignInRequired/ shows its children to a signed-in person, and sends a signed-out
+-│   │   │   │                   person to /sign-in
++│   │   │   │                   person to /sign-in, with the text when the session ended
+ │   │   │   ├── ThemeToggle/    a moon in light and a sun in dark, switching the color scheme
+ │   │   │   ├── TodoRow/        a round check in a clickable gutter, and the title, struck through when
+ │   │   │   │                   Completed
+@@ -508,6 +511,10 @@ to-do-list/
+ │       │                                  signed-in person on the callback
+ │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
+ │       │                          and the 500-character limit
++│       ├── failed-automatic-renewal.spec.ts   a failed renewal before the access token expires
++│       │                                      ends the session on the to-do screen
++│       ├── failed-renewal.spec.ts   a failed renewal of an expired access token ends the session:
++│       │                            Cognito's error answer, a network error, and on /privacy
+ │       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a
+ │       │                      list that fails to load, with page.route
+ │       ├── not-found.spec.ts   the NotFound Page: "Page not found" for an unknown URL, and the link
+@@ -523,8 +530,10 @@ to-do-list/
+ │       │                           with two tabs against the real API
+ │       ├── stay-signed-in.spec.ts   a reload and a new tab stay signed in, and an expired access token
+ │       │                            is renewed first
+-│       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
+-│                           lasts after a reload
++│       ├── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
++│       │                   lasts after a reload
++│       └── unauthorized-response.spec.ts   a 401 from the API ends the session, for the list and for
++│                                           a change, with no pop-up message
+ │
+ └── infra/                  Terraform, one folder per separate configuration, and the package
+     │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test
+diff --git a/e2e/tests/failed-automatic-renewal.spec.ts b/e2e/tests/failed-automatic-renewal.spec.ts
+new file mode 100644
+index 0000000..04d9b8f
+--- /dev/null
++++ b/e2e/tests/failed-automatic-renewal.spec.ts
+@@ -0,0 +1,23 @@
++import { FAKE_COGNITO_DOMAIN } from "../fake-cognito.ts";
++import { expect, test } from "../fixtures.ts";
++
++test.describe("A failed automatic renewal", () => {
++  // The library renews the access token 60 seconds before it expires, so this one renews a second after the start.
++  test.use({ accessTokenExpiresIn: 61 });
++
++  test("ends the session while the person is on the to-do screen", async ({ page }) => {
++    await page.route(`${FAKE_COGNITO_DOMAIN}/oauth2/token`, async (route) => {
++      await route.fulfill({
++        status: 400,
++        // The token request is a cross-origin fetch, so the browser reads the answer only with this header.
++        headers: { "Access-Control-Allow-Origin": "*" },
++        json: { error: "invalid_grant" },
++      });
++    });
++
++    await page.goto("/");
++
++    await expect(page).toHaveURL("/sign-in");
++    await expect(page.getByRole("alert")).toHaveText("Your session ended. Sign in again.");
++  });
++});
+diff --git a/e2e/tests/failed-renewal.spec.ts b/e2e/tests/failed-renewal.spec.ts
+new file mode 100644
+index 0000000..6e5a382
+--- /dev/null
++++ b/e2e/tests/failed-renewal.spec.ts
+@@ -0,0 +1,76 @@
++import type { Page } from "@playwright/test";
++
++import { FAKE_COGNITO_DOMAIN } from "../fake-cognito.ts";
++import { expect, test } from "../fixtures.ts";
++
++const TOKEN_ENDPOINT = `${FAKE_COGNITO_DOMAIN}/oauth2/token`;
++
++// The token request is a cross-origin fetch, so the browser reads an answer only with this header.
++const CORS_HEADERS = { "Access-Control-Allow-Origin": "*" };
++
++// Cognito's answer when the refresh token has expired.
++const answerRenewalWithExpiredRefreshToken = async (page: Page) => {
++  await page.route(TOKEN_ENDPOINT, async (route) => {
++    await route.fulfill({ status: 400, headers: CORS_HEADERS, json: { error: "invalid_grant" } });
++  });
++};
++
++// Cognito can't be reached: the renewal request gets no answer.
++const failRenewalWithNetworkError = async (page: Page) => {
++  await page.route(TOKEN_ENDPOINT, async (route) => {
++    await route.abort();
++  });
++};
++
++// A deleted stored User can't be renewed: even with Cognito answering again, the to-do screen sends the person to
++// the Sign-in Page.
++const expectNoStoredUser = async (page: Page) => {
++  await page.unrouteAll();
++  await page.route(TOKEN_ENDPOINT, async (route) => {
++    await route.fulfill({
++      headers: CORS_HEADERS,
++      json: { access_token: "e2e-renewed-token", token_type: "Bearer", expires_in: 3600 },
++    });
++  });
++  await page.goto("/");
++  await expect(page).toHaveURL("/sign-in");
++};
++
++test.describe("A failed renewal", () => {
++  test.use({ accessTokenExpiresIn: -60 });
++
++  test("ends the session when the refresh token has expired", async ({ page }) => {
++    await answerRenewalWithExpiredRefreshToken(page);
++
++    await page.goto("/");
++
++    await expect(page).toHaveURL("/sign-in");
++    await expect(page.getByRole("alert")).toHaveText("Your session ended. Sign in again.");
++    await page.reload();
++    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
++    await expect(page.getByRole("alert")).toHaveCount(0);
++    await expectNoStoredUser(page);
++  });
++
++  test("ends the session on the Privacy Policy Page, and the person stays there", async ({ page }) => {
++    await answerRenewalWithExpiredRefreshToken(page);
++
++    await page.goto("/privacy");
++
++    const backLink = page.getByRole("link", { name: "Back to sign in" });
++    await expect(backLink).toBeVisible();
++    await expect(page).toHaveURL("/privacy");
++    await expect(page.getByRole("alert")).toHaveCount(0);
++    await expectNoStoredUser(page);
++  });
++
++  test("ends the session when Cognito can't be reached", async ({ page }) => {
++    await failRenewalWithNetworkError(page);
++
++    await page.goto("/");
++
++    await expect(page).toHaveURL("/sign-in");
++    await expect(page.getByRole("alert")).toHaveText("Your session ended. Sign in again.");
++    await expectNoStoredUser(page);
++  });
++});
+diff --git a/e2e/tests/unauthorized-response.spec.ts b/e2e/tests/unauthorized-response.spec.ts
+new file mode 100644
+index 0000000..de9356e
+--- /dev/null
++++ b/e2e/tests/unauthorized-response.spec.ts
+@@ -0,0 +1,44 @@
++import type { Page } from "@playwright/test";
++
++import { expect, test } from "../fixtures.ts";
++
++// A deleted stored User can't open the to-do screen: with the API answering again, the person still goes to the
++// Sign-in Page.
++const expectNoStoredUser = async (page: Page) => {
++  await page.unrouteAll();
++  await page.goto("/");
++  await expect(page).toHaveURL("/sign-in");
++};
++
++test.describe("A 401 from the API", () => {
++  test("ends the session when the list loads", async ({ page }) => {
++    await page.route("**/api/todos", (route) => route.fulfill({ status: 401, json: { message: "Unauthorized" } }));
++
++    await page.goto("/");
++
++    await expect(page).toHaveURL("/sign-in");
++    await expect(page.getByRole("alert")).toHaveText("Your session ended. Sign in again.");
++    await expectNoStoredUser(page);
++  });
++
++  test("ends the session when a change gets a 401, with no pop-up message", async ({ page }) => {
++    // Only the create request answers 401. The list still loads from the real API.
++    await page.route("**/api/todos", async (route) => {
++      if (route.request().method() === "POST") {
++        await route.fulfill({ status: 401, json: { message: "Unauthorized" } });
++      } else {
++        await route.continue();
++      }
++    });
++    await page.goto("/");
++    const input = page.getByLabel("Create a new todo");
++
++    await input.fill("Call mom");
++    await input.press("Enter");
++
++    await expect(page).toHaveURL("/sign-in");
++    await expect(page.getByRole("alert")).toHaveText("Your session ended. Sign in again.");
++    await expect(page.getByText("Could not save your change.")).toHaveCount(0);
++    await expectNoStoredUser(page);
++  });
++});
+diff --git a/frontend/CLAUDE.md b/frontend/CLAUDE.md
+index b4b32f1..80a3e9d 100644
+--- a/frontend/CLAUDE.md
++++ b/frontend/CLAUDE.md
+@@ -8,6 +8,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ 
+ - Every mutation invalidates `["todos"]` when it settles, whether it worked or failed, so the list refetches.
+ - A failed mutation shows a pop-up message from one place: the `MutationCache` in `src/query-client.ts`. `src/api/error-text.ts` turns the API's error body into the text that people see. A failed read shows in the Page, through the query's `isError`.
++- A `401` from any request, a read or a change, ends the session in the same file, with no pop-up message and no retry: `endSession` (`src/auth/session-end.ts`) deletes the stored User, and the Sign-in Page shows "Your session ended. Sign in again."
+ - Each request carries the stored User's access token as `Authorization: Bearer <token>`: an interceptor on `apiClient` (`src/api/api-client.ts`) reads it from the one `UserManager` (`src/auth/user-manager.ts`).
+ - The Todo types come from `@to-do-list/common`, through `src/types/todo.ts`.
+ - The Home Page keeps the Restore Demo Todos link in its code, hidden, until it gets a new use.
+@@ -19,6 +20,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ - Only the to-do screen at `/` needs a sign-in: `SignInRequired` wraps it in `src/routes.tsx`. A signed-out person goes to the Sign-in Page at `/sign-in` before the Home Page renders, so no todos request goes out. Every other address needs none, such as the Privacy Policy Page at `/privacy` (`src/pages/PrivacyPolicy/`), whose footer link goes back to `/` or to `/sign-in`.
+ - A signed-in person who opens `/sign-in` goes to `/`.
+ - `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
++- A failed renewal ends the session too: the hook's renewal, and the library's automatic renewal through its `silentRenewError` event. `endSession` tells each mounted `useSessionEnded` first, so `SignInRequired` sends the person to `/sign-in` with `sessionEnded` in `SignInPageState`, and the Sign-in Page shows the text. On `/privacy`, the person stays, with no text. "Sign out" doesn't use `endSession`.
+ - While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
+ - "Continue with Google" calls `signinRedirect`, and Cognito sends the browser back to the `SignInCallback` Page at `/auth/callback` (`src/pages/SignInCallback/`). The Page runs the library's callback itself: `<AuthProvider>` has `skipSigninCallback`. A failure sends a signed-out person to `/sign-in` with the navigation state `SignInPageState` (`src/types/`), and the Sign-in Page shows the text once.
+ 
+@@ -27,9 +29,9 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ | Task | Go to |
+ | --- | --- |
+ | Providers (Mantine, notifications, modals, React Query, the sign-in's AuthProvider, router) and the CSS load order | `src/main.tsx` |
+-| How a failed change is shown, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
++| How a failed change is shown, a `401`, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
+ | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
+-| The sign-in's settings, and whether a person is signed in | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts` |
++| The sign-in's settings, whether a person is signed in, and the end of a session | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts`, `src/auth/session-end.ts` |
+ | The guard of the to-do screen, the Sign-in Page, the callback page and the Privacy Policy Page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/`, `src/pages/PrivacyPolicy/` |
+ | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
+ | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |
+diff --git a/frontend/src/auth/index.ts b/frontend/src/auth/index.ts
+index bf2cbd5..e05afe4 100644
+--- a/frontend/src/auth/index.ts
++++ b/frontend/src/auth/index.ts
+@@ -1,2 +1,3 @@
++export * from "./session-end";
+ export * from "./use-sign-in-status";
+ export * from "./user-manager";
+diff --git a/frontend/src/auth/session-end.ts b/frontend/src/auth/session-end.ts
+new file mode 100644
+index 0000000..efad52c
+--- /dev/null
++++ b/frontend/src/auth/session-end.ts
+@@ -0,0 +1,37 @@
++import { useEffect, useState } from "react";
++
++import { userManager } from "./user-manager";
++
++type SessionEndListener = () => void;
++
++const sessionEndListeners = new Set<SessionEndListener>();
++
++// Ends the session when the stored tokens are useless: deletes the stored User. "Sign out" doesn't use it, so a
++// session that ends here can be told apart from a sign-out, and the Sign-in Page can say why.
++export const endSession = async () => {
++  // The listeners run first, so a Page knows why the stored User is gone when it next renders.
++  for (const listener of sessionEndListeners) {
++    listener();
++  }
++  await userManager.removeUser();
++};
++
++// The library's automatic renewal, before the access token expires, reports its failure only through this event.
++userManager.events.addSilentRenewError(() => {
++  void endSession();
++});
++
++// Whether the session ended while the calling component is on the screen.
++export const useSessionEnded = () => {
++  const [sessionEnded, setSessionEnded] = useState(false);
++
++  useEffect(() => {
++    const listener = () => setSessionEnded(true);
++    sessionEndListeners.add(listener);
++    return () => {
++      sessionEndListeners.delete(listener);
++    };
++  }, []);
++
++  return sessionEnded;
++};
+diff --git a/frontend/src/auth/use-sign-in-status.ts b/frontend/src/auth/use-sign-in-status.ts
+index 59cdd69..372126e 100644
+--- a/frontend/src/auth/use-sign-in-status.ts
++++ b/frontend/src/auth/use-sign-in-status.ts
+@@ -1,11 +1,14 @@
+ import { useEffect, useRef, useState } from "react";
+ import { useAuth } from "react-oidc-context";
+ 
++import { endSession } from "./session-end";
++
+ export type SignInStatus = "loading" | "signed-in" | "signed-out";
+ 
+ // Whether a person is signed in, for the Pages that depend on it. A stored User whose access token has expired is
+ // still signed in while its refresh token is valid: the hook renews the access token first, and reports "loading"
+-// until the renewal ends. The library's automatic renewal runs only before the token expires, not after a reload.
++// until the renewal ends. A failed renewal ends the session (endSession). The library's automatic renewal runs only
++// before the token expires, not after a reload.
+ export const useSignInStatus = (): SignInStatus => {
+   const auth = useAuth();
+   const { isAuthenticated, isLoading, user } = auth;
+@@ -19,8 +22,14 @@ export const useSignInStatus = (): SignInStatus => {
+       return;
+     }
+     renewalStarted.current = true;
+-    // signinSilent uses the refresh token. It never rejects: on a failure it puts the error into auth.error.
+-    void auth.signinSilent().then(() => setRenewalEnded(true));
++    // signinSilent uses the refresh token. It never rejects: on a failure it returns null, and puts the error into
++    // auth.error. A failed renewal ends the session before the hook reports "signed-out", so the Page knows why.
++    void auth.signinSilent().then(async (renewedUser) => {
++      if (!renewedUser) {
++        await endSession();
++      }
++      setRenewalEnded(true);
++    });
+   }, [auth, canRenew, isLoading]);
+ 
+   if (isLoading) {
+diff --git a/frontend/src/components/SignInRequired/SignInRequired.tsx b/frontend/src/components/SignInRequired/SignInRequired.tsx
+index 580457d..a9be0da 100644
+--- a/frontend/src/components/SignInRequired/SignInRequired.tsx
++++ b/frontend/src/components/SignInRequired/SignInRequired.tsx
+@@ -1,24 +1,27 @@
+ import type { FC, ReactNode } from "react";
+ import { Navigate } from "react-router";
+ 
+-import { useSignInStatus } from "@/auth";
++import { useSessionEnded, useSignInStatus } from "@/auth";
+ // From its own file, not the `@/components` barrel, which re-exports this file too.
+ import { PageLoader } from "@/components/PageLoader/PageLoader";
++import type { SignInPageState } from "@/types";
+ 
+ export interface SignInRequiredProps {
+   children: ReactNode;
+ }
+ 
+ // Shows its children only to a signed-in person. A signed-out person goes to the Sign-in Page, before the children
+-// render, so they send no request.
++// render, so they send no request. When the session ends on this screen, the Sign-in Page says so.
+ export const SignInRequired: FC<SignInRequiredProps> = ({ children }) => {
+   const status = useSignInStatus();
++  const sessionEnded = useSessionEnded();
+ 
+   if (status === "loading") {
+     return <PageLoader />;
+   }
+   if (status === "signed-out") {
+-    return <Navigate to="/sign-in" replace />;
++    const signInPageState: SignInPageState = { sessionEnded };
++    return <Navigate to="/sign-in" replace state={signInPageState} />;
+   }
+   return children;
+ };
+diff --git a/frontend/src/pages/SignIn/SignIn.tsx b/frontend/src/pages/SignIn/SignIn.tsx
+index 04f852e..6d0937a 100644
+--- a/frontend/src/pages/SignIn/SignIn.tsx
++++ b/frontend/src/pages/SignIn/SignIn.tsx
+@@ -3,7 +3,7 @@ import { type FC, useEffect, useState } from "react";
+ import { useAuth } from "react-oidc-context";
+ import { Link, Navigate, useLocation, useNavigate } from "react-router";
+ 
+-import { useSignInStatus } from "@/auth";
++import { useSessionEnded, useSignInStatus } from "@/auth";
+ import { CardFooter, PageLayout, PageLoader } from "@/components";
+ import { googleIcon } from "@/images";
+ import type { SignInPageState } from "@/types";
+@@ -18,7 +18,10 @@ export const SignIn: FC = () => {
+   const navigate = useNavigate();
+   // Each text shows once: the Page keeps the text, and removes it from the history entry, which a reload would read
+   // again.
+-  const [signInFailed] = useState(() => (location.state as SignInPageState | null)?.signInFailed ?? false);
++  const [pageState] = useState(() => (location.state as SignInPageState | null) ?? {});
++  // Also when the session ends on this Page itself: a failed renewal of an expired stored User.
++  const sessionEndedHere = useSessionEnded();
++  const sessionEnded = Boolean(pageState.sessionEnded) || sessionEndedHere;
+ 
+   // Only while the Page shows: for a signed-in person, this navigation would undo the <Navigate> to the to-do screen.
+   useEffect(() => {
+@@ -44,7 +47,8 @@ export const SignIn: FC = () => {
+         <div className={classes.body}>
+           <Title order={2} className={classes.title}>Sign in</Title>
+           <Text fz="inherit" className={classes.text}>Pick up your todos on any device.</Text>
+-          {signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
++          {pageState.signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
++          {sessionEnded && <Alert color="red">Your session ended. Sign in again.</Alert>}
+           <Button
+             fullWidth
+             leftSection={<Image src={googleIcon} alt="" className={classes.googleIcon} />}
+diff --git a/frontend/src/query-client.ts b/frontend/src/query-client.ts
+index f1e8338..b7f0b63 100644
+--- a/frontend/src/query-client.ts
++++ b/frontend/src/query-client.ts
+@@ -1,12 +1,39 @@
+ import { notifications } from "@mantine/notifications";
+-import { MutationCache, QueryClient } from "@tanstack/react-query";
++import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
++import { isAxiosError } from "axios";
+ 
+ import { getErrorText } from "@/api";
++import { endSession } from "@/auth";
+ 
+-// Every failed change shows its own pop-up message, from this one place. The API Hooks and the Pages don't show
+-// errors of changes. A failed read shows in the Page, as the useListTodos query's isError.
++// The API refused the stored User's access token. A new try gets the same answer.
++const isUnauthorized = (error: unknown) => isAxiosError(error) && error.response?.status === 401;
++
++// React Query's default: 3 more tries.
++const MAX_RETRIES = 3;
++
++// Every failed request comes through here. A 401 ends the session, for a read and a change alike, with no pop-up
++// message. Every other failed change shows its own pop-up message. The API Hooks and the Pages don't show errors of
++// changes. A failed read shows in the Page, as the useListTodos query's isError.
+ export const queryClient = new QueryClient({
++  queryCache: new QueryCache({
++    onError: (error) => {
++      if (isUnauthorized(error)) {
++        void endSession();
++      }
++    },
++  }),
+   mutationCache: new MutationCache({
+-    onError: (error) => notifications.show({ color: "red", message: getErrorText(error) }),
++    onError: (error) => {
++      if (isUnauthorized(error)) {
++        void endSession();
++        return;
++      }
++      notifications.show({ color: "red", message: getErrorText(error) });
++    },
+   }),
++  defaultOptions: {
++    queries: {
++      retry: (failureCount, error) => !isUnauthorized(error) && failureCount < MAX_RETRIES,
++    },
++  },
+ });
+diff --git a/frontend/src/types/sign-in-page-state.ts b/frontend/src/types/sign-in-page-state.ts
+index cdfb63a..d3c41f7 100644
+--- a/frontend/src/types/sign-in-page-state.ts
++++ b/frontend/src/types/sign-in-page-state.ts
+@@ -1,4 +1,5 @@
+ // The navigation state that another Page passes to the Sign-in Page, to show a text there.
+ export interface SignInPageState {
+-  signInFailed: boolean;
++  signInFailed?: boolean;
++  sessionEnded?: boolean;
+ }

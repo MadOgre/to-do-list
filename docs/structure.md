@@ -207,8 +207,9 @@ to-do-list/
 │   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at /, behind
 │   │   │                   SignInRequired, the Sign-in Page at /sign-in, the SignInCallback Page
 │   │   │                   at /auth/callback, and the NotFound Page for anything else
-│   │   ├── query-client.ts the React Query client. Its MutationCache shows a red pop-up message for
-│   │   │                   every failed change, with the text from api/error-text.ts
+│   │   ├── query-client.ts the React Query client. A 401 from any request ends the session, with no
+│   │   │                   pop-up message. Its MutationCache shows a red pop-up message for every
+│   │   │                   other failed change, with the text from api/error-text.ts
 │   │   ├── vite-env.d.ts   types the environment variables, and makes reading an undeclared one a
 │   │   │                   type error
 │   │   ├── api/
@@ -225,6 +226,8 @@ to-do-list/
 │   │   │   │                   refreshes the Todo list when it settles, whether it worked or failed
 │   │   │   └── index.ts        barrel for the API Hooks
 │   │   ├── auth/
+│   │   │   ├── session-end.ts      endSession, which deletes the stored User after a failed renewal or
+│   │   │   │                       a 401, and useSessionEnded, which tells a Page that it happened
 │   │   │   ├── user-manager.ts     the one UserManager of oidc-client-ts, with Cognito's settings from
 │   │   │   │                       VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID: the scopes, the
 │   │   │   │                       automatic renewal, and the stored User in localStorage
@@ -242,7 +245,7 @@ to-do-list/
 │   │   │   ├── PageLoader/     the PageLayout with a Loader where the card goes, while the sign-in
 │   │   │   │                   library loads the stored User
 │   │   │   ├── SignInRequired/ shows its children to a signed-in person, and sends a signed-out
-│   │   │   │                   person to /sign-in
+│   │   │   │                   person to /sign-in, with the text when the session ended
 │   │   │   ├── ThemeToggle/    a moon in light and a sun in dark, switching the color scheme
 │   │   │   ├── TodoRow/        a round check in a clickable gutter, and the title, struck through when
 │   │   │   │                   Completed
@@ -508,6 +511,10 @@ to-do-list/
 │       │                                  signed-in person on the callback
 │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
 │       │                          and the 500-character limit
+│       ├── failed-automatic-renewal.spec.ts   a failed renewal before the access token expires
+│       │                                      ends the session on the to-do screen
+│       ├── failed-renewal.spec.ts   a failed renewal of an expired access token ends the session:
+│       │                            Cognito's error answer, a network error, and on /privacy
 │       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a
 │       │                      list that fails to load, with page.route
 │       ├── not-found.spec.ts   the NotFound Page: "Page not found" for an unknown URL, and the link
@@ -523,8 +530,10 @@ to-do-list/
 │       │                           with two tabs against the real API
 │       ├── stay-signed-in.spec.ts   a reload and a new tab stay signed in, and an expired access token
 │       │                            is renewed first
-│       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
-│                           lasts after a reload
+│       ├── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
+│       │                   lasts after a reload
+│       └── unauthorized-response.spec.ts   a 401 from the API ends the session, for the list and for
+│                                           a change, with no pop-up message
 │
 └── infra/                  Terraform, one folder per separate configuration, and the package
     │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test
