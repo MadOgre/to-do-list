@@ -72,6 +72,8 @@ The function's log lines print in the terminal, indented (`POWERTOOLS_DEV=true` 
 
 `pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`. `pnpm invoke` runs only with `DATABASE=local`, so it reads and writes only DynamoDB Local, in the table that `TODOS_TABLE` names. With any other `DATABASE`, or none, it stops with `pnpm invoke runs only with DATABASE=local (see .env.example)` before it runs the function. To debug with real data, use the dev server.
 
+The dev server also plays API Gateway's JWT authorizer (`api/dev/dev-auth.ts`). A request with no valid access token in its `Authorization: Bearer <token>` header gets `401` with `{"message":"Unauthorized"}`, and the Route Handler doesn't run. A valid token runs the Route Handler with the token's claims in `event.requestContext.authorizer.jwt.claims`. The server reads the token's payload and checks that `sub` is a non-empty string and `exp` is in the future. It checks no signature, because a check on localhost protects nothing. With `DEV_AUTH=e2e` (see [Settings](#settings)), the server skips the token check.
+
 ## Reset Local Database
 
 `pnpm db:reset`, from the repo root, deletes the local todos table, creates it again, and writes the six Demo Todos from `api/dev/seeds/todos.ts`. Each reset puts back the same six Todos, with the same IDs.
@@ -123,6 +125,7 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
 | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
 | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
 | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+| `DEV_AUTH` | Only the e2e config sets it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
 | `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
 
 When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.

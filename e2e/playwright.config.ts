@@ -29,6 +29,8 @@ export default defineConfig({
     env: {
       TODOS_TABLE: "tdl-e2e-todos",
       DATABASE: "local",
+      // Every request acts as e2e-user, with no token: the dev server skips the token check (api/dev/dev-auth.ts).
+      DEV_AUTH: "e2e",
       // The API logs each request at INFO, which floods the run's output.
       POWERTOOLS_LOG_LEVEL: "WARN",
     },

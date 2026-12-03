@@ -2,13 +2,14 @@
 // Express plays API Gateway's part: it matches routes.json's routes, builds the event
 // the function would get, and turns the function's result into an HTTP response.
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
+import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
 
 import { handler } from "../src/index.ts";
 import { type HttpMethod, routes } from "../src/router/routes.ts";
 import { isCredentialsError } from "./aws-credentials-error.ts";
+import { devAuth, readToken, type TokenClaims } from "./dev-auth.ts";
 import { devDatabase, usesAws } from "./dev-database.ts";
 import { makeLocalContext } from "./local-context.ts";
 
@@ -17,6 +18,8 @@ const API_PORT = 3000;
 
 const DATABASE = devDatabase(process.env.DATABASE);
 const NEEDS_AWS_LOGIN = usesAws(DATABASE);
+// DEV_AUTH=e2e makes every request act as e2e-user, with a token or with none. Only the e2e config sets it.
+const E2E_AUTH = devAuth(process.env.DEV_AUTH);
 
 // A warning, not a typed yes: a prompt would block pnpm dev, which runs this server next to Vite and DynamoDB Local.
 if (DATABASE === "prod") {
@@ -60,17 +63,19 @@ const toEventHeaders = (req: Request) => {
   return headers;
 };
 
-const toEvent = (req: Request, routeKey: string, requestId: string): APIGatewayProxyEventV2 => {
+const toEvent = (req: Request, routeKey: string, requestId: string, claims: TokenClaims): APIGatewayProxyEventV2WithJWTAuthorizer => {
   const url = new URL(req.originalUrl, "http://localhost");
   const now = new Date();
 
-  const event: APIGatewayProxyEventV2 = {
+  const event: APIGatewayProxyEventV2WithJWTAuthorizer = {
     version: "2.0",
     routeKey,
     rawPath: url.pathname,
     rawQueryString: url.search.slice(1),
     headers: toEventHeaders(req),
     requestContext: {
+      // Where API Gateway's JWT authorizer puts the token's claims.
+      authorizer: { jwt: { claims, scopes: null } },
       accountId: "local",
       apiId: "local",
       domainName: req.get("host") ?? "localhost",
@@ -153,7 +158,13 @@ for (const route of routes) {
   app[method](toExpressPath(route.path), async (req: Request, res: Response) => {
     const requestId = randomUUID();
     res.setHeader("apigw-requestid", requestId);
-    const result = await handler(toEvent(req, routeKey, requestId), makeLocalContext(randomUUID()));
+    // The authorizer runs first: a request with no valid token never reaches the function.
+    const token = readToken(req.get("authorization"), E2E_AUTH);
+    if ("unauthorized" in token) {
+      res.status(token.unauthorized.statusCode).setHeader("content-type", "application/json").end(token.unauthorized.body);
+      return;
+    }
+    const result = await handler(toEvent(req, routeKey, requestId, token.claims), makeLocalContext(randomUUID()));
     sendResult(res, result);
   });
 }

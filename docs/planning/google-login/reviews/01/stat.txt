@@ -1,0 +1,8 @@
+ api/CLAUDE.md                       |  3 +-
+ api/dev/dev-auth.ts                 | 47 +++++++++++++++++++++++++++++
+ api/dev/server.ts                   | 19 +++++++++---
+ api/tests/database/dev-auth.test.ts | 59 +++++++++++++++++++++++++++++++++++++
+ docs/local-development.md           |  3 ++
+ docs/structure.md                   |  6 ++++
+ e2e/playwright.config.ts            |  2 ++
+ 7 files changed, 134 insertions(+), 5 deletions(-)

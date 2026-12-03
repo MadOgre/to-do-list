@@ -356,6 +356,9 @@ to-do-list/
 │   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
 │   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
 │   │   │                   "Not logged in to AWS" message
+│   │   ├── dev-auth.ts     the dev server's token step: readToken reads the Authorization header's
+│   │   │                   token (sub and exp, no signature check) and returns its claims or the 401
+│   │   │                   {"message":"Unauthorized"}; devAuth checks DEV_AUTH, which allows only e2e
 │   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local, staging or
 │   │   │                   prod, or throws "DATABASE must be local, staging or prod (see
 │   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
@@ -386,6 +389,9 @@ to-do-list/
 │       ├── database/
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
+│       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
+│       │   │                 token, a non-token, and a token with no sub or exp give the 401; DEV_AUTH=e2e acts as
+│       │   │                 e2e-user; any other DEV_AUTH value throws
 │       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
 │       │   │                 server, anything else throws; staging and prod need an AWS login;
 │       │   │                 pnpm invoke accepts only local

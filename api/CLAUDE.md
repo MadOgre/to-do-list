@@ -10,7 +10,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
 
 - `routes.json` is the one route list. `src/router/router.ts` and `src/router/routes.ts` check it at startup, and Terraform makes one API Gateway route from each entry.
 - `src/router/handler-registry.ts` exports each route handler under the name that `routes.json` uses. The route handlers are in `src/resources/<resource>/route-handlers/`, one file per route, named after the route handler.
-- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local`, `staging` or `prod` (the check is `devDatabase` in `dev/dev-database.ts`). With `prod`, it warns at each startup that the todos routes change Production's real data.
+- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local`, `staging` or `prod` (the check is `devDatabase` in `dev/dev-database.ts`). Before each Route Handler, it runs the token step in `dev/dev-auth.ts` (`readToken`): no valid token gives `401` `{"message":"Unauthorized"}`, and a valid one puts its claims in `event.requestContext.authorizer.jwt.claims`. `DEV_AUTH=e2e` (the e2e config only; `devAuth` checks it, and any other value stops the server) makes every request act as `e2e-user`. With `prod`, it warns at each startup that the todos routes change Production's real data.
 - `src/database/dynamodb-client-config.ts` turns `DATABASE` into the DynamoDB client's settings: DynamoDB Local on port 8000 for `local`, the real DynamoDB in `us-east-1` for `staging` and `prod`, and the SDK's defaults for anything else, as in the deployed Lambda, which has no `DATABASE`.
 - `src/database/todos-table-name.ts` chooses the todos table: `tdl-staging-todos` for `staging` and `tdl-prod-todos` for `prod`, whatever `TODOS_TABLE` says (ADR 0008), and `TODOS_TABLE` otherwise, as for `local` and the deployed Lambda.
 - `pnpm build` writes `dist/index.mjs`. Terraform zips `dist/` and uploads it.
@@ -31,5 +31,6 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
 | Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`), `dev/sample-events/` |
 | Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
 | Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
+| The dev server's token step and the `DEV_AUTH` check | `dev/dev-auth.ts` (`readToken`, `devAuth`) |
 | Recognize a missing or rejected AWS login in the dev tools | `dev/aws-credentials-error.ts` (`isCredentialsError`) |
 | Test a route handler | `tests/resources/<resource>/route-handlers/<name>.test.ts`, with `tests/fixtures/events.ts` |
