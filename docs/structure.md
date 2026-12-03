@@ -233,6 +233,8 @@ to-do-list/
 │   │   │   └── index.ts        barrel for the sign-in
 │   │   ├── components/     the Shared Components, one folder each: <Name>/<Name>.tsx and its scoped
 │   │   │   │               styles in <Name>/<Name>.module.scss
+│   │   │   ├── CardFooter/     the strip at the bottom of a Page's card, under a top border, with
+│   │   │   │                   the link that leads on to another Page
 │   │   │   ├── NewTodoInput/   "Create a new todo…" with a decorative circle. On Enter it creates the
 │   │   │   │                   trimmed, non-empty title, and clears once the create succeeds
 │   │   │   ├── PageLayout/     what every Page shares: the background image for the color scheme and
@@ -263,9 +265,13 @@ to-do-list/
 │   │   │   │               Shows an error alert if the Todos can't be loaded
 │   │   │   ├── NotFound/   shown for any unknown URL: in the PageLayout, a card with a link back to
 │   │   │   │               the Todo list
+│   │   │   ├── PrivacyPolicy/ the Privacy Policy Page at /privacy: in the PageLayout, a card with
+│   │   │   │               the short policy. Needs no sign-in. Its footer link reads "Back to todos"
+│   │   │   │               (to /) for a signed-in person, and "Back to sign in" (to /sign-in) for
+│   │   │   │               the rest
 │   │   │   ├── SignIn/     the Sign-in Page at /sign-in: in the PageLayout, a card with "Sign in" and
 │   │   │   │               "Continue with Google", which sends the browser to Cognito's Google
-│   │   │   │               sign-in. Shows a failed sign-in's text once. A signed-in person goes on to /
+│   │   │   │               sign-in, and a footer with a link to /privacy. Shows a failed sign-in's text once. A signed-in person goes on to /
 │   │   │   ├── SignInCallback/ the Page at /auth/callback, where Cognito sends the browser back: the
 │   │   │   │               library ends the sign-in, then the Page goes to /, or to /sign-in with
 │   │   │   │               the error text
@@ -506,6 +512,8 @@ to-do-list/
 │       │                      list that fails to load, with page.route
 │       ├── not-found.spec.ts   the NotFound Page: "Page not found" for an unknown URL, and the link
 │       │                       back to the list
+│       ├── privacy-policy.spec.ts   the Privacy Policy Page: the short policy with and without a
+│       │                            sign-in, the Sign-in Page's footer link, and the "Back" links
 │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
 │       │                          items left, and the filters' place on a phone and a desktop
 │       ├── sign-in-page.spec.ts   the Sign-in Page: a signed-out person on / goes there, an unknown

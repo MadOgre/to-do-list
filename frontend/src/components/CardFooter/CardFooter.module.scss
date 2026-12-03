@@ -1,0 +1,12 @@
+// Sizes from DESIGN.md's Sign-in Page footer: the phone layout below `sm`, the desktop layout from `sm` up.
+.footer {
+  padding: mantine.rem(16) mantine.rem(20);
+  border-top: 1px solid var(--mantine-color-default-border);
+  font-size: mantine.rem(12);
+  line-height: 1.5;
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    padding: mantine.rem(20) mantine.rem(24);
+    font-size: mantine.rem(14);
+  }
+}

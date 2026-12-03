@@ -1,6 +1,6 @@
 # 06 - The Privacy Policy Page
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 05
 **Model:** sonnet
 **Skills:** `tdd` for the test-first loop at the browser seam
@@ -31,19 +31,37 @@ Seam 1: the app in the browser at `http://localhost:9000` (Playwright, with the 
 
 ### Rule 14 and 15: The Privacy Policy Page and its links
 
-- [ ] **Signed out**: given no stored User; the person opens `/privacy`; then the Privacy Policy Page shows the short policy. The address stays `/privacy`.
-- [ ] **Signed in**: given a signed-in User opens `/privacy`; then the same.
-- [ ] **The footer link**: given the Sign-in Page; the person clicks "Privacy Policy" in "Read our Privacy Policy."; then the address becomes `/privacy`.
-- [ ] **Back, signed out**: given the Privacy Policy Page, no stored User; then the footer link reads "Back to sign in". A click on it goes to `/sign-in`.
-- [ ] **Back, signed in**: given the Privacy Policy Page, a signed-in User; then the footer link reads "Back to todos". A click on it goes to `/`, and the to-do screen shows.
+- [x] **Signed out**: given no stored User; the person opens `/privacy`; then the Privacy Policy Page shows the short policy. The address stays `/privacy`.
+  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person isn't signed in shows the short policy, with no sign-in`
+- [x] **Signed in**: given a signed-in User opens `/privacy`; then the same.
+  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person is signed in shows the short policy`
+- [x] **The footer link**: given the Sign-in Page; the person clicks "Privacy Policy" in "Read our Privacy Policy."; then the address becomes `/privacy`.
+  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person isn't signed in opens from the Sign-in Page's footer link`
+- [x] **Back, signed out**: given the Privacy Policy Page, no stored User; then the footer link reads "Back to sign in". A click on it goes to `/sign-in`.
+  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person isn't signed in links back to the Sign-in Page`
+- [x] **Back, signed in**: given the Privacy Policy Page, a signed-in User; then the footer link reads "Back to todos". A click on it goes to `/`, and the to-do screen shows.
+  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person is signed in links back to the to-do screen`
 
 ## Acceptance criteria
 
-- [ ] The page's text matches the short policy, section by section.
-- [ ] The frontend's routing map names the Privacy Policy Page.
-- [ ] `docs/structure.md` lists each new file.
-- [ ] The commit checks in `docs/agents/verification.md` pass.
+- [x] The page's text matches the short policy, section by section.
+- [x] The frontend's routing map names the Privacy Policy Page.
+- [x] `docs/structure.md` lists each new file.
+- [x] The commit checks in `docs/agents/verification.md` pass.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: bb9a18f39f42fab21e2e783389792081738c9fd8
+
+Review (round one, `docs/planning/google-login/reviews/06/`):
+- Fixed, blocking: Spec F1: the short-policy test now checks every section's text and both `mailto` links.
+- Fixed, blocking: Spec F2: the footer-link test now checks "Read our Privacy Policy." and that no "Terms" text shows.
+- Non-blocking (`judgment`), not fixed: S1 (the inline `import("@playwright/test").Page` type in `privacy-policy.spec.ts`), S2 (hard-coded `hsl()` colors in `PrivacyPolicy.module.scss`, for contrast).
+- Deferred to `observations.md`: 0.
+- Full e2e suite: 56 of 56 passed, because the ticket changes `routes.tsx` (the 05 ruling).
+
+Handoff for later builders:
+- `CardFooter` in `frontend/src/components/CardFooter/` is the card's footer (a `<footer>` element). The Sign-in Page and the Privacy Policy Page use it.
+- The Sign-in and Privacy Policy cards have a padding of 0, and an inner `.body` div holds the padding. The footer's top border then runs edge to edge.
+- The Privacy Policy Page shows "Back to todos" for a signed-in person and "Back to sign in" for a signed-out person.
+- To run one spec, pass its name as a plain argument: `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e tests/<name>.spec.ts`. With `--` before the name, the whole suite runs.

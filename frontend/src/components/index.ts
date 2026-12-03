@@ -1,3 +1,4 @@
+export * from "./CardFooter/CardFooter";
 export * from "./NewTodoInput/NewTodoInput";
 export * from "./PageLayout/PageLayout";
 export * from "./PageLoader/PageLoader";

@@ -1,10 +1,10 @@
-import { Alert, Button, Card, Image, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Button, Card, Image, Text, Title } from "@mantine/core";
 import { type FC, useEffect, useState } from "react";
 import { useAuth } from "react-oidc-context";
-import { Navigate, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 
 import { useSignInStatus } from "@/auth";
-import { PageLayout, PageLoader } from "@/components";
+import { CardFooter, PageLayout, PageLoader } from "@/components";
 import { googleIcon } from "@/images";
 import type { SignInPageState } from "@/types";
 
@@ -41,17 +41,22 @@ export const SignIn: FC = () => {
   return (
     <PageLayout className={classes.column}>
       <Card shadow="card" className={classes.card}>
-        <Title order={2} className={classes.title}>Sign in</Title>
-        <Text fz="inherit" className={classes.text}>Pick up your todos on any device.</Text>
-        {signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
-        <Button
-          fullWidth
-          leftSection={<Image src={googleIcon} alt="" className={classes.googleIcon} />}
-          classNames={{ root: classes.button, section: classes.buttonSection }}
-          onClick={continueWithGoogle}
-        >
-          Continue with Google
-        </Button>
+        <div className={classes.body}>
+          <Title order={2} className={classes.title}>Sign in</Title>
+          <Text fz="inherit" className={classes.text}>Pick up your todos on any device.</Text>
+          {signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
+          <Button
+            fullWidth
+            leftSection={<Image src={googleIcon} alt="" className={classes.googleIcon} />}
+            classNames={{ root: classes.button, section: classes.buttonSection }}
+            onClick={continueWithGoogle}
+          >
+            Continue with Google
+          </Button>
+        </div>
+        <CardFooter>
+          Read our <Anchor component={Link} to="/privacy" fz="inherit">Privacy Policy</Anchor>.
+        </CardFooter>
       </Card>
     </PageLayout>
   );

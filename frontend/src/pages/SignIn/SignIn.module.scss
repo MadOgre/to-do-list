@@ -8,7 +8,14 @@
   }
 }
 
+// The padding is on the body, so that the footer's top border reaches both sides of the card.
 .card {
+  padding: 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
   gap: mantine.rem(16);
   padding: mantine.rem(32) mantine.rem(20) mantine.rem(28);
 

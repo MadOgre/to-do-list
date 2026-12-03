@@ -16,7 +16,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 
 `oidc-client-ts` runs the sign-in and keeps the stored User in `localStorage`. `react-oidc-context`'s `<AuthProvider>` (in `src/main.tsx`) gives it to `useAuth()`. Cognito's settings come from `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID`, set in the gitignored `.env.local`.
 
-- Only the to-do screen at `/` needs a sign-in: `SignInRequired` wraps it in `src/routes.tsx`. A signed-out person goes to the Sign-in Page at `/sign-in` before the Home Page renders, so no todos request goes out. Every other address needs none.
+- Only the to-do screen at `/` needs a sign-in: `SignInRequired` wraps it in `src/routes.tsx`. A signed-out person goes to the Sign-in Page at `/sign-in` before the Home Page renders, so no todos request goes out. Every other address needs none, such as the Privacy Policy Page at `/privacy` (`src/pages/PrivacyPolicy/`), whose footer link goes back to `/` or to `/sign-in`.
 - A signed-in person who opens `/sign-in` goes to `/`.
 - `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
 - While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
@@ -30,7 +30,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 | How a failed change is shown, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
 | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
 | The sign-in's settings, and whether a person is signed in | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts` |
-| The guard of the to-do screen, the Sign-in Page and the callback page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/` |
+| The guard of the to-do screen, the Sign-in Page, the callback page and the Privacy Policy Page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/`, `src/pages/PrivacyPolicy/` |
 | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
 | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |
 | Todo and filter types | `src/types/todo.ts`, `src/types/todo-filter.ts` |
