@@ -1,0 +1,25 @@
+// Sizes from the "Todos · signed in" artboards (docs/planning/google-login/design/DESIGN.md): the phone layout below
+// `sm`, the desktop layout from `sm` up.
+
+// The card color, the theme's text color and a 2px white ring, in place of Mantine's gray.
+.avatar {
+  --avatar-size: #{mantine.rem(26)};
+  --avatar-placeholder-fz: #{mantine.rem(12)};
+  --avatar-bg: var(--mantine-color-body);
+  --avatar-color: var(--mantine-color-text);
+
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px var(--mantine-color-white);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    --avatar-size: #{mantine.rem(32)};
+    --avatar-placeholder-fz: #{mantine.rem(14)};
+  }
+}
+
+// Centers the letter on its capital. Josefin Sans sits about 0.1em high in its line box (see the theme's
+// `buttonLabel`), and the trim doesn't apply inside Mantine's flex placeholder, so the letter gets its own block.
+.letter {
+  display: block;
+  text-box: trim-both cap alphabetic;
+}

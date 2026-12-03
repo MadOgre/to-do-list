@@ -7,14 +7,15 @@ const readCognitoSetting = (name: string, value: string | undefined) => {
   return value;
 };
 
-const cognitoDomain = readCognitoSetting("VITE_COGNITO_DOMAIN", import.meta.env.VITE_COGNITO_DOMAIN);
+export const cognitoDomain = readCognitoSetting("VITE_COGNITO_DOMAIN", import.meta.env.VITE_COGNITO_DOMAIN);
+export const cognitoClientId = readCognitoSetting("VITE_COGNITO_CLIENT_ID", import.meta.env.VITE_COGNITO_CLIENT_ID);
 
 // The one UserManager of oidc-client-ts. <AuthProvider> runs the sign-in with it, and apiClient reads the access token
 // from it.
 export const userManager = new UserManager({
   // The library builds the stored User's localStorage key from the authority and the client ID.
   authority: cognitoDomain,
-  client_id: readCognitoSetting("VITE_COGNITO_CLIENT_ID", import.meta.env.VITE_COGNITO_CLIENT_ID),
+  client_id: cognitoClientId,
   redirect_uri: `${window.location.origin}/auth/callback`,
   scope: "openid email profile",
   // Cognito's endpoints on its domain, given here so that the library never sends a discovery request.

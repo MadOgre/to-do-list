@@ -1,5 +1,15 @@
 // The design's mobile layout below `sm`, its desktop layout from `sm` up.
 
+.signedInUser {
+  display: flex;
+  align-items: center;
+  gap: mantine.rem(12);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    gap: mantine.rem(16);
+  }
+}
+
 // The gap between the input, the alerts and the list card.
 .content {
   gap: mantine.rem(16);

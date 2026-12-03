@@ -22,6 +22,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 - `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
 - A failed renewal ends the session too: the hook's renewal, and the library's automatic renewal through its `silentRenewError` event. `endSession` tells each mounted `useSessionEnded` first, so `SignInRequired` and the NotFound Page send the person to `/sign-in` with `sessionEnded` in `SignInPageState`, and the Sign-in Page shows the text. On `/privacy`, the person stays, with no text. "Sign out" doesn't use `endSession`.
 - While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
+- The to-do screen's header shows the `UserAvatar` (the ID token's name and email, from the stored User's `profile`) and the `SignOutButton`, through `PageLayout`'s `headerActions`. "Sign out" (`useSignOut`, `src/auth/use-sign-out.ts`) clears the query cache, revokes the refresh token with a plain `fetch` (5 seconds at most), deletes the stored User, and sends the browser to Cognito's `/logout`, which sends it back to `/sign-in`.
 - "Continue with Google" calls `signinRedirect`, and Cognito sends the browser back to the `SignInCallback` Page at `/auth/callback` (`src/pages/SignInCallback/`). The Page runs the library's callback itself: `<AuthProvider>` has `skipSigninCallback`. A failure sends a signed-out person to `/sign-in` with the navigation state `SignInPageState` (`src/types/`), and the Sign-in Page shows the text once.
 
 ## Where to find
@@ -31,7 +32,8 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
 | Providers (Mantine, notifications, modals, React Query, the sign-in's AuthProvider, router) and the CSS load order | `src/main.tsx` |
 | How a failed change is shown, a `401`, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
 | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
-| The sign-in's settings, whether a person is signed in, and the end of a session | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts`, `src/auth/session-end.ts` |
+| The sign-in's settings, whether a person is signed in, the end of a session, and "Sign out" | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts`, `src/auth/session-end.ts`, `src/auth/use-sign-out.ts` |
+| The avatar and the "Sign out" button in the to-do screen's header | `src/components/UserAvatar/`, `src/components/SignOutButton/`, placed by `src/pages/Home/Home.tsx` |
 | The guard of the to-do screen, the Sign-in Page, the callback page and the Privacy Policy Page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/`, `src/pages/PrivacyPolicy/` |
 | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
 | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |

@@ -17,12 +17,14 @@ const ID_TOKEN = [
 // for this sign-in. Cognito would send the browser on to Google, and Google back to Cognito: the test skips both, and
 // then opens the callback address itself, as Cognito's redirect would.
 const startSignIn = async (page: Page) => {
-  const authorizeRequest = page.waitForRequest(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`);
   await page.route(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`, async (route) => {
     await route.fulfill({ contentType: "text/html", body: "Cognito" });
   });
   await page.getByRole("button", { name: "Continue with Google" }).click();
-  const storedState = new URL((await authorizeRequest).url()).searchParams.get("state");
+  // Waits until the tab shows Cognito's page, not only until it sends the request. A later page.goto in this tab that
+  // starts while this navigation is still under way is cut off when this navigation ends.
+  await page.waitForURL(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`);
+  const storedState = new URL(page.url()).searchParams.get("state");
   if (!storedState) {
     throw new Error("The authorize request has no state");
   }

@@ -1,0 +1,769 @@
+diff --git a/docs/planning/google-login/tickets/08-the-avatar-and-sign-out.md b/docs/planning/google-login/tickets/08-the-avatar-and-sign-out.md
+index 7e10c4d..1471385 100644
+--- a/docs/planning/google-login/tickets/08-the-avatar-and-sign-out.md
++++ b/docs/planning/google-login/tickets/08-the-avatar-and-sign-out.md
+@@ -1,6 +1,6 @@
+ # 08 - The avatar and "Sign out"
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** 07
+ **Model:** opus
+ **Skills:** `tdd` for the test-first loop at the browser seam
+@@ -39,15 +39,21 @@ Seam 1: the app in the browser at `http://localhost:9000` (Playwright, with the
+ 
+ ### Rule 8: The avatar shows the signed-in User
+ 
+-- [ ] **A name**: given name `Ana Lima`, email `ana@example.com` **(Illustration)**; then the avatar shows `A`. Its accessible name is "Signed in as Ana Lima", and its tooltip is "Ana Lima · ana@example.com".
+-- [ ] **A lowercase name**: given name `bob stone`, email `bob@example.com`; then the avatar shows `B` (uppercase). The tooltip shows the name as it is: "bob stone · bob@example.com".
+-- [ ] **No name**: given no name in the token; email `cara@example.com`; then the avatar shows `C`, the first letter of the email. Its accessible name is "Signed in as cara@example.com", and its tooltip is "cara@example.com".
++- [x] **A name**: given name `Ana Lima`, email `ana@example.com` **(Illustration)**; then the avatar shows `A`. Its accessible name is "Signed in as Ana Lima", and its tooltip is "Ana Lima · ana@example.com".
++  Test: `e2e/tests/avatar.spec.ts::The avatar › with a name in the token › shows the first letter of the name, and the name and the email in its tooltip`
++- [x] **A lowercase name**: given name `bob stone`, email `bob@example.com`; then the avatar shows `B` (uppercase). The tooltip shows the name as it is: "bob stone · bob@example.com".
++  Test: `e2e/tests/avatar.spec.ts::The avatar › with a lowercase name in the token › shows the first letter in uppercase, and the name as it is in its tooltip`
++- [x] **No name**: given no name in the token; email `cara@example.com`; then the avatar shows `C`, the first letter of the email. Its accessible name is "Signed in as cara@example.com", and its tooltip is "cara@example.com".
++  Test: `e2e/tests/avatar.spec.ts::The avatar › with no name in the token › shows the first letter of the email, and only the email in its tooltip`
+ 
+ ### Rule 9: "Sign out" ends the session
+ 
+-- [ ] **Sign out**: given a signed-in User on `/`; the person clicks "Sign out"; then a `POST` goes to `https://auth.todos-staging.msemko.com/oauth2/revoke` with the refresh token. The stored User is deleted. The browser goes to `/logout` with the client ID and `logout_uri=http://localhost:9000/sign-in`. After the return, the Sign-in Page shows, with no error text.
+-- [ ] **The revoke request fails**: given the same, but the revoke request fails with a network error; then the rest happens anyway: the stored User is deleted, and the browser goes to `/logout` and back to the Sign-in Page.
+-- [ ] **After signing out**: given the person opens `/` again; then the Sign-in Page shows, as in rule 1.
++- [x] **Sign out**: given a signed-in User on `/`; the person clicks "Sign out"; then a `POST` goes to `https://auth.todos-staging.msemko.com/oauth2/revoke` with the refresh token. The stored User is deleted. The browser goes to `/logout` with the client ID and `logout_uri=http://localhost:9000/sign-in`. After the return, the Sign-in Page shows, with no error text.
++  Test: `e2e/tests/sign-out.spec.ts::Sign out › revokes the refresh token, deletes the stored User and ends Cognito's session`
++- [x] **The revoke request fails**: given the same, but the revoke request fails with a network error; then the rest happens anyway: the stored User is deleted, and the browser goes to `/logout` and back to the Sign-in Page.
++  Test: `e2e/tests/sign-out.spec.ts::Sign out › deletes the stored User and ends Cognito's session when the revoke request fails`
++- [x] **After signing out**: given the person opens `/` again; then the Sign-in Page shows, as in rule 1.
++  Test: `e2e/tests/sign-out.spec.ts::Sign out › sends the person to the Sign-in Page when they open the to-do screen again`
+ 
+ In the e2e run, the fake Cognito domain from the e2e config takes the place of `auth.todos-staging.msemko.com` in "Sign out".
+ 
+@@ -61,4 +67,4 @@ In the e2e run, the fake Cognito domain from the e2e config takes the place of `
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++- Base: bf23b5b252937bf4dd9af8dbcd2c859b4d3d5d21
+diff --git a/docs/structure.md b/docs/structure.md
+index bd3e442..248e95d 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -233,6 +233,8 @@ to-do-list/
+ │   │   │   │                       automatic renewal, and the stored User in localStorage
+ │   │   │   ├── use-sign-in-status.ts   useSignInStatus: loading, signed in or signed out. It renews an
+ │   │   │   │                           expired access token with the refresh token first
++│   │   │   ├── use-sign-out.ts     useSignOut: clears the query cache, revokes the refresh token (5
++│   │   │   │                       seconds at most), deletes the stored User and goes to Cognito's /logout
+ │   │   │   └── index.ts        barrel for the sign-in
+ │   │   ├── components/     the Shared Components, one folder each: <Name>/<Name>.tsx and its scoped
+ │   │   │   │               styles in <Name>/<Name>.module.scss
+@@ -241,17 +243,21 @@ to-do-list/
+ │   │   │   ├── NewTodoInput/   "Create a new todo…" with a decorative circle. On Enter it creates the
+ │   │   │   │                   trimmed, non-empty title, and clears once the create succeeds
+ │   │   │   ├── PageLayout/     what every Page shares: the background image for the color scheme and
+-│   │   │   │                   layout, the "TODO" header with the theme toggle, and the column width
++│   │   │   │                   layout, the "TODO" header with the theme toggle, and the column width.
++│   │   │   │                   A Page can put more controls before the theme toggle
+ │   │   │   ├── PageLoader/     the PageLayout with a Loader where the card goes, while the sign-in
+ │   │   │   │                   library loads the stored User
+ │   │   │   ├── SignInRequired/ shows its children to a signed-in person, and sends a signed-out
+ │   │   │   │                   person to /sign-in, with the text when the session ended
++│   │   │   ├── SignOutButton/  the header's "Sign out" text button on the to-do screen
+ │   │   │   ├── ThemeToggle/    a moon in light and a sun in dark, switching the color scheme
+ │   │   │   ├── TodoRow/        a round check in a clickable gutter, and the title, struck through when
+ │   │   │   │                   Completed
+ │   │   │   ├── TodoFilters/    the All, Active and Completed filters, with the selected one in blue
+ │   │   │   ├── TodoFooter/     the card's footer: the "items left" count, the filters (from the small
+ │   │   │   │                   breakpoint up) and Clear Completed
++│   │   │   ├── UserAvatar/     the signed-in User's first letter in a circle, with the name and the
++│   │   │   │                   email in its tooltip
+ │   │   │   └── index.ts        barrel for the Shared Components
+ │   │   ├── images/
+ │   │   │   ├── bg-{mobile,desktop}-{light,dark}.jpg   the design's header backgrounds, one per color
+@@ -500,10 +506,13 @@ to-do-list/
+ │   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
+ │   │                       every Todo through the API, and it gives createTodo (Active or Completed).
+ │   │                       Each test starts with a stored User in localStorage, unless it sets
+-│   │                       signedIn: false. accessTokenExpiresIn sets the access token's expiry
++│   │                       signedIn: false. accessTokenExpiresIn sets the access token's expiry,
++│   │                       and userProfile the name and the email in the stored User's profile
+ │   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
+ │   └── tests/
+ │       ├── access-token.spec.ts   each todos request carries the stored User's access token
++│       ├── avatar.spec.ts   the avatar: the first letter of the name or the email, its accessible
++│       │                    name and its tooltip, a blank name, and an emoji
+ │       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
+ │       │                                       reload) and deleting them (the dialogs, Clear Completed)
+ │       ├── continue-with-google.spec.ts   "Continue with Google" and the callback: the trip to Cognito,
+@@ -526,6 +535,8 @@ to-do-list/
+ │       ├── sign-in-page.spec.ts   the Sign-in Page: a signed-out person on / goes there, an unknown
+ │       │                          address needs no sign-in, a signed-in person goes on to /, and a
+ │       │                          new User's empty list
++│       ├── sign-out.spec.ts   "Sign out": the revoke request, the trip to /logout and back to the
++│       │                      Sign-in Page, a failed or hanging revoke, and / after signing out
+ │       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
+ │       │                           with two tabs against the real API
+ │       ├── stay-signed-in.spec.ts   a reload and a new tab stay signed in, and an expired access token
+diff --git a/e2e/CLAUDE.md b/e2e/CLAUDE.md
+index 34f401b..610a080 100644
+--- a/e2e/CLAUDE.md
++++ b/e2e/CLAUDE.md
+@@ -11,7 +11,7 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
+ - `reuseExistingServer: false`: a running `pnpm dev` stops the run before the reset, so the tests never write to the developer's Todos.
+ - `check-ports-free.ts`: a server on port 9000, 3000 or 8000 stops the run before the reset. It stops a `pnpm dev` that is still starting, or whose API is down: that one answers `/api/todos` with a 502, which `reuseExistingServer` lets through.
+ - The automatic fixture in `fixtures.ts` deletes every Todo through the API before each test. `createTodo` creates a Todo through the API, Active or Completed.
+-- Each test's browser starts with a stored User in `localStorage` (the `storageState` fixture in `fixtures.ts`), so it is signed in as `e2e-user`. A test of the Sign-in Page sets `test.use({ signedIn: false })`. `accessTokenExpiresIn` sets the token's expiry in seconds, negative for an expired one. No request reaches Cognito: a test answers one with `page.route` on `FAKE_COGNITO_DOMAIN`.
++- Each test's browser starts with a stored User in `localStorage` (the `storageState` fixture in `fixtures.ts`), so it is signed in as `e2e-user`. A test of the Sign-in Page sets `test.use({ signedIn: false })`. `accessTokenExpiresIn` sets the token's expiry in seconds, negative for an expired one. `userProfile` sets the name and the email that the avatar shows. No request reaches Cognito: a test answers one with `page.route` on `FAKE_COGNITO_DOMAIN`.
+ 
+ ## Where to find
+ 
+@@ -21,7 +21,7 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
+ | The `--video` flag, which Playwright's command line lacks | `run-tests.ts` |
+ | The check that the ports are free before the run | `check-ports-free.ts` |
+ | Set up a test's Todos | `fixtures.ts` (`createTodo`) |
+-| Start signed out, or with an expired access token | `fixtures.ts` (`signedIn`, `accessTokenExpiresIn`) |
++| Start signed out, with an expired access token, or with another name and email | `fixtures.ts` (`signedIn`, `accessTokenExpiresIn`, `userProfile`) |
+ | Add a test | `tests/<group>.spec.ts`, one `test.describe` per file, with `test` and `expect` from `../fixtures.ts` |
+ | The one-time WebKit setup | `docs/local-development.md`, "End-to-end tests" |
+ 
+diff --git a/e2e/fixtures.ts b/e2e/fixtures.ts
+index cf9d4a3..3d49705 100644
+--- a/e2e/fixtures.ts
++++ b/e2e/fixtures.ts
+@@ -19,12 +19,19 @@ interface TodoFixtures {
+   createTodo: CreateTodo;
+ }
+ 
++// The ID token's claims that the avatar shows. Cognito leaves out `name` when the Google account has none.
++interface UserProfile {
++  name?: string;
++  email: string;
++}
++
+ // Set them with `test.use`. A test of the Sign-in Page sets `signedIn: false`.
+ interface SignInOptions {
+   // Whether the test starts with a stored User in localStorage.
+   signedIn: boolean;
+   // Seconds from the test's start until the stored User's access token expires. Negative: it expired that long ago.
+   accessTokenExpiresIn: number;
++  userProfile: UserProfile;
+ }
+ 
+ const ONE_DAY_IN_SECONDS = 24 * 60 * 60;
+@@ -35,13 +42,13 @@ const STORED_USER_KEY = `oidc.user:${FAKE_COGNITO_DOMAIN}:${FAKE_COGNITO_CLIENT_
+ 
+ // The same entry that oidc-client-ts writes after a real sign-in. The tokens are plain strings, not JWTs: in e2e mode
+ // the dev server acts as e2e-user whatever the token is.
+-const makeStoredUser = (accessTokenExpiresIn: number) => ({
++const makeStoredUser = (accessTokenExpiresIn: number, userProfile: UserProfile) => ({
+   access_token: "e2e-token",
+   refresh_token: "e2e-refresh",
+   id_token: "e2e-id",
+   token_type: "Bearer",
+   scope: "openid email profile",
+-  profile: { sub: "e2e-user", name: "E2E User", email: "e2e@example.com" },
++  profile: { sub: "e2e-user", ...userProfile },
+   // A Unix time in seconds.
+   expires_at: Math.floor(Date.now() / 1000) + accessTokenExpiresIn,
+ });
+@@ -71,8 +78,9 @@ export const test = base.extend<TodoFixtures & SignInOptions>({
+   signedIn: [true, { option: true }],
+   // Far in the future, so the front end never renews the token during a test.
+   accessTokenExpiresIn: [ONE_DAY_IN_SECONDS, { option: true }],
++  userProfile: [{ name: "E2E User", email: "e2e@example.com" }, { option: true }],
+   // Each test's browser context starts with the stored User, so a reload or a new tab finds it, as after a real sign-in.
+-  storageState: async ({ accessTokenExpiresIn, baseURL, signedIn }, use) => {
++  storageState: async ({ accessTokenExpiresIn, baseURL, signedIn, userProfile }, use) => {
+     if (!signedIn) {
+       await use(undefined);
+       return;
+@@ -80,7 +88,7 @@ export const test = base.extend<TodoFixtures & SignInOptions>({
+     if (!baseURL) {
+       throw new Error("The stored User needs the baseURL of playwright.config.ts");
+     }
+-    const storedUser = { name: STORED_USER_KEY, value: JSON.stringify(makeStoredUser(accessTokenExpiresIn)) };
++    const storedUser = { name: STORED_USER_KEY, value: JSON.stringify(makeStoredUser(accessTokenExpiresIn, userProfile)) };
+     await use({ cookies: [], origins: [{ origin: baseURL, localStorage: [storedUser] }] });
+   },
+   // Every test starts from an empty list, also a test that doesn't create a Todo, so the fixture is automatic.
+diff --git a/e2e/tests/avatar.spec.ts b/e2e/tests/avatar.spec.ts
+new file mode 100644
+index 0000000..51db2ee
+--- /dev/null
++++ b/e2e/tests/avatar.spec.ts
+@@ -0,0 +1,73 @@
++import type { Page } from "@playwright/test";
++
++import { expect, test } from "../fixtures.ts";
++
++// Hovers the avatar and returns its tooltip.
++const hoverAvatar = async (page: Page, accessibleName: string) => {
++  await page.getByRole("img", { name: accessibleName }).hover();
++  return page.getByRole("tooltip");
++};
++
++test.describe("The avatar", () => {
++  test.describe("with a name in the token", () => {
++    test.use({ userProfile: { name: "Ana Lima", email: "ana@example.com" } });
++
++    test("shows the first letter of the name, and the name and the email in its tooltip", async ({ page }) => {
++      await page.goto("/");
++
++      const avatar = page.getByRole("img", { name: "Signed in as Ana Lima" });
++      await expect(avatar).toHaveText("A");
++      const tooltip = await hoverAvatar(page, "Signed in as Ana Lima");
++      await expect(tooltip).toHaveText("Ana Lima · ana@example.com");
++    });
++  });
++
++  test.describe("with a lowercase name in the token", () => {
++    test.use({ userProfile: { name: "bob stone", email: "bob@example.com" } });
++
++    test("shows the first letter in uppercase, and the name as it is in its tooltip", async ({ page }) => {
++      await page.goto("/");
++
++      const avatar = page.getByRole("img", { name: "Signed in as bob stone" });
++      await expect(avatar).toHaveText("B");
++      const tooltip = await hoverAvatar(page, "Signed in as bob stone");
++      await expect(tooltip).toHaveText("bob stone · bob@example.com");
++    });
++  });
++
++  test.describe("with no name in the token", () => {
++    test.use({ userProfile: { email: "cara@example.com" } });
++
++    test("shows the first letter of the email, and only the email in its tooltip", async ({ page }) => {
++      await page.goto("/");
++
++      const avatar = page.getByRole("img", { name: "Signed in as cara@example.com" });
++      await expect(avatar).toHaveText("C");
++      const tooltip = await hoverAvatar(page, "Signed in as cara@example.com");
++      await expect(tooltip).toHaveText("cara@example.com");
++    });
++  });
++
++  test.describe("with a name of only spaces in the token", () => {
++    test.use({ userProfile: { name: "   ", email: "dan@example.com" } });
++
++    test("treats the name as no name", async ({ page }) => {
++      await page.goto("/");
++
++      const avatar = page.getByRole("img", { name: "Signed in as dan@example.com" });
++      await expect(avatar).toHaveText("D");
++      const tooltip = await hoverAvatar(page, "Signed in as dan@example.com");
++      await expect(tooltip).toHaveText("dan@example.com");
++    });
++  });
++
++  test.describe("with a name that starts with an emoji", () => {
++    test.use({ userProfile: { name: "🙂 Eve", email: "eve@example.com" } });
++
++    test("shows the emoji as it is", async ({ page }) => {
++      await page.goto("/");
++
++      await expect(page.getByRole("img", { name: "Signed in as 🙂 Eve" })).toHaveText("🙂");
++    });
++  });
++});
+diff --git a/e2e/tests/sign-out.spec.ts b/e2e/tests/sign-out.spec.ts
+new file mode 100644
+index 0000000..3356f35
+--- /dev/null
++++ b/e2e/tests/sign-out.spec.ts
+@@ -0,0 +1,116 @@
++import type { Page, Request } from "@playwright/test";
++
++import { FAKE_COGNITO_DOMAIN } from "../fake-cognito.ts";
++import { expect, test } from "../fixtures.ts";
++
++const REVOKE_ENDPOINT = `${FAKE_COGNITO_DOMAIN}/oauth2/revoke`;
++const LOGOUT_ENDPOINT = `${FAKE_COGNITO_DOMAIN}/logout?*`;
++
++// The revoke request is a cross-origin fetch, so the browser reads an answer only with this header.
++const CORS_HEADERS = { "Access-Control-Allow-Origin": "*" };
++
++// Cognito answers a revoked refresh token with an empty 200.
++const answerRevokeRequest = async (page: Page) => {
++  await page.route(REVOKE_ENDPOINT, async (route) => {
++    await route.fulfill({ headers: CORS_HEADERS, body: "" });
++  });
++};
++
++// Catches the browser's trip to Cognito's /logout. Cognito would end its session and send the browser on to the
++// logout_uri: the test opens that address itself (returnFromCognito).
++const catchLogout = async (page: Page) => {
++  const logoutRequest = page.waitForRequest(LOGOUT_ENDPOINT);
++  await page.route(LOGOUT_ENDPOINT, async (route) => {
++    await route.fulfill({ contentType: "text/html", body: "Cognito" });
++  });
++  return logoutRequest;
++};
++
++const returnFromCognito = async (page: Page, logoutRequest: Request) => {
++  const logoutUri = new URL(logoutRequest.url()).searchParams.get("logout_uri");
++  if (!logoutUri) {
++    throw new Error("The logout request has no logout_uri");
++  }
++  await page.goto(logoutUri);
++};
++
++// The Sign-in Page shows with no text above the button. A stored User would send the person on to `/` instead.
++const expectSignInPageWithoutText = async (page: Page) => {
++  await expect(page).toHaveURL("/sign-in");
++  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
++  await expect(page.getByRole("alert")).toHaveCount(0);
++};
++
++// Cognito can't be reached: the revoke request gets no answer.
++const failRevokeRequestWithNetworkError = async (page: Page) => {
++  await page.route(REVOKE_ENDPOINT, async (route) => {
++    await route.abort();
++  });
++};
++
++// Cognito never answers the revoke request.
++const holdRevokeRequest = async (page: Page) => {
++  await page.route(REVOKE_ENDPOINT, () => {});
++};
++
++// Signs the person out from the to-do screen, and comes back from Cognito to the Sign-in Page.
++const signOut = async (page: Page) => {
++  await answerRevokeRequest(page);
++  const logoutRequest = catchLogout(page);
++  await page.goto("/");
++  await page.getByRole("button", { name: "Sign out" }).click();
++  await returnFromCognito(page, await logoutRequest);
++};
++
++test.describe("Sign out", () => {
++  test("revokes the refresh token, deletes the stored User and ends Cognito's session", async ({ page }) => {
++    await answerRevokeRequest(page);
++    const revokeRequest = page.waitForRequest(REVOKE_ENDPOINT);
++    const logoutRequest = catchLogout(page);
++    await page.goto("/");
++
++    await page.getByRole("button", { name: "Sign out" }).click();
++
++    expect((await revokeRequest).method()).toBe("POST");
++    expect(new URLSearchParams((await revokeRequest).postData() ?? "").get("token")).toBe("e2e-refresh");
++    const logoutUrl = new URL((await logoutRequest).url());
++    expect(`${logoutUrl.origin}${logoutUrl.pathname}`).toBe("https://auth.e2e.invalid/logout");
++    expect(logoutUrl.searchParams.get("client_id")).toBe("e2e-client");
++    expect(logoutUrl.searchParams.get("logout_uri")).toBe("http://localhost:9000/sign-in");
++    await returnFromCognito(page, await logoutRequest);
++    await expectSignInPageWithoutText(page);
++  });
++
++  test("deletes the stored User and ends Cognito's session when the revoke request fails", async ({ page }) => {
++    await failRevokeRequestWithNetworkError(page);
++    const logoutRequest = catchLogout(page);
++    await page.goto("/");
++
++    await page.getByRole("button", { name: "Sign out" }).click();
++
++    await returnFromCognito(page, await logoutRequest);
++    await expectSignInPageWithoutText(page);
++  });
++
++  test("sends the person to the Sign-in Page when they open the to-do screen again", async ({ page }) => {
++    await signOut(page);
++
++    await page.goto("/");
++
++    await expect(page).toHaveURL("/sign-in");
++    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
++  });
++
++  test("waits for a revoke request that hangs for at most 5 seconds", async ({ page }) => {
++    await holdRevokeRequest(page);
++    const logoutRequest = catchLogout(page);
++    await page.goto("/");
++
++    await page.getByRole("button", { name: "Sign out" }).click();
++    const clickedAt = Date.now();
++
++    await logoutRequest;
++    // 5 seconds, and time for the browser to start the trip to Cognito.
++    expect(Date.now() - clickedAt).toBeLessThan(6_500);
++  });
++});
+diff --git a/frontend/CLAUDE.md b/frontend/CLAUDE.md
+index ae42590..eda4be4 100644
+--- a/frontend/CLAUDE.md
++++ b/frontend/CLAUDE.md
+@@ -22,6 +22,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ - `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
+ - A failed renewal ends the session too: the hook's renewal, and the library's automatic renewal through its `silentRenewError` event. `endSession` tells each mounted `useSessionEnded` first, so `SignInRequired` and the NotFound Page send the person to `/sign-in` with `sessionEnded` in `SignInPageState`, and the Sign-in Page shows the text. On `/privacy`, the person stays, with no text. "Sign out" doesn't use `endSession`.
+ - While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
++- The to-do screen's header shows the `UserAvatar` (the ID token's name and email, from the stored User's `profile`) and the `SignOutButton`, through `PageLayout`'s `headerActions`. "Sign out" (`useSignOut`, `src/auth/use-sign-out.ts`) clears the query cache, revokes the refresh token with a plain `fetch` (5 seconds at most), deletes the stored User, and sends the browser to Cognito's `/logout`, which sends it back to `/sign-in`.
+ - "Continue with Google" calls `signinRedirect`, and Cognito sends the browser back to the `SignInCallback` Page at `/auth/callback` (`src/pages/SignInCallback/`). The Page runs the library's callback itself: `<AuthProvider>` has `skipSigninCallback`. A failure sends a signed-out person to `/sign-in` with the navigation state `SignInPageState` (`src/types/`), and the Sign-in Page shows the text once.
+ 
+ ## Where to find
+@@ -31,7 +32,8 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ | Providers (Mantine, notifications, modals, React Query, the sign-in's AuthProvider, router) and the CSS load order | `src/main.tsx` |
+ | How a failed change is shown, a `401`, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
+ | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
+-| The sign-in's settings, whether a person is signed in, and the end of a session | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts`, `src/auth/session-end.ts` |
++| The sign-in's settings, whether a person is signed in, the end of a session, and "Sign out" | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts`, `src/auth/session-end.ts`, `src/auth/use-sign-out.ts` |
++| The avatar and the "Sign out" button in the to-do screen's header | `src/components/UserAvatar/`, `src/components/SignOutButton/`, placed by `src/pages/Home/Home.tsx` |
+ | The guard of the to-do screen, the Sign-in Page, the callback page and the Privacy Policy Page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/`, `src/pages/PrivacyPolicy/` |
+ | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
+ | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |
+diff --git a/frontend/src/auth/index.ts b/frontend/src/auth/index.ts
+index e05afe4..a6aa1ed 100644
+--- a/frontend/src/auth/index.ts
++++ b/frontend/src/auth/index.ts
+@@ -1,3 +1,4 @@
+ export * from "./session-end";
+ export * from "./use-sign-in-status";
++export * from "./use-sign-out";
+ export * from "./user-manager";
+diff --git a/frontend/src/auth/use-sign-out.ts b/frontend/src/auth/use-sign-out.ts
+new file mode 100644
+index 0000000..4dde41b
+--- /dev/null
++++ b/frontend/src/auth/use-sign-out.ts
+@@ -0,0 +1,46 @@
++import { useQueryClient } from "@tanstack/react-query";
++
++import { cognitoClientId, cognitoDomain, userManager } from "./user-manager";
++
++// After this, "Sign out" goes on as after a failed revoke.
++const REVOKE_TIMEOUT_MS = 5000;
++
++// A plain request, not the library's revokeTokens: that one has no timeout of its own, and it stores the User again
++// after the revoke, so a late answer could bring back the deleted stored User.
++const revokeRefreshToken = async (refreshToken: string) => {
++  await fetch(`${cognitoDomain}/oauth2/revoke`, {
++    method: "POST",
++    body: new URLSearchParams({ token: refreshToken, client_id: cognitoClientId }),
++    signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
++  });
++};
++
++// Sends the browser to Cognito's /logout, which ends Cognito's session and sends the browser back to the Sign-in Page.
++const goToCognitoLogout = () => {
++  const logoutUrl = new URL(`${cognitoDomain}/logout`);
++  logoutUrl.searchParams.set("client_id", cognitoClientId);
++  logoutUrl.searchParams.set("logout_uri", `${window.location.origin}/sign-in`);
++  window.location.assign(logoutUrl);
++};
++
++// Ends the User's Sign In on this browser. The cache goes first, so one person's Todos never show for the next person
++// on the same tab. Only /logout ends Cognito's session: without it, "Continue with Google" would sign the same person
++// in again with no Google screen.
++export const useSignOut = () => {
++  const queryClient = useQueryClient();
++
++  return async () => {
++    queryClient.clear();
++    const user = await userManager.getUser();
++    if (user?.refresh_token) {
++      try {
++        await revokeRefreshToken(user.refresh_token);
++      } catch {
++        // A failed or timed-out revoke doesn't stop "Sign out": the stored User still goes, and /logout still ends
++        // Cognito's session.
++      }
++    }
++    await userManager.removeUser();
++    goToCognitoLogout();
++  };
++};
+diff --git a/frontend/src/auth/user-manager.ts b/frontend/src/auth/user-manager.ts
+index 785e76e..8676190 100644
+--- a/frontend/src/auth/user-manager.ts
++++ b/frontend/src/auth/user-manager.ts
+@@ -7,14 +7,15 @@ const readCognitoSetting = (name: string, value: string | undefined) => {
+   return value;
+ };
+ 
+-const cognitoDomain = readCognitoSetting("VITE_COGNITO_DOMAIN", import.meta.env.VITE_COGNITO_DOMAIN);
++export const cognitoDomain = readCognitoSetting("VITE_COGNITO_DOMAIN", import.meta.env.VITE_COGNITO_DOMAIN);
++export const cognitoClientId = readCognitoSetting("VITE_COGNITO_CLIENT_ID", import.meta.env.VITE_COGNITO_CLIENT_ID);
+ 
+ // The one UserManager of oidc-client-ts. <AuthProvider> runs the sign-in with it, and apiClient reads the access token
+ // from it.
+ export const userManager = new UserManager({
+   // The library builds the stored User's localStorage key from the authority and the client ID.
+   authority: cognitoDomain,
+-  client_id: readCognitoSetting("VITE_COGNITO_CLIENT_ID", import.meta.env.VITE_COGNITO_CLIENT_ID),
++  client_id: cognitoClientId,
+   redirect_uri: `${window.location.origin}/auth/callback`,
+   scope: "openid email profile",
+   // Cognito's endpoints on its domain, given here so that the library never sends a discovery request.
+diff --git a/frontend/src/components/PageLayout/PageLayout.module.scss b/frontend/src/components/PageLayout/PageLayout.module.scss
+index 6d33149..3c8c68e 100644
+--- a/frontend/src/components/PageLayout/PageLayout.module.scss
++++ b/frontend/src/components/PageLayout/PageLayout.module.scss
+@@ -58,6 +58,16 @@
+   }
+ }
+ 
++.headerActions {
++  display: flex;
++  align-items: center;
++  gap: mantine.rem(20);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    gap: mantine.rem(24);
++  }
++}
++
+ // The design draws "TODO" as an image: 162.6 × 30.1px on desktop, 108.1 × 20px on mobile. Josefin Sans Bold's
+ // glyph metrics put that at 40px text with 15px letter spacing, and 26.6px text with 10px.
+ .title {
+diff --git a/frontend/src/components/PageLayout/PageLayout.tsx b/frontend/src/components/PageLayout/PageLayout.tsx
+index 8363390..8e554e5 100644
+--- a/frontend/src/components/PageLayout/PageLayout.tsx
++++ b/frontend/src/components/PageLayout/PageLayout.tsx
+@@ -10,17 +10,22 @@ export interface PageLayoutProps {
+   children: ReactNode;
+   // Extra classes for the column, for a Page whose design spaces it differently.
+   className?: string | undefined;
++  // Controls that go before the theme toggle, on a Page whose design has more in the header.
++  headerActions?: ReactNode;
+ }
+ 
+ // What every Page shares: the light or dark background image, the "TODO" header with the theme toggle, and the
+ // design's column width. The Page's own content goes below the header.
+-export const PageLayout: FC<PageLayoutProps> = ({ children, className }) => (
++export const PageLayout: FC<PageLayoutProps> = ({ children, className, headerActions }) => (
+   <div className={classes.page}>
+     <div className={classes.background} />
+     <Container component="main" className={className ? `${classes.main} ${className}` : classes.main}>
+       <Group component="header" justify="space-between" wrap="nowrap" className={classes.header}>
+         <Title order={1} className={classes.title}>TODO</Title>
+-        <ThemeToggle />
++        <div className={classes.headerActions}>
++          {headerActions}
++          <ThemeToggle />
++        </div>
+       </Group>
+       {children}
+     </Container>
+diff --git a/frontend/src/components/SignOutButton/SignOutButton.module.scss b/frontend/src/components/SignOutButton/SignOutButton.module.scss
+new file mode 100644
+index 0000000..79ea4ab
+--- /dev/null
++++ b/frontend/src/components/SignOutButton/SignOutButton.module.scss
+@@ -0,0 +1,34 @@
++// Sizes from the "Todos · signed in" artboards (docs/planning/google-login/design/DESIGN.md): the phone layout below
++// `sm`, the desktop layout from `sm` up.
++
++// The negative margin keeps the 12px hit padding out of the header's layout.
++.button {
++  margin: mantine.rem(-12);
++  padding: mantine.rem(12);
++  color: var(--mantine-color-white);
++  font-size: mantine.rem(12);
++  font-weight: 700;
++  letter-spacing: -0.25px;
++  line-height: 1;
++  text-underline-offset: mantine.rem(4);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    font-size: mantine.rem(14);
++  }
++
++  @include mantine.hover {
++    text-decoration: underline;
++  }
++
++  &:focus-visible {
++    border-radius: mantine.rem(5);
++    outline: 2px solid var(--mantine-color-white);
++    outline-offset: 2px;
++  }
++}
++
++// Centers the text on its capitals, as the theme's `buttonLabel` does for Mantine's Button.
++.label {
++  display: block;
++  text-box: trim-both cap alphabetic;
++}
+diff --git a/frontend/src/components/SignOutButton/SignOutButton.tsx b/frontend/src/components/SignOutButton/SignOutButton.tsx
+new file mode 100644
+index 0000000..9c01b04
+--- /dev/null
++++ b/frontend/src/components/SignOutButton/SignOutButton.tsx
+@@ -0,0 +1,16 @@
++import { UnstyledButton } from "@mantine/core";
++import type { FC } from "react";
++
++import { useSignOut } from "@/auth";
++
++import classes from "./SignOutButton.module.scss";
++
++export const SignOutButton: FC = () => {
++  const signOut = useSignOut();
++
++  return (
++    <UnstyledButton className={classes.button} onClick={() => void signOut()}>
++      <span className={classes.label}>Sign out</span>
++    </UnstyledButton>
++  );
++};
+diff --git a/frontend/src/components/UserAvatar/UserAvatar.module.scss b/frontend/src/components/UserAvatar/UserAvatar.module.scss
+new file mode 100644
+index 0000000..b2cfe67
+--- /dev/null
++++ b/frontend/src/components/UserAvatar/UserAvatar.module.scss
+@@ -0,0 +1,25 @@
++// Sizes from the "Todos · signed in" artboards (docs/planning/google-login/design/DESIGN.md): the phone layout below
++// `sm`, the desktop layout from `sm` up.
++
++// The card color, the theme's text color and a 2px white ring, in place of Mantine's gray.
++.avatar {
++  --avatar-size: #{mantine.rem(26)};
++  --avatar-placeholder-fz: #{mantine.rem(12)};
++  --avatar-bg: var(--mantine-color-body);
++  --avatar-color: var(--mantine-color-text);
++
++  flex-shrink: 0;
++  box-shadow: 0 0 0 2px var(--mantine-color-white);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    --avatar-size: #{mantine.rem(32)};
++    --avatar-placeholder-fz: #{mantine.rem(14)};
++  }
++}
++
++// Centers the letter on its capital. Josefin Sans sits about 0.1em high in its line box (see the theme's
++// `buttonLabel`), and the trim doesn't apply inside Mantine's flex placeholder, so the letter gets its own block.
++.letter {
++  display: block;
++  text-box: trim-both cap alphabetic;
++}
+diff --git a/frontend/src/components/UserAvatar/UserAvatar.tsx b/frontend/src/components/UserAvatar/UserAvatar.tsx
+new file mode 100644
+index 0000000..6c64bbd
+--- /dev/null
++++ b/frontend/src/components/UserAvatar/UserAvatar.tsx
+@@ -0,0 +1,27 @@
++import { Avatar, Tooltip } from "@mantine/core";
++import type { FC } from "react";
++import { useAuth } from "react-oidc-context";
++
++import classes from "./UserAvatar.module.scss";
++
++export const UserAvatar: FC = () => {
++  const { user } = useAuth();
++  if (!user) {
++    return null;
++  }
++  const { email } = user.profile;
++  // An empty name, or a name of only spaces, counts as no name.
++  const name = user.profile.name?.trim() ? user.profile.name : undefined;
++  const shownName = name ?? email ?? "";
++  // A spread splits the text by Unicode code points, so an emoji stays whole. Indexing would split it in two.
++  const [firstCharacter = ""] = [...shownName.trim()];
++  const tooltip = name ? `${name} · ${email}` : email;
++
++  return (
++    <Tooltip label={tooltip}>
++      <Avatar role="img" aria-label={`Signed in as ${shownName}`} className={classes.avatar}>
++        <span className={classes.letter}>{firstCharacter.toUpperCase()}</span>
++      </Avatar>
++    </Tooltip>
++  );
++};
+diff --git a/frontend/src/components/index.ts b/frontend/src/components/index.ts
+index 4c9535c..96e37ec 100644
+--- a/frontend/src/components/index.ts
++++ b/frontend/src/components/index.ts
+@@ -3,7 +3,9 @@ export * from "./NewTodoInput/NewTodoInput";
+ export * from "./PageLayout/PageLayout";
+ export * from "./PageLoader/PageLoader";
+ export * from "./SignInRequired/SignInRequired";
++export * from "./SignOutButton/SignOutButton";
+ export * from "./ThemeToggle/ThemeToggle";
+ export * from "./TodoFilters/TodoFilters";
+ export * from "./TodoFooter/TodoFooter";
+ export * from "./TodoRow/TodoRow";
++export * from "./UserAvatar/UserAvatar";
+diff --git a/frontend/src/pages/Home/Home.module.scss b/frontend/src/pages/Home/Home.module.scss
+index b56614b..4256cdc 100644
+--- a/frontend/src/pages/Home/Home.module.scss
++++ b/frontend/src/pages/Home/Home.module.scss
+@@ -1,5 +1,15 @@
+ // The design's mobile layout below `sm`, its desktop layout from `sm` up.
+ 
++.signedInUser {
++  display: flex;
++  align-items: center;
++  gap: mantine.rem(12);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    gap: mantine.rem(16);
++  }
++}
++
+ // The gap between the input, the alerts and the list card.
+ .content {
+   gap: mantine.rem(16);
+diff --git a/frontend/src/pages/Home/Home.tsx b/frontend/src/pages/Home/Home.tsx
+index 7bfbe90..8ccf5b3 100644
+--- a/frontend/src/pages/Home/Home.tsx
++++ b/frontend/src/pages/Home/Home.tsx
+@@ -9,7 +9,15 @@ import {
+   useListTodos,
+   useSetTodoCompleted,
+ } from "@/api-hooks";
+-import { NewTodoInput, PageLayout, TodoFilters, TodoFooter, TodoRow } from "@/components";
++import {
++  NewTodoInput,
++  PageLayout,
++  SignOutButton,
++  TodoFilters,
++  TodoFooter,
++  TodoRow,
++  UserAvatar,
++} from "@/components";
+ import type { Todo, TodoFilter } from "@/types";
+ 
+ import classes from "./Home.module.scss";
+@@ -69,8 +77,16 @@ export const Home: FC = () => {
+     });
+   };
+ 
++  // The avatar and "Sign out" sit closer to each other than to the theme toggle.
++  const signedInUser = (
++    <div className={classes.signedInUser}>
++      <UserAvatar />
++      <SignOutButton />
++    </div>
++  );
++
+   return (
+-    <PageLayout>
++    <PageLayout headerActions={signedInUser}>
+       <Stack className={classes.content}>
+         <NewTodoInput onCreate={(title) => createTodo.mutateAsync({ title })} />
+         {isError && <Alert color="red">Could not load your todos.</Alert>}
+diff --git a/frontend/tests/pages/Home.test.tsx b/frontend/tests/pages/Home.test.tsx
+index f495ee7..edce274 100644
+--- a/frontend/tests/pages/Home.test.tsx
++++ b/frontend/tests/pages/Home.test.tsx
+@@ -1,7 +1,9 @@
+ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+ import { screen } from "@testing-library/react";
++import { AuthProvider } from "react-oidc-context";
+ import { describe, expect, it, vi } from "vitest";
+ 
++import { userManager } from "@/auth";
+ import { Home } from "@/pages/Home/Home";
+ 
+ import { render } from "../test-utils/render";
+@@ -15,7 +17,10 @@ describe("Home", () => {
+   it("doesn't show the Restore Demo Todos link", () => {
+     render(
+       <QueryClientProvider client={new QueryClient()}>
+-        <Home />
++        {/* The header's avatar reads the stored User, as under main.tsx's AuthProvider. */}
++        <AuthProvider userManager={userManager}>
++          <Home />
++        </AuthProvider>
+       </QueryClientProvider>,
+     );
+ 

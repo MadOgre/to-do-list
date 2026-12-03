@@ -233,6 +233,8 @@ to-do-list/
 │   │   │   │                       automatic renewal, and the stored User in localStorage
 │   │   │   ├── use-sign-in-status.ts   useSignInStatus: loading, signed in or signed out. It renews an
 │   │   │   │                           expired access token with the refresh token first
+│   │   │   ├── use-sign-out.ts     useSignOut: clears the query cache, revokes the refresh token (5
+│   │   │   │                       seconds at most), deletes the stored User and goes to Cognito's /logout
 │   │   │   └── index.ts        barrel for the sign-in
 │   │   ├── components/     the Shared Components, one folder each: <Name>/<Name>.tsx and its scoped
 │   │   │   │               styles in <Name>/<Name>.module.scss
@@ -241,17 +243,21 @@ to-do-list/
 │   │   │   ├── NewTodoInput/   "Create a new todo…" with a decorative circle. On Enter it creates the
 │   │   │   │                   trimmed, non-empty title, and clears once the create succeeds
 │   │   │   ├── PageLayout/     what every Page shares: the background image for the color scheme and
-│   │   │   │                   layout, the "TODO" header with the theme toggle, and the column width
+│   │   │   │                   layout, the "TODO" header with the theme toggle, and the column width.
+│   │   │   │                   A Page can put more controls before the theme toggle
 │   │   │   ├── PageLoader/     the PageLayout with a Loader where the card goes, while the sign-in
 │   │   │   │                   library loads the stored User
 │   │   │   ├── SignInRequired/ shows its children to a signed-in person, and sends a signed-out
 │   │   │   │                   person to /sign-in, with the text when the session ended
+│   │   │   ├── SignOutButton/  the header's "Sign out" text button on the to-do screen
 │   │   │   ├── ThemeToggle/    a moon in light and a sun in dark, switching the color scheme
 │   │   │   ├── TodoRow/        a round check in a clickable gutter, and the title, struck through when
 │   │   │   │                   Completed
 │   │   │   ├── TodoFilters/    the All, Active and Completed filters, with the selected one in blue
 │   │   │   ├── TodoFooter/     the card's footer: the "items left" count, the filters (from the small
 │   │   │   │                   breakpoint up) and Clear Completed
+│   │   │   ├── UserAvatar/     the signed-in User's first letter in a circle, with the name and the
+│   │   │   │                   email in its tooltip
 │   │   │   └── index.ts        barrel for the Shared Components
 │   │   ├── images/
 │   │   │   ├── bg-{mobile,desktop}-{light,dark}.jpg   the design's header backgrounds, one per color
@@ -500,10 +506,13 @@ to-do-list/
 │   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
 │   │                       every Todo through the API, and it gives createTodo (Active or Completed).
 │   │                       Each test starts with a stored User in localStorage, unless it sets
-│   │                       signedIn: false. accessTokenExpiresIn sets the access token's expiry
+│   │                       signedIn: false. accessTokenExpiresIn sets the access token's expiry,
+│   │                       and userProfile the name and the email in the stored User's profile
 │   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
 │   └── tests/
 │       ├── access-token.spec.ts   each todos request carries the stored User's access token
+│       ├── avatar.spec.ts   the avatar: the first letter of the name or the email, its accessible
+│       │                    name and its tooltip, a blank name, and an emoji
 │       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
 │       │                                       reload) and deleting them (the dialogs, Clear Completed)
 │       ├── continue-with-google.spec.ts   "Continue with Google" and the callback: the trip to Cognito,
@@ -526,6 +535,8 @@ to-do-list/
 │       ├── sign-in-page.spec.ts   the Sign-in Page: a signed-out person on / goes there, an unknown
 │       │                          address needs no sign-in, a signed-in person goes on to /, and a
 │       │                          new User's empty list
+│       ├── sign-out.spec.ts   "Sign out": the revoke request, the trip to /logout and back to the
+│       │                      Sign-in Page, a failed or hanging revoke, and / after signing out
 │       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
 │       │                           with two tabs against the real API
 │       ├── stay-signed-in.spec.ts   a reload and a new tab stay signed in, and an expired access token

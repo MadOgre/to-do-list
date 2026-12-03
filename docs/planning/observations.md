@@ -19,3 +19,8 @@ Why deferred: `bin/upload-frontend.sh` writes the `git describe` value into `ver
 Found: 04-the-sign-in-page-guards-the-to-do-screen @ 942eaea
 Axis: standards
 Why deferred: the main chunk is 736 kB minified and 224 kB gzipped, and the app's own code is only 13.5 kB of it. Three libraries have lighter options: `zod` (83.5 kB, `zod/mini`), `axios` (50.4 kB, the built-in `fetch`) and `react-router` (91.1 kB). Each change is its own piece of work, outside the google-login feature.
+
+## `privacy-policy.spec.ts` timed out once, with no known cause
+Found: 08-the-avatar-and-sign-out @ 460d26a
+Axis: spec
+Why deferred: "links back to the to-do screen" timed out after 30 seconds, while the fixture's `GET /api/todos` didn't answer. The test then passed in 3 full runs. Two possible causes, not checked: DynamoDB Local stalled (the client in `api/src/database/dynamodb-client-config.ts` sets no request timeout), or a dev-server watcher restarted during the run.

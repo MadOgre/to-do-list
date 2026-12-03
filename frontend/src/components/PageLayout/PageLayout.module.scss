@@ -58,6 +58,16 @@
   }
 }
 
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: mantine.rem(20);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    gap: mantine.rem(24);
+  }
+}
+
 // The design draws "TODO" as an image: 162.6 × 30.1px on desktop, 108.1 × 20px on mobile. Josefin Sans Bold's
 // glyph metrics put that at 40px text with 15px letter spacing, and 26.6px text with 10px.
 .title {

@@ -11,7 +11,7 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
 - `reuseExistingServer: false`: a running `pnpm dev` stops the run before the reset, so the tests never write to the developer's Todos.
 - `check-ports-free.ts`: a server on port 9000, 3000 or 8000 stops the run before the reset. It stops a `pnpm dev` that is still starting, or whose API is down: that one answers `/api/todos` with a 502, which `reuseExistingServer` lets through.
 - The automatic fixture in `fixtures.ts` deletes every Todo through the API before each test. `createTodo` creates a Todo through the API, Active or Completed.
-- Each test's browser starts with a stored User in `localStorage` (the `storageState` fixture in `fixtures.ts`), so it is signed in as `e2e-user`. A test of the Sign-in Page sets `test.use({ signedIn: false })`. `accessTokenExpiresIn` sets the token's expiry in seconds, negative for an expired one. No request reaches Cognito: a test answers one with `page.route` on `FAKE_COGNITO_DOMAIN`.
+- Each test's browser starts with a stored User in `localStorage` (the `storageState` fixture in `fixtures.ts`), so it is signed in as `e2e-user`. A test of the Sign-in Page sets `test.use({ signedIn: false })`. `accessTokenExpiresIn` sets the token's expiry in seconds, negative for an expired one. `userProfile` sets the name and the email that the avatar shows. No request reaches Cognito: a test answers one with `page.route` on `FAKE_COGNITO_DOMAIN`.
 
 ## Where to find
 
@@ -21,7 +21,7 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
 | The `--video` flag, which Playwright's command line lacks | `run-tests.ts` |
 | The check that the ports are free before the run | `check-ports-free.ts` |
 | Set up a test's Todos | `fixtures.ts` (`createTodo`) |
-| Start signed out, or with an expired access token | `fixtures.ts` (`signedIn`, `accessTokenExpiresIn`) |
+| Start signed out, with an expired access token, or with another name and email | `fixtures.ts` (`signedIn`, `accessTokenExpiresIn`, `userProfile`) |
 | Add a test | `tests/<group>.spec.ts`, one `test.describe` per file, with `test` and `expect` from `../fixtures.ts` |
 | The one-time WebKit setup | `docs/local-development.md`, "End-to-end tests" |
 
