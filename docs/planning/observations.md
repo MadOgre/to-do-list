@@ -26,6 +26,6 @@ Axis: spec
 Why deferred: "links back to the to-do screen" timed out after 30 seconds, while the fixture's `GET /api/todos` didn't answer. The test then passed in 3 full runs. Two possible causes, not checked: DynamoDB Local stalled (the client in `api/src/database/dynamodb-client-config.ts` sets no request timeout), or a dev-server watcher restarted during the run.
 
 ## The renewal after 65 minutes isn't checked by hand yet
-Found: 09-cognito-and-the-jwt-authorizer-in-aws @ 017b613
+Found: 09-cognito-and-the-jwt-authorizer-in-aws @ 966bd05
 Axis: spec
 Why deferred: rule 6's manual check needs the to-do screen open for 65 minutes, then a new Todo that saves with no sign-in. The developer chose to assume that the renewal works, and to check it at a later chance. The e2e tests cover the renewal only with a fake token.
