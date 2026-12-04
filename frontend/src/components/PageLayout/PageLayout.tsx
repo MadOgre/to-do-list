@@ -1,9 +1,7 @@
 import { Container, Group, Title } from "@mantine/core";
 import type { FC, ReactNode } from "react";
 
-// From its own file, not the `@/components` barrel, which re-exports this file too.
-import { ThemeToggle } from "@/components/ThemeToggle/ThemeToggle";
-
+import { ThemeToggle } from "../ThemeToggle/ThemeToggle";
 import classes from "./PageLayout.module.scss";
 
 export interface PageLayoutProps {

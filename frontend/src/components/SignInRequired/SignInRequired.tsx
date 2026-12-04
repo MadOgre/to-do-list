@@ -2,9 +2,9 @@ import type { FC, ReactNode } from "react";
 import { Navigate } from "react-router";
 
 import { useSessionEnded, useSignInStatus } from "@/auth";
-// From its own file, not the `@/components` barrel, which re-exports this file too.
-import { PageLoader } from "@/components/PageLoader/PageLoader";
 import type { SignInPageState } from "@/types";
+
+import { PageLoader } from "../PageLoader/PageLoader";
 
 export interface SignInRequiredProps {
   children: ReactNode;
