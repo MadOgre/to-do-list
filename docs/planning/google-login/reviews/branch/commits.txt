@@ -1,0 +1,19 @@
+6f929a4 Forward mail for admin@todos.msemko.com to the developer's own address through SES
+a8650b5 Record that AWS refused the CloudFront Free plan, and leave the WAF web ACL out of the feature
+6b2e36f Replace the Staging Password with a noindex header on Staging
+4ddb2c5 Close ticket 09 and move its Staging checks to ticket 10
+494ec3e Record what ticket 09 still waits for
+c1dd5de Name ticket 09's current commit in the observations and the ticket notes
+ce5fe17 Rerun only a flaky test and stop for a missing AWS sign-in
+966bd05 Add Cognito with Google sign-in and API Gateway's JWT authorizer in AWS
+2d8661f Show the signed-in User's avatar and "Sign out" on the to-do screen
+bf23b5b End the session on a failed renewal or a 401, and show "Your session ended"
+ee53e92 Add the Privacy Policy Page at /privacy and link it from the Sign-in Page
+bb9a18f Record the ruling on which e2e tests a builder runs
+e5fc454 Sign in with "Continue with Google" and handle the return at /auth/callback
+0252947 Guard the to-do screen with the Sign-in Page
+9ddfe35 Write the Seed under SEED_OWNER_ID and delete only its Todos in Seed Staging
+b9601df Use the access token's sub as the Owner in every Route Handler
+7aa8c10 Add the dev server's token step and the DEV_AUTH=e2e setting
+599e9cd Disable the Figma plugin in the project settings
+fb33b22 Add planning docs for google-login

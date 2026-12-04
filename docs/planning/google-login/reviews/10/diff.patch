@@ -1,0 +1,945 @@
+diff --git a/GLOSSARY.md b/GLOSSARY.md
+index 049f476..755e48b 100644
+--- a/GLOSSARY.md
++++ b/GLOSSARY.md
+@@ -99,17 +99,13 @@ One complete copy of the app in AWS, with its own frontend, API and todos table,
+ _Avoid_: stage, deployment, site
+ 
+ **Staging**:
+-The Environment for trying the app online before production. Only people who know the Staging Password can open it.
++The Environment for trying the app online before production. Anyone can open its Sign-in Page, but only the Google accounts on the Staging Google project's test list can sign in. Search engines stay out.
+ _Avoid_: dev, test, preview
+ 
+ **Production**:
+-The Environment that people use for real, at `todos.msemko.com`. Anyone can open it, with no password.
++The Environment that people use for real, at `todos.msemko.com`. Anyone with a Google account can sign in.
+ _Avoid_: live, release
+ 
+-**Staging Password**:
+-The one shared password that Staging asks for before it shows anything. It keeps random people out, and it isn't a User's login.
+-_Avoid_: login, credentials
+-
+ ## Delivery
+ 
+ **PR Checks**:
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 83e8a47..836765f 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -184,7 +184,7 @@ Try every change against the deployed Staging too (`pnpm deploy:staging`) before
+ 
+ ## Deploying Staging
+ 
+-Staging is the app in AWS, at `https://todos-staging.msemko.com`, behind the Staging Password. Its CloudFront URL, `https://d214kmg6sg3gm9.cloudfront.net`, works too. Its Terraform is in `infra/envs/staging/`. To deploy it, sign in with `aws login`, then run from the repo root:
++Staging is the app in AWS, at `https://todos-staging.msemko.com`, behind the sign-in: only the Google accounts on the Staging Google project's test list can sign in. Every response has the header `x-robots-tag: noindex`, so search engines stay out. Its CloudFront URL, `https://d214kmg6sg3gm9.cloudfront.net`, works too. Its Terraform is in `infra/envs/staging/`. To deploy it, sign in with `aws login`, then run from the repo root:
+ 
+ ```sh
+ pnpm deploy:staging
+@@ -199,21 +199,7 @@ The deploy runs four steps, and a failed step stops every later step:
+ 
+ If the upload or the invalidation fails, run `pnpm deploy:staging` again. Terraform shows "No changes", and the script copies no file in `assets/` that the bucket already has. It uploads `index.html` and the other files outside `assets/` again, because the build wrote them again, and it clears the saved copies again.
+ 
+-`terraform -chdir=infra/envs/staging output` prints the site URL, the API's URL, Cognito's domain and client ID, the bucket's name, the distribution's ID and the KeyValueStore's ARN.
+-
+-### The Staging Password
+-
+-The CloudFront Function reads the Staging Password from a CloudFront KeyValueStore, under the key `password`. Terraform creates the store empty and never reads or writes the password, so the password isn't in git or in the Terraform state. While the store is empty, nobody gets in.
+-
+-To put the password in, or to change it, run these commands from the repo root, after `aws login`. The first line reads the store's ARN from Terraform. The second gets the store's ETag, which the change needs. The third puts the key `password`:
+-
+-```sh
+-kvs_arn="$(terraform -chdir=infra/envs/staging output -raw password_store_arn)"
+-etag="$(aws cloudfront-keyvaluestore describe-key-value-store --kvs-arn "$kvs_arn" --query ETag --output text)"
+-aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs_arn" --key password --value '<the password>' --if-match "$etag"
+-```
+-
+-A change takes effect within seconds, with no deploy. An open tab then shows the browser's sign-in box again. The sign-in box accepts any user name, or none.
++`terraform -chdir=infra/envs/staging output` prints the site URL, the API's URL, Cognito's domain and client ID, the bucket's name and the distribution's ID.
+ 
+ ## Deploying Production
+ 
+diff --git a/docs/planning/google-login/tickets/10-staging-without-the-password-with-noindex.md b/docs/planning/google-login/tickets/10-staging-without-the-password-with-noindex.md
+index 143f8b7..8eee22e 100644
+--- a/docs/planning/google-login/tickets/10-staging-without-the-password-with-noindex.md
++++ b/docs/planning/google-login/tickets/10-staging-without-the-password-with-noindex.md
+@@ -1,6 +1,6 @@
+ # 10 - Staging without the password, with `noindex`
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** 09
+ **Model:** opus
+ **Skills:** `tdd` for the test-first loop at the viewer response function
+@@ -35,7 +35,8 @@ Seam 5: the viewer response function, with a vitest test like `infra/tests/cloud
+ 
+ ### Rule 19: Staging's `noindex` header and no password
+ 
+-- [ ] **The function**: given Staging's viewer response function gets a response with status `200` and the header `content-type: text/html`; then the response keeps its status and its headers, and gets `x-robots-tag: noindex`.
++- [x] **The function**: given Staging's viewer response function gets a response with status `200` and the header `content-type: text/html`; then the response keeps its status and its headers, and gets `x-robots-tag: noindex`.
++  Test: `infra/tests/cloudfront-noindex.test.ts::Staging's CloudFront Function on the viewer response > adds x-robots-tag: noindex to a page, and keeps its status and its headers`
+ 
+ ## Acceptance criteria
+ 
+@@ -52,4 +53,4 @@ Seam 5: the viewer response function, with a vitest test like `infra/tests/cloud
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++- Base: 4ddb2c5949f9c8a82ddc54e25d077b74c335dea1
+diff --git a/docs/structure.md b/docs/structure.md
+index 63dbe2e..116b4f0 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -134,8 +134,9 @@ to-do-list/
+ │   │   ├── 0003-e2e-tests-against-the-real-api.md   the e2e tests drive the real frontend, API and
+ │   │                                                DynamoDB Local, in their own table, tdl-e2e-todos
+ │   │   ├── 0004-staging-password-in-cloudfront-keyvaluestore.md   a CloudFront Function checks the
+-│   │                                                              Staging Password, which lives in a
+-│   │                                                              CloudFront KeyValueStore
++│   │   │                                                          Staging Password, which lives in a
++│   │   │                                                          CloudFront KeyValueStore; superseded
++│   │   │                                                          by ADR 0013
+ │   │   ├── 0005-private-bucket-behind-one-cloudfront-url.md   a private bucket that only CloudFront
+ │   │                                                          reads, with the site and the API on
+ │   │                                                          one CloudFront URL
+@@ -597,9 +598,10 @@ to-do-list/
+     │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
+     │   │                   real temporary git repo with a local origin: each refusal's message and exit
+     │   │                   code, and the guard's place in the package.json scripts
+-    │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
+-    │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
+-    │                       it, and a stand-in KeyValueStore
++    │   ├── cloudfront-site-gate.test.ts   the viewer request function's path rewrites, run in a
++    │   │                   Node vm sandbox
++    │   └── cloudfront-noindex.test.ts   the viewer response function's noindex header, run in a Node
++    │                       vm sandbox
+     │
+     ├── bootstrap/          the S3 bucket that holds the other configurations' state
+     │   ├── main.tf                 state kept in a local file, which git ignores
+@@ -623,8 +625,7 @@ to-do-list/
+     │       │               snake_case, the request ID as correlation_id) and a request limit of 10 per
+     │       │               second (burst 20); the permission that lets API Gateway call the
+     │       │               function; and the site: a private bucket, one CloudFront distribution and
+-    │       │               the CloudFront Function, with its KeyValueStore when the password check is
+-    │       │               on; and, when an environment sets a domain, its certificate and its
++    │       │               its CloudFront Functions; and, when an environment sets a domain, its certificate and its
+     │       │               records in an existing Route 53 zone; and the sign-in: a Cognito user
+     │       │               pool with Google as its only identity provider, its app client and its
+     │       │               domain auth.<domain>, and the JWT authorizer on every route
+@@ -635,16 +636,15 @@ to-do-list/
+     │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
+     │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
+     │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
+-    │       │                       response); the CloudFront Function, made from
+-    │       │                       cloudfront-site-gate.js on the viewer request; and
+-    │       │                       the empty KeyValueStore for the Staging Password, only when
+-    │       │                       basic_auth_enabled is on
+-    │       ├── cloudfront-site-gate.js   the CloudFront Function (cloudfront-js-2.0), which runs in
+-    │       │                       CloudFront, not in Lambda: when basic_auth_enabled is on, answers 401
+-    │       │                       without the Staging Password from the KeyValueStore; then sends a page
+-    │       │                       path without a file extension to /index.html, and passes /api/ paths
+-    │       │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled}
+-    │       │                       with templatefile()
++    │       │                       response); the viewer request function, made from
++    │       │                       cloudfront-site-gate.js; and the viewer response function, made
++    │       │                       from cloudfront-noindex.js, only when noindex_enabled is on
++    │       ├── cloudfront-site-gate.js   the viewer request function (cloudfront-js-2.0), which runs in
++    │       │                       CloudFront, not in Lambda: sends a page path without a file
++    │       │                       extension to /index.html, and passes /api/ paths and file paths on
++    │       │                       unchanged
++    │       ├── cloudfront-noindex.js   the viewer response function (cloudfront-js-2.0), only on
++    │       │                       Staging: adds x-robots-tag: noindex to every response
+     │       ├── cognito.tf          the sign-in: the user pool tdl-<environment>-users (no self sign-up,
+     │       │                       deletion protection from the variable), the Google identity provider (the
+     │       │                       client ID from the variable, the client secret from Parameter Store, the
+@@ -655,8 +655,8 @@ to-do-list/
+     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
+     │       │                       its DNS validation record and the alias record to the distribution,
+     │       │                       in the existing zone, which Terraform only looks up
+-    │       ├── variables.tf        the module's inputs: environment, basic_auth_enabled (the
+-    │       │                       password check and its KeyValueStore, on by default), domain (none
++    │       ├── variables.tf        the module's inputs: environment, noindex_enabled (the
++    │       │                       viewer response function, off by default), domain (none
+     │       │                       by default), site_distribution_tags, and the todos table's
+     │       │                       deletion_protection_enabled and point_in_time_recovery_enabled
+     │       │                       (both off by default), google_client_id,
+@@ -665,27 +665,25 @@ to-do-list/
+     │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
+     │                               otherwise the CloudFront URL), cognito_domain and
+     │                               cognito_client_id (for the React front end's build),
+-    │                               site_bucket_name, site_distribution_id and password_store_arn
+-    │                               (null when there is no KeyValueStore)
++    │                               site_bucket_name and site_distribution_id
+     │
+     └── envs/               one folder per environment, using the app module once
+-        ├── prod/           Production, open to everyone with no password
++        ├── prod/           Production, open to everyone, with no noindex header
+         │   ├── main.tf             state kept in S3, under envs/prod/terraform.tfstate; the tags
+         │   │                       project = to-do-list and environment = prod on every resource;
+-        │   │                       basic_auth_enabled = false; the domain todos.msemko.com in the
++        │   │                       the domain todos.msemko.com in the
+         │   │                       zone msemko.com; the todos table's deletion protection and
+         │   │                       point-in-time recovery on; the Production Google client ID; the
+         │   │                       user pool's deletion protection on; outputs the site's and the
+         │   │                       API's URLs, and what bin/build-frontend.sh and
+         │   │                       bin/upload-frontend.sh read
+         │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
+-        └── staging/        the staging environment, behind the Staging Password
++        └── staging/        the staging environment, behind the sign-in, with the noindex header
+             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
+             │                       project = to-do-list and environment = staging on every resource;
+-            │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
++            │                       noindex_enabled = true; the domain todos-staging.msemko.com in the
+             │                       zone msemko.com; the Staging Google client ID; the sign-in from
+             │                       localhost:9000 allowed; outputs the site's and the API's URLs,
+-            │                       and what bin/build-frontend.sh, bin/upload-frontend.sh and the
+-            │                       password commands read
++            │                       and what bin/build-frontend.sh and bin/upload-frontend.sh read
+             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
+ ```
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index 4bde6b6..2b02d4f 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -2,15 +2,15 @@
+ 
+ A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
+ 
+-`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
++`infra/` is also the workspace package `@to-do-list/infra`, which runs the two CloudFront Functions' tests (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
+ 
+ | Folder | Holds | State |
+ | --- | --- | --- |
+ | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
+ | `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
+ | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
+-| `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on and the sign-in from `localhost:9000` allowed, and sets the tags | S3, `envs/staging/terraform.tfstate` |
+-| `envs/prod/` | Production: uses `modules/app` once, with the password check off, the table's deletion protection and point-in-time recovery on, and the user pool's deletion protection on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
++| `envs/staging/` | The staging environment: uses `modules/app` once, with the `noindex` header on and the sign-in from `localhost:9000` allowed, and sets the tags | S3, `envs/staging/terraform.tfstate` |
++| `envs/prod/` | Production: uses `modules/app` once, with no `noindex` header, the table's deletion protection and point-in-time recovery on, and the user pool's deletion protection on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
+ 
+ ## Where to find, in `modules/app/`
+ 
+@@ -29,11 +29,12 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The site bucket, which holds the built frontend, and its public access block | `aws_s3_bucket.site`, `aws_s3_bucket_public_access_block.site` in `site.tf` |
+ | Who can read the site bucket (only the distribution, through Origin Access Control) | `aws_s3_bucket_policy.site`, `aws_cloudfront_origin_access_control.site` in `site.tf` |
+ | The distribution: its origin, cache policy, viewer protocol policy and price class | `aws_cloudfront_distribution.site` in `site.tf` |
+-| The `/api/*` behavior (the API as a second origin, no caching, the same function) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
+-| The CloudFront Function: its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
+-| The CloudFront Function's code (the Staging Password check and the path rewrites) | `cloudfront-site-gate.js` in `modules/app/`; its test is `tests/cloudfront-site-gate.test.ts` |
+-| The KeyValueStore that holds the Staging Password (only when `basic_auth_enabled` is on) | `aws_cloudfront_key_value_store.password` in `site.tf` |
+-| The password check, and its KeyValueStore, on or off | `variable "basic_auth_enabled"` in `variables.tf` |
++| The `/api/*` behavior (the API as a second origin, no caching, the same two functions) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
++| The viewer request function, on every request in every Environment: its runtime | `aws_cloudfront_function.viewer_request` in `site.tf` |
++| The viewer request function's code (the path rewrites to `index.html`) | `cloudfront-site-gate.js` in `modules/app/`; its test is `tests/cloudfront-site-gate.test.ts` |
++| The viewer response function, on every response, only where `noindex_enabled` is on (Staging): its runtime | `aws_cloudfront_function.viewer_response` in `site.tf` |
++| The viewer response function's code (adds `x-robots-tag: noindex`) | `cloudfront-noindex.js` in `modules/app/`; its test is `tests/cloudfront-noindex.test.ts` |
++| The `noindex` header on or off | `variable "noindex_enabled"` in `variables.tf`, set in `envs/staging/main.tf` |
+ | The site's own domain and its Route 53 zone | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` and `envs/prod/main.tf` |
+ | The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
+ | The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |
+diff --git a/infra/account/main.tf b/infra/account/main.tf
+index e286b0e..2d158ef 100644
+--- a/infra/account/main.tf
++++ b/infra/account/main.tf
+@@ -84,7 +84,7 @@ locals {
+ 
+   # The services that Terraform and bin/upload-frontend.sh use, and IAM only on the app's roles (tdl-*). The policy
+   # stops mistakes; the trust policy is the main protection. A new kind of resource in infra/modules/app/ needs its
+-  # service here first. cloudfront-keyvaluestore stays out, so a role can't read the Staging Password (ADR 0004).
++  # service here first.
+   deploy_policy = jsonencode({
+     Version = "2012-10-17"
+     Statement = [
+diff --git a/infra/envs/prod/main.tf b/infra/envs/prod/main.tf
+index 7a2855c..dfc45df 100644
+--- a/infra/envs/prod/main.tf
++++ b/infra/envs/prod/main.tf
+@@ -38,8 +38,7 @@ provider "aws" {
+ module "app" {
+   source = "../../modules/app"
+ 
+-  environment        = "prod"
+-  basic_auth_enabled = false
++  environment = "prod"
+   domain = {
+     name      = "todos.msemko.com"
+     zone_name = "msemko.com"
+diff --git a/infra/envs/staging/main.tf b/infra/envs/staging/main.tf
+index 38a4a92..872e8ad 100644
+--- a/infra/envs/staging/main.tf
++++ b/infra/envs/staging/main.tf
+@@ -1,4 +1,4 @@
+-# The staging environment: the app's module, deployed with the name staging, behind the Staging Password.
++# The staging environment: the app's module, deployed with the name staging, behind the sign-in (ADR 0013).
+ # Deploy it from the repo's root with `pnpm deploy:staging`.
+ 
+ terraform {
+@@ -38,8 +38,9 @@ provider "aws" {
+ module "app" {
+   source = "../../modules/app"
+ 
+-  environment        = "staging"
+-  basic_auth_enabled = true
++  environment = "staging"
++  # Search engines stay out of Staging.
++  noindex_enabled = true
+   domain = {
+     name      = "todos-staging.msemko.com"
+     zone_name = "msemko.com"
+@@ -81,8 +82,3 @@ output "site_bucket_name" {
+ output "site_distribution_id" {
+   value = module.app.site_distribution_id
+ }
+-
+-# The password commands in docs/local-development.md read this output.
+-output "password_store_arn" {
+-  value = module.app.password_store_arn
+-}
+diff --git a/infra/modules/app/cloudfront-noindex.js b/infra/modules/app/cloudfront-noindex.js
+new file mode 100644
+index 0000000..a5620e6
+--- /dev/null
++++ b/infra/modules/app/cloudfront-noindex.js
+@@ -0,0 +1,10 @@
++// The CloudFront Function on the viewer response, in the cloudfront-js-2.0 runtime, only on Staging's distribution. It
++// adds x-robots-tag: noindex to every response, so search engines stay out of Staging (ADR 0013). The Free plan forbids
++// a custom response headers policy (ADR 0016), so a function adds the header.
++
++// The runtime looks for a function declaration named handler, so this one can't be an arrow function.
++// eslint-disable-next-line func-style, @typescript-eslint/no-unused-vars
++function handler(event) {
++  event.response.headers["x-robots-tag"] = { value: "noindex" };
++  return event.response;
++}
+diff --git a/infra/modules/app/cloudfront-site-gate.js b/infra/modules/app/cloudfront-site-gate.js
+index 759d0f0..a47a736 100644
+--- a/infra/modules/app/cloudfront-site-gate.js
++++ b/infra/modules/app/cloudfront-site-gate.js
+@@ -1,81 +1,13 @@
+-// The CloudFront Function on the viewer request, in the cloudfront-js-2.0 runtime. Terraform reads this file with
+-// templatefile(), so write a dollar sign or a percent sign twice when an opening brace follows it.
++// The CloudFront Function on the viewer request, in the cloudfront-js-2.0 runtime. It sends page paths to index.html.
+ 
+-import cf from "cloudfront";
+-
+-// Terraform's templatefile() fills the placeholder with "true" or "false".
+-const basicAuthEnabled = "${basic_auth_enabled}" === "true";
+-
+-const hexDigits = "0123456789abcdef";
+-
+-// The runtime rejects syntax that its reference doesn't list, such as destructuring, a catch without a variable and an
+-// async arrow function. So the code reads properties one at a time, names every caught error and declares its async
+-// functions with the function keyword.
+-/* eslint prefer-destructuring: "off", @typescript-eslint/no-unused-vars: ["error", { "caughtErrors": "none" }] */
+-
+-// atob() gives one character for each byte, and the browser sends the credentials as UTF-8 bytes. decodeURIComponent()
+-// reads percent-encoded bytes as UTF-8, and throws on bytes that aren't valid UTF-8. The code uses only what the
+-// runtime's reference lists, so it uses codePointAt() and a lookup in place of charCodeAt() and toString(16).
+-const decodeUtf8 = (bytes) =>
+-  decodeURIComponent(
+-    bytes
+-      .split("")
+-      .map((byte) => {
+-        const code = byte.codePointAt(0);
+-        return "%" + hexDigits.charAt(Math.floor(code / 16)) + hexDigits.charAt(code % 16);
+-      })
+-      .join(""),
+-  );
+-
+-// eslint-disable-next-line func-style
+-async function hasStagingPassword(request) {
+-  const authorization = request.headers.authorization;
+-  if (authorization === undefined) {
+-    return false;
+-  }
+-  const authorizationParts = authorization.value.split(" ");
+-  const scheme = authorizationParts[0];
+-  const encodedCredentials = authorizationParts[1];
+-  if (scheme.toLowerCase() !== "basic" || encodedCredentials === undefined) {
+-    return false;
+-  }
+-  let credentials;
+-  try {
+-    credentials = decodeUtf8(atob(encodedCredentials));
+-  } catch (error) {
+-    return false;
+-  }
+-  // A user name can't hold a colon (RFC 7617), and a password can, so the first colon ends the user name.
+-  const colonIndex = credentials.indexOf(":");
+-  if (colonIndex === -1) {
+-    return false;
+-  }
+-  const password = credentials.slice(colonIndex + 1);
+-  // get() rejects when the store has no password key. A missing, empty or unreadable password lets nobody in.
+-  try {
+-    const storedPassword = await cf.kvs().get("password");
+-    return storedPassword !== "" && password === storedPassword;
+-  } catch (error) {
+-    return false;
+-  }
+-}
++// The runtime rejects syntax that its reference doesn't list, such as destructuring, so the code reads properties one at
++// a time.
++/* eslint prefer-destructuring: "off" */
+ 
+ // The runtime looks for a function declaration named handler, so this one can't be an arrow function.
+ // eslint-disable-next-line func-style, @typescript-eslint/no-unused-vars
+-async function handler(event) {
++function handler(event) {
+   const request = event.request;
+-  // The check comes before the /api/ branch, so the API needs the Staging Password too.
+-  if (basicAuthEnabled && !(await hasStagingPassword(request))) {
+-    return {
+-      statusCode: 401,
+-      statusDescription: "Unauthorized",
+-      headers: {
+-        "www-authenticate": { value: 'Basic realm="Staging"' },
+-        "content-type": { value: "text/plain; charset=utf-8" },
+-      },
+-      body: "Staging needs a password.",
+-    };
+-  }
+   if (request.uri.startsWith("/api/")) {
+     return request;
+   }
+diff --git a/infra/modules/app/outputs.tf b/infra/modules/app/outputs.tf
+index 853cab6..9037601 100644
+--- a/infra/modules/app/outputs.tf
++++ b/infra/modules/app/outputs.tf
+@@ -27,8 +27,3 @@ output "cognito_client_id" {
+   description = "The app client's ID, for VITE_COGNITO_CLIENT_ID"
+   value       = aws_cognito_user_pool_client.web.id
+ }
+-
+-output "password_store_arn" {
+-  description = "The KeyValueStore's ARN, for the AWS CLI commands that put the Staging Password in. Null when basic_auth_enabled is off, because then there is no store"
+-  value       = one(aws_cloudfront_key_value_store.password[*].arn)
+-}
+diff --git a/infra/modules/app/site.tf b/infra/modules/app/site.tf
+index 4b9a1e2..994d7ff 100644
+--- a/infra/modules/app/site.tf
++++ b/infra/modules/app/site.tf
+@@ -1,6 +1,6 @@
+ # The site: a private bucket with the built frontend, and one CloudFront distribution in front of it. A CloudFront
+-# Function on every request checks the Staging Password from a KeyValueStore when basic_auth_enabled is on, and sends
+-# page paths to index.html.
++# Function on every request sends page paths to index.html. When noindex_enabled is on, a second CloudFront Function on
++# every response adds x-robots-tag: noindex.
+ # pnpm deploy:staging uploads the frontend with bin/upload-frontend.sh, not with Terraform.
+ 
+ # AWS adds a random suffix after the prefix, because bucket names are global across every AWS account.
+@@ -50,27 +50,21 @@ resource "aws_s3_bucket_policy" "site" {
+   depends_on = [aws_s3_bucket_public_access_block.site]
+ }
+ 
+-# Holds the Staging Password under the key password. Terraform creates the store empty, and never writes or reads the
+-# password: the developer puts it in with the AWS CLI (docs/local-development.md).
+-# The store exists only where the password check is on, so basic_auth_enabled controls the check and its store together.
+-# Without the check, the function never reads a store, and an empty one has no purpose.
+-resource "aws_cloudfront_key_value_store" "password" {
+-  count = var.basic_auth_enabled ? 1 : 0
+-
+-  name    = "${local.prefix}-password"
+-  comment = "The Staging Password, under the key password"
+-}
+-
+ resource "aws_cloudfront_function" "viewer_request" {
+   name    = "${local.prefix}-viewer-request"
+   runtime = "cloudfront-js-2.0"
+   publish = true
+-  # The function's test fills the same placeholder the same way.
+-  code = templatefile("${path.module}/cloudfront-site-gate.js", {
+-    basic_auth_enabled = var.basic_auth_enabled
+-  })
+-  # The function calls cf.kvs() with no ID, so it reads the one store associated here, if any.
+-  key_value_store_associations = aws_cloudfront_key_value_store.password[*].arn
++  code    = file("${path.module}/cloudfront-site-gate.js")
++}
++
++# Only where noindex_enabled is on: Staging (ADR 0013).
++resource "aws_cloudfront_function" "viewer_response" {
++  count = var.noindex_enabled ? 1 : 0
++
++  name    = "${local.prefix}-viewer-response"
++  runtime = "cloudfront-js-2.0"
++  publish = true
++  code    = file("${path.module}/cloudfront-noindex.js")
+ }
+ 
+ data "aws_cloudfront_cache_policy" "caching_optimized" {
+@@ -116,21 +110,28 @@ resource "aws_cloudfront_distribution" "site" {
+   }
+ 
+   default_cache_behavior {
+-    target_origin_id = "site-bucket"
+-    allowed_methods  = ["GET", "HEAD"]
+-    cached_methods   = ["GET", "HEAD"]
+-    cache_policy_id  = data.aws_cloudfront_cache_policy.caching_optimized.id
+-    # CloudFront answers http:// with a 301 before the function runs, so the browser sends the Staging Password only
+-    # over HTTPS.
++    target_origin_id       = "site-bucket"
++    allowed_methods        = ["GET", "HEAD"]
++    cached_methods         = ["GET", "HEAD"]
++    cache_policy_id        = data.aws_cloudfront_cache_policy.caching_optimized.id
+     viewer_protocol_policy = "redirect-to-https"
+ 
+     function_association {
+       event_type   = "viewer-request"
+       function_arn = aws_cloudfront_function.viewer_request.arn
+     }
++
++    dynamic "function_association" {
++      for_each = aws_cloudfront_function.viewer_response
++      content {
++        event_type   = "viewer-response"
++        function_arn = function_association.value.arn
++      }
++    }
+   }
+ 
+-  # Every method, no caching. The same function runs here, so /api/* asks for the Staging Password too.
++  # Every method, no caching. The same two functions run here: the viewer request function passes /api/* on unchanged,
++  # and the viewer response function adds the noindex header to the API's responses too.
+   ordered_cache_behavior {
+     path_pattern             = "/api/*"
+     target_origin_id         = "api"
+@@ -144,6 +145,14 @@ resource "aws_cloudfront_distribution" "site" {
+       event_type   = "viewer-request"
+       function_arn = aws_cloudfront_function.viewer_request.arn
+     }
++
++    dynamic "function_association" {
++      for_each = aws_cloudfront_function.viewer_response
++      content {
++        event_type   = "viewer-response"
++        function_arn = function_association.value.arn
++      }
++    }
+   }
+ 
+   restrictions {
+diff --git a/infra/modules/app/variables.tf b/infra/modules/app/variables.tf
+index 6046c46..f52c8e9 100644
+--- a/infra/modules/app/variables.tf
++++ b/infra/modules/app/variables.tf
+@@ -3,10 +3,10 @@ variable "environment" {
+   description = "The environment's name, such as dev. It goes into every resource's name."
+ }
+ 
+-variable "basic_auth_enabled" {
++variable "noindex_enabled" {
+   type        = bool
+-  default     = true
+-  description = "Whether the CloudFront Function asks for the Staging Password, and whether the module creates the KeyValueStore that holds it. It never turns off the path rewrite."
++  default     = false
++  description = "Whether a second CloudFront Function adds x-robots-tag: noindex to every response, so that search engines stay out."
+ }
+ 
+ variable "domain" {
+diff --git a/infra/tests/cloudfront-noindex.test.ts b/infra/tests/cloudfront-noindex.test.ts
+new file mode 100644
+index 0000000..5f10501
+--- /dev/null
++++ b/infra/tests/cloudfront-noindex.test.ts
+@@ -0,0 +1,60 @@
++import { readFileSync } from "node:fs";
++import vm from "node:vm";
++import { describe, expect, it } from "vitest";
++
++interface ViewerResponse {
++  statusCode: number;
++  statusDescription: string;
++  headers: Record<string, { value: string }>;
++  cookies: Record<string, { value: string }>;
++}
++
++interface ViewerResponseEvent {
++  version: "1.0";
++  context: { eventType: "viewer-response" };
++  viewer: { ip: string };
++  request: { method: string; uri: string; querystring: object; headers: object; cookies: object };
++  response: ViewerResponse;
++}
++
++type ViewerResponseHandler = (event: ViewerResponseEvent) => ViewerResponse;
++
++const functionSource = readFileSync(new URL("../modules/app/cloudfront-noindex.js", import.meta.url), "utf8");
++
++// A CloudFront Function can't use `export`, so the test runs the source as a script and takes `handler` from its globals.
++const loadHandler = (): ViewerResponseHandler => {
++  const sandbox: { handler?: ViewerResponseHandler } = {};
++  vm.runInNewContext(functionSource, sandbox);
++  if (sandbox.handler === undefined) {
++    throw new Error("The function's source defines no handler");
++  }
++  return sandbox.handler;
++};
++
++describe("Staging's CloudFront Function on the viewer response", () => {
++  const handler = loadHandler();
++
++  it("adds x-robots-tag: noindex to a page, and keeps its status and its headers", () => {
++    const event: ViewerResponseEvent = {
++      version: "1.0",
++      context: { eventType: "viewer-response" },
++      viewer: { ip: "198.51.100.7" },
++      request: { method: "GET", uri: "/index.html", querystring: {}, headers: {}, cookies: {} },
++      response: {
++        statusCode: 200,
++        statusDescription: "OK",
++        headers: { "content-type": { value: "text/html" } },
++        cookies: {},
++      },
++    };
++
++    const response = handler(event);
++
++    expect(response).toEqual({
++      statusCode: 200,
++      statusDescription: "OK",
++      headers: { "content-type": { value: "text/html" }, "x-robots-tag": { value: "noindex" } },
++      cookies: {},
++    });
++  });
++});
+diff --git a/infra/tests/cloudfront-site-gate.test.ts b/infra/tests/cloudfront-site-gate.test.ts
+index 641a071..3af373f 100644
+--- a/infra/tests/cloudfront-site-gate.test.ts
++++ b/infra/tests/cloudfront-site-gate.test.ts
+@@ -17,65 +17,14 @@ interface ViewerRequestEvent {
+   request: ViewerRequest;
+ }
+ 
+-interface ViewerResponse {
+-  statusCode: number;
+-  statusDescription: string;
+-  headers: Record<string, { value: string }>;
+-  body: string;
+-}
+-
+-type ViewerRequestHandler = (event: ViewerRequestEvent) => Promise<ViewerRequest | ViewerResponse>;
+-
+-// The stand-in for the KeyValueStore handle that the runtime's `cloudfront` module gives through cf.kvs(). Like the
+-// real store, get() rejects when the key doesn't exist.
+-interface KeyValueStore {
+-  get: (key: string) => Promise<string>;
+-}
+-
+-const storeWithPassword = (password: string): KeyValueStore => ({
+-  get: (key) =>
+-    key === "password" ? Promise.resolve(password) : Promise.reject(new Error(`The key ${key} doesn't exist`)),
+-});
+-
+-const storeWithoutPassword: KeyValueStore = {
+-  get: (key) => Promise.reject(new Error(`The key ${key} doesn't exist`)),
+-};
+-
+-const storeThatFails: KeyValueStore = {
+-  get: () => Promise.reject(new Error("The KeyValueStore can't be read")),
+-};
++type ViewerRequestHandler = (event: ViewerRequestEvent) => ViewerRequest;
+ 
+ const functionSource = readFileSync(new URL("../modules/app/cloudfront-site-gate.js", import.meta.url), "utf8");
+ 
+-// Fills the template as Terraform's templatefile() does: "$${" and "%%{" become "${" and "%{", and "${name}" becomes the
+-// variable's value. templatefile() fails on any other "${" or "%{", so this function throws on one too.
+-const renderTemplate = (template: string, variables: Record<string, string>): string =>
+-  template.replaceAll(
+-    /\$\$\{|%%\{|\$\{([A-Za-z_][\w-]*)\}|\$\{|%\{/g,
+-    (sequence: string, variableName: string | undefined, offset: number) => {
+-      if (sequence === "$${" || sequence === "%%{") {
+-        return sequence.slice(1);
+-      }
+-      const value = variableName === undefined ? undefined : variables[variableName];
+-      if (value !== undefined) {
+-        return value;
+-      }
+-      throw new Error(`templatefile() can't render the "${sequence}" at offset ${offset} of the function's source`);
+-    },
+-  );
+-
+ // A CloudFront Function can't use `export`, so the test runs the source as a script and takes `handler` from its globals.
+-// A script can't hold an `import`, so the test removes the import of the runtime's `cloudfront` module and puts `cf` in
+-// the globals, with a stand-in store. A new vm context has no atob(), so the test gives it Node's, which the runtime
+-// also has. templatefile() writes a bool as "true" or "false".
+-const loadHandler = (basicAuthEnabled: boolean, store: KeyValueStore = storeWithoutPassword): ViewerRequestHandler => {
+-  const filledSource = renderTemplate(functionSource, { basic_auth_enabled: String(basicAuthEnabled) });
+-  const scriptSource = filledSource.replace('import cf from "cloudfront";', "");
+-  const sandbox: { handler?: ViewerRequestHandler; cf: { kvs: () => KeyValueStore }; atob: typeof atob } = {
+-    cf: { kvs: () => store },
+-    atob,
+-  };
+-  vm.runInNewContext(scriptSource, sandbox);
++const loadHandler = (): ViewerRequestHandler => {
++  const sandbox: { handler?: ViewerRequestHandler } = {};
++  vm.runInNewContext(functionSource, sandbox);
+   if (sandbox.handler === undefined) {
+     throw new Error("The function's source defines no handler");
+   }
+@@ -89,15 +38,6 @@ const viewerRequest = (uri: string, querystring: ViewerRequest["querystring"] =
+   request: { method: "GET", uri, querystring, headers: {}, cookies: {} },
+ });
+ 
+-// The Authorization header's value as a browser sends it: the scheme, then base64 of "user:password".
+-const basicCredentials = (userName: string, password: string): string =>
+-  `Basic ${Buffer.from(`${userName}:${password}`).toString("base64")}`;
+-
+-const withAuthorization = (event: ViewerRequestEvent, authorization: string): ViewerRequestEvent => ({
+-  ...event,
+-  request: { ...event.request, headers: { authorization: { value: authorization } } },
+-});
+-
+ // The cloudfront-js-2.0 runtime rejects syntax that its reference doesn't list, and Node's vm runs that syntax without
+ // a complaint. These checks read the source for the constructs that the runtime rejected or that its reference leaves
+ // out. They catch only these patterns, not every unsupported feature: test-function on the deployed function is the
+@@ -119,53 +59,53 @@ describe("the CloudFront Function's source, for the cloudfront-js-2.0 runtime",
+ });
+ 
+ describe("the CloudFront Function on the viewer request", () => {
+-  const handler = loadHandler(false);
++  const handler = loadHandler();
+ 
+-  it("sends the home path to index.html, so the Home Page loads", async () => {
+-    const request = await handler(viewerRequest("/"));
++  it("sends the home path to index.html, so the Home Page loads", () => {
++    const request = handler(viewerRequest("/"));
+ 
+     expect(request).toMatchObject({ uri: "/index.html" });
+   });
+ 
+-  it("sends an unknown page path to index.html, so the app shows its NotFound Page", async () => {
+-    const request = await handler(viewerRequest("/anything"));
++  it("sends an unknown page path to index.html, so the app shows its NotFound Page", () => {
++    const request = handler(viewerRequest("/anything"));
+ 
+     expect(request).toMatchObject({ uri: "/index.html" });
+   });
+ 
+-  it("sends the home path to index.html again on a reload", async () => {
+-    await handler(viewerRequest("/"));
+-    const reloadRequest = await handler(viewerRequest("/"));
++  it("sends the home path to index.html again on a reload", () => {
++    handler(viewerRequest("/"));
++    const reloadRequest = handler(viewerRequest("/"));
+ 
+     expect(reloadRequest).toMatchObject({ uri: "/index.html" });
+   });
+ 
+-  it("sends /api with no slash to index.html, because only paths under /api/ go to the API", async () => {
+-    const request = await handler(viewerRequest("/api"));
++  it("sends /api with no slash to index.html, because only paths under /api/ go to the API", () => {
++    const request = handler(viewerRequest("/api"));
+ 
+     expect(request).toMatchObject({ uri: "/index.html" });
+   });
+ 
+-  it("passes a missing file on unchanged, so the bucket answers 403 and not index.html", async () => {
+-    const request = await handler(viewerRequest("/assets/missing.js"));
++  it("passes a missing file on unchanged, so the bucket answers 403 and not index.html", () => {
++    const request = handler(viewerRequest("/assets/missing.js"));
+ 
+     expect(request).toMatchObject({ uri: "/assets/missing.js" });
+   });
+ 
+-  it("passes a page path with a dot on unchanged, because a dot looks like a file extension", async () => {
+-    const request = await handler(viewerRequest("/my.page"));
++  it("passes a page path with a dot on unchanged, because a dot looks like a file extension", () => {
++    const request = handler(viewerRequest("/my.page"));
+ 
+     expect(request).toMatchObject({ uri: "/my.page" });
+   });
+ 
+-  it("sends a page path to index.html when only an earlier segment has a dot", async () => {
+-    const request = await handler(viewerRequest("/v1.2/anything"));
++  it("sends a page path to index.html when only an earlier segment has a dot", () => {
++    const request = handler(viewerRequest("/v1.2/anything"));
+ 
+     expect(request).toMatchObject({ uri: "/index.html" });
+   });
+ 
+-  it("passes a path under /api/ on unchanged, with its query string", async () => {
+-    const request = await handler(viewerRequest("/api/todos", { completed: { value: "true" } }));
++  it("passes a path under /api/ on unchanged, with its query string", () => {
++    const request = handler(viewerRequest("/api/todos", { completed: { value: "true" } }));
+ 
+     expect(request).toEqual({
+       method: "GET",
+@@ -176,177 +116,3 @@ describe("the CloudFront Function on the viewer request", () => {
+     });
+   });
+ });
+-
+-describe("the CloudFront Function with basic_auth_enabled = false", () => {
+-  it("skips the password and still sends a page path to index.html, so no sign-in box shows", async () => {
+-    const handlerWithoutCheck = loadHandler(false);
+-
+-    const result = await handlerWithoutCheck(viewerRequest("/anything"));
+-
+-    expect(result).not.toHaveProperty("statusCode");
+-    expect(result).toMatchObject({ uri: "/index.html" });
+-  });
+-});
+-
+-describe("the CloudFront Function with basic_auth_enabled = true", () => {
+-  const handler = loadHandler(true, storeWithPassword("orange-cat"));
+-
+-  it("answers a page request with no password with 401 and the sign-in box named Staging", async () => {
+-    const response = await handler(viewerRequest("/"));
+-
+-    expect(response).toMatchObject({
+-      statusCode: 401,
+-      headers: { "www-authenticate": { value: 'Basic realm="Staging"' } },
+-    });
+-  });
+-
+-  it("answers an API request with no password with 401 and the body, so no Todos come back", async () => {
+-    const response = await handler(viewerRequest("/api/todos"));
+-
+-    expect(response).toMatchObject({ statusCode: 401, body: "Staging needs a password." });
+-  });
+-
+-  it("answers a wrong password with 401, so the sign-in box shows again", async () => {
+-    const response = await handler(withAuthorization(viewerRequest("/"), basicCredentials("me", "orange-dog")));
+-
+-    expect(response).toMatchObject({
+-      statusCode: 401,
+-      headers: { "www-authenticate": { value: 'Basic realm="Staging"' } },
+-    });
+-  });
+-
+-  it("answers with 401 while the KeyValueStore has no password key, even for orange-cat", async () => {
+-    const handlerWithoutStoredPassword = loadHandler(true, storeWithoutPassword);
+-
+-    const response = await handlerWithoutStoredPassword(
+-      withAuthorization(viewerRequest("/"), basicCredentials("me", "orange-cat")),
+-    );
+-
+-    expect(response).toMatchObject({ statusCode: 401 });
+-  });
+-
+-  it("sends the right password with any user name to the Home Page", async () => {
+-    const request = await handler(withAuthorization(viewerRequest("/"), basicCredentials("me", "orange-cat")));
+-
+-    expect(request).toMatchObject({ uri: "/index.html" });
+-  });
+-
+-  it("sends the right password with no user name to the Home Page", async () => {
+-    const request = await handler(withAuthorization(viewerRequest("/"), basicCredentials("", "orange-cat")));
+-
+-    expect(request).toMatchObject({ uri: "/index.html" });
+-  });
+-
+-  it("shows the page Staging needs a password. when the visitor presses Cancel in the sign-in box", async () => {
+-    // Cancel makes the browser show the body of the 401 that it already got for the request with no password.
+-    const response = await handler(viewerRequest("/"));
+-
+-    expect(response).toMatchObject({ statusCode: 401, body: "Staging needs a password." });
+-  });
+-
+-  it("passes the app's own API requests with the right password on unchanged, so no second sign-in box shows", async () => {
+-    const authorization = basicCredentials("me", "orange-cat");
+-    const addTodo = withAuthorization(viewerRequest("/api/todos"), authorization);
+-    addTodo.request.method = "POST";
+-    const completeTodo = withAuthorization(viewerRequest("/api/todos/1"), authorization);
+-    completeTodo.request.method = "PATCH";
+-    const clearCompleted = withAuthorization(
+-      viewerRequest("/api/todos", { completed: { value: "true" } }),
+-      authorization,
+-    );
+-    clearCompleted.request.method = "DELETE";
+-
+-    expect(await handler(addTodo)).toEqual({
+-      method: "POST",
+-      uri: "/api/todos",
+-      querystring: {},
+-      headers: { authorization: { value: authorization } },
+-      cookies: {},
+-    });
+-    expect(await handler(completeTodo)).toEqual({
+-      method: "PATCH",
+-      uri: "/api/todos/1",
+-      querystring: {},
+-      headers: { authorization: { value: authorization } },
+-      cookies: {},
+-    });
+-    expect(await handler(clearCompleted)).toEqual({
+-      method: "DELETE",
+-      uri: "/api/todos",
+-      querystring: { completed: { value: "true" } },
+-      headers: { authorization: { value: authorization } },
+-      cookies: {},
+-    });
+-  });
+-
+-  it("answers a scheme other than Basic with 401, even with the right password", async () => {
+-    const response = await handler(withAuthorization(viewerRequest("/"), "Bearer bWU6b3JhbmdlLWNhdA=="));
+-
+-    expect(response).toMatchObject({ statusCode: 401 });
+-  });
+-
+-  it("accepts the scheme basic in lowercase, because the scheme ignores case", async () => {
+-    const request = await handler(withAuthorization(viewerRequest("/"), "basic bWU6b3JhbmdlLWNhdA=="));
+-
+-    expect(request).toMatchObject({ uri: "/index.html" });
+-  });
+-
+-  it("answers credentials that aren't valid base64 with 401", async () => {
+-    const response = await handler(withAuthorization(viewerRequest("/"), "Basic not*base64!"));
+-
+-    expect(response).toMatchObject({ statusCode: 401 });
+-  });
+-
+-  it("accepts a right password with non-ASCII characters, because the browser sends the credentials as UTF-8", async () => {
+-    const handlerWithNonAsciiPassword = loadHandler(true, storeWithPassword("café"));
+-
+-    const request = await handlerWithNonAsciiPassword(
+-      withAuthorization(viewerRequest("/"), basicCredentials("me", "café")),
+-    );
+-
+-    expect(request).toMatchObject({ uri: "/index.html" });
+-  });
+-
+-  it("answers credentials that aren't valid UTF-8 with 401", async () => {
+-    // "bWU6Y2Fmww==" is base64 of the bytes of "me:caf" and then 0xC3, which starts a UTF-8 character but ends early.
+-    const handlerWithNonAsciiPassword = loadHandler(true, storeWithPassword("café"));
+-
+-    const response = await handlerWithNonAsciiPassword(withAuthorization(viewerRequest("/"), "Basic bWU6Y2Fmww=="));
+-
+-    expect(response).toMatchObject({ statusCode: 401 });
+-  });
+-
+-  it("answers decoded credentials with no colon with 401, even when they hold the right password", async () => {
+-    const response = await handler(withAuthorization(viewerRequest("/"), "Basic b3JhbmdlLWNhdA=="));
+-
+-    expect(response).toMatchObject({ statusCode: 401 });
+-  });
+-
+-  it("accepts a password with a colon in it, because only the first colon ends the user name", async () => {
+-    const handlerWithColonPassword = loadHandler(true, storeWithPassword("orange:cat"));
+-
+-    const request = await handlerWithColonPassword(
+-      withAuthorization(viewerRequest("/"), basicCredentials("me", "orange:cat")),
+-    );
+-
+-    expect(request).toMatchObject({ uri: "/index.html" });
+-  });
+-
+-  it("answers with 401 when the stored password is empty, even for an empty password", async () => {
+-    const handlerWithEmptyPassword = loadHandler(true, storeWithPassword(""));
+-
+-    const response = await handlerWithEmptyPassword(withAuthorization(viewerRequest("/"), basicCredentials("me", "")));
+-
+-    expect(response).toMatchObject({ statusCode: 401 });
+-  });
+-
+-  it("answers with 401 when the read from the KeyValueStore fails", async () => {
+-    const handlerWithFailingStore = loadHandler(true, storeThatFails);
+-
+-    const response = await handlerWithFailingStore(
+-      withAuthorization(viewerRequest("/"), basicCredentials("me", "orange-cat")),
+-    );
+-
+-    expect(response).toMatchObject({ statusCode: 401 });
+-  });
+-});

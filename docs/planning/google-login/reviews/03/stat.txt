@@ -1,0 +1,16 @@
+ .env.example                                |  6 +++-
+ GLOSSARY.md                                 |  6 ++--
+ api/CLAUDE.md                               |  2 +-
+ api/dev/invoke-event.ts                     |  8 ++---
+ api/dev/reset-local-db.ts                   |  6 +++-
+ api/dev/seed-staging.ts                     | 27 +++++++++++-----
+ api/dev/seeds/seed-owner.ts                 |  7 ++++
+ api/dev/seeds/todos.ts                      | 21 ++++++------
+ api/dev/seeds/write-todos-seed.ts           | 16 ++++-----
+ api/tests/database/seed-owner.test.ts       | 19 +++++++++++
+ api/tests/database/seed-staging.test.ts     | 50 ++++++++++++++++++++++++++---
+ api/tests/database/write-todos-seed.test.ts | 35 ++++++++++++++++++++
+ docs/local-development.md                   | 14 ++++----
+ docs/structure.md                           | 24 ++++++++------
+ e2e/playwright.config.ts                    |  2 ++
+ 15 files changed, 184 insertions(+), 59 deletions(-)

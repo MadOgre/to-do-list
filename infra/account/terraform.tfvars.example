@@ -1,4 +1,7 @@
 # Copy this file to terraform.tfvars, in this folder, and fill in your own values.
-# Git ignores terraform.tfvars, so your email stays out of the repo.
+# Git ignores terraform.tfvars, so your email addresses stay out of the repo.
 
 alert_email = "XXXXXXX"
+
+# The address that gets the mail to admin@todos.msemko.com: a verified SES email identity (docs/sign-in-setup.md, step 4).
+forward_to_email = "XXXXXXX"

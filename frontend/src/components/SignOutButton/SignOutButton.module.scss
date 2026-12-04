@@ -1,0 +1,34 @@
+// Sizes from the "Todos · signed in" artboards (docs/planning/google-login/design/DESIGN.md): the phone layout below
+// `sm`, the desktop layout from `sm` up.
+
+// The negative margin keeps the 12px hit padding out of the header's layout.
+.button {
+  margin: mantine.rem(-12);
+  padding: mantine.rem(12);
+  color: var(--mantine-color-white);
+  font-size: mantine.rem(12);
+  font-weight: 700;
+  letter-spacing: -0.25px;
+  line-height: 1;
+  text-underline-offset: mantine.rem(4);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    font-size: mantine.rem(14);
+  }
+
+  @include mantine.hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    border-radius: mantine.rem(5);
+    outline: 2px solid var(--mantine-color-white);
+    outline-offset: 2px;
+  }
+}
+
+// Centers the text on its capitals, as the theme's `buttonLabel` does for Mantine's Button.
+.label {
+  display: block;
+  text-box: trim-both cap alphabetic;
+}

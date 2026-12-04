@@ -1,0 +1,1 @@
+460d26a Show the signed-in User's avatar and "Sign out" on the to-do screen

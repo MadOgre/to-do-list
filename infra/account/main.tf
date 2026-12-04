@@ -1,6 +1,6 @@
-# Settings for the whole AWS account, not for one environment: the monthly cost budget and its alerts, and the AWS
-# login of the deploy workflows in .github/workflows/. Apply it from the laptop only, so a CI role never changes its own
-# permissions (ADR 0011).
+# Settings for the whole AWS account, not for one environment: the monthly cost budget and its alerts, the AWS login
+# of the deploy workflows in .github/workflows/, and the email forwarder in mail.tf. Apply it from the laptop only, so
+# a CI role never changes its own permissions (ADR 0011).
 
 terraform {
   required_version = "~> 1.16"
@@ -18,6 +18,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.68"
     }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.8"
+    }
   }
 }
 
@@ -28,6 +32,11 @@ provider "aws" {
 variable "alert_email" {
   type        = string
   description = "The email address that AWS Budgets sends cost alerts to"
+}
+
+variable "forward_to_email" {
+  type        = string
+  description = "The email address that gets the mail to admin@todos.msemko.com. A verified SES email identity, made outside Terraform"
 }
 
 resource "aws_budgets_budget" "monthly" {
@@ -84,7 +93,7 @@ locals {
 
   # The services that Terraform and bin/upload-frontend.sh use, and IAM only on the app's roles (tdl-*). The policy
   # stops mistakes; the trust policy is the main protection. A new kind of resource in infra/modules/app/ needs its
-  # service here first. cloudfront-keyvaluestore stays out, so a role can't read the Staging Password (ADR 0004).
+  # service here first.
   deploy_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -94,13 +103,24 @@ locals {
           "acm:*",
           "apigateway:*",
           "cloudfront:*",
+          "cognito-idp:*",
           "dynamodb:*",
           "lambda:*",
           "logs:*",
+          "pricingplanmanager:*",
           "route53:*",
           "s3:*",
+          "wafv2:*",
         ]
         Resource = "*"
+      },
+      # Terraform reads each Environment's Google client secret, and nothing else in Parameter Store. The AWS managed
+      # key aws/ssm decrypts the secret, and that key's policy lets in each role that may read the parameter, so the
+      # role needs no kms rights.
+      {
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:aws:ssm:*:*:parameter/tdl-*/google-client-secret"
       },
       {
         Effect   = "Allow"

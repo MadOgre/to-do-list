@@ -19,9 +19,6 @@ import { todosTableName } from "../../database/todos-table-name.ts";
 
 const { DATABASE, TODOS_TABLE } = process.env;
 
-// The one owner of every Todo until the app has logins. Then each request brings its own owner.
-export const DEMO_OWNER_ID = "demo-owner";
-
 const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient(dynamoDbClientConfig(DATABASE)));
 
 const todosTable = new Table({

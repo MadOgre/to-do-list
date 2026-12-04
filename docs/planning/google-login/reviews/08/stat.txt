@@ -1,0 +1,21 @@
+ .../tickets/08-the-avatar-and-sign-out.md          |  22 ++--
+ docs/structure.md                                  |  15 ++-
+ e2e/CLAUDE.md                                      |   4 +-
+ e2e/fixtures.ts                                    |  16 ++-
+ e2e/tests/avatar.spec.ts                           |  73 +++++++++++++
+ e2e/tests/sign-out.spec.ts                         | 116 +++++++++++++++++++++
+ frontend/CLAUDE.md                                 |   4 +-
+ frontend/src/auth/index.ts                         |   1 +
+ frontend/src/auth/use-sign-out.ts                  |  46 ++++++++
+ frontend/src/auth/user-manager.ts                  |   5 +-
+ .../components/PageLayout/PageLayout.module.scss   |  10 ++
+ frontend/src/components/PageLayout/PageLayout.tsx  |   9 +-
+ .../SignOutButton/SignOutButton.module.scss        |  34 ++++++
+ .../src/components/SignOutButton/SignOutButton.tsx |  16 +++
+ .../components/UserAvatar/UserAvatar.module.scss   |  25 +++++
+ frontend/src/components/UserAvatar/UserAvatar.tsx  |  27 +++++
+ frontend/src/components/index.ts                   |   2 +
+ frontend/src/pages/Home/Home.module.scss           |  10 ++
+ frontend/src/pages/Home/Home.tsx                   |  20 +++-
+ frontend/tests/pages/Home.test.tsx                 |   7 +-
+ 20 files changed, 438 insertions(+), 24 deletions(-)

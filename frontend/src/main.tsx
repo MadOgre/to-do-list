@@ -10,8 +10,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { AuthProvider } from "react-oidc-context";
 import { RouterProvider } from "react-router/dom";
 
+import { userManager } from "@/auth";
 import { queryClient } from "@/query-client";
 import { router } from "@/routes";
 import "@/styles/global.scss";
@@ -26,7 +28,12 @@ createRoot(document.getElementById("root")!).render(
       {/* Renders the dialogs that `modals.openConfirmModal` opens. */}
       <ModalsProvider>
         <QueryClientProvider client={queryClient}>
-          <RouterProvider router={router} />
+          {/* Loads the stored User and gives it to useAuth(). Its settings are in auth/user-manager.ts. The SignInCallback
+              Page handles the return from Cognito, so the provider skips its own callback step, which loads no stored User
+              after a failed callback. */}
+          <AuthProvider userManager={userManager} skipSigninCallback>
+            <RouterProvider router={router} />
+          </AuthProvider>
           {/* Rendered only in development; production builds get an empty stub. */}
           <ReactQueryDevtools />
         </QueryClientProvider>

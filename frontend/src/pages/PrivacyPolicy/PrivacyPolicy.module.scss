@@ -1,0 +1,84 @@
+// Sizes from the "Privacy policy" artboards (docs/planning/google-login/design/DESIGN.md): the phone layout below `sm`,
+// the desktop layout from `sm` up.
+
+// The padding is on the body, so that the footer's top border reaches both sides of the card.
+.card {
+  padding: 0;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: mantine.rem(24);
+  padding: mantine.rem(32) mantine.rem(20) mantine.rem(28);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    gap: mantine.rem(32);
+    padding: mantine.rem(48) mantine.rem(24) mantine.rem(40);
+  }
+}
+
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: mantine.rem(8);
+}
+
+.title {
+  font-size: mantine.rem(16);
+  font-weight: 700;
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    font-size: mantine.rem(22);
+  }
+}
+
+// New colors that reach 4.5:1 contrast on the card, which the Home Page's dimmed color doesn't.
+.updated {
+  font-size: mantine.rem(12);
+  color: hsl(236deg 9% 46%);
+
+  @include mantine.dark {
+    color: hsl(234deg 11% 62%);
+  }
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    font-size: mantine.rem(14);
+  }
+}
+
+.intro {
+  line-height: 1.5;
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    line-height: 1.4;
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: mantine.rem(8);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    gap: mantine.rem(12);
+  }
+}
+
+.sectionTitle {
+  font-size: mantine.rem(14);
+  font-weight: 700;
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    font-size: mantine.rem(18);
+  }
+}
+
+.text {
+  font-size: mantine.rem(12);
+  line-height: 1.5;
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    font-size: mantine.rem(16);
+  }
+}

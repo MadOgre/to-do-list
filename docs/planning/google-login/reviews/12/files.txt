@@ -1,0 +1,11 @@
+docs/sign-in-setup.md
+docs/structure.md
+infra/CLAUDE.md
+infra/account/.terraform.lock.hcl
+infra/account/mail-forwarder/forwarder.mjs
+infra/account/mail-forwarder/index.mjs
+infra/account/mail.tf
+infra/account/main.tf
+infra/account/terraform.tfvars.example
+infra/tests/mail-forwarder.test.ts
+infra/tsconfig.json

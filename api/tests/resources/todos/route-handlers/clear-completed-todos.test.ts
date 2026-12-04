@@ -5,7 +5,6 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
 import { makeEvent } from "../../../fixtures/events.ts";
 
 vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
-  DEMO_OWNER_ID: "demo-owner",
   clearCompletedTodos: vi.fn(),
 }));
 
@@ -16,10 +15,10 @@ describe("clearCompletedTodos", () => {
     vi.mocked(todosRepository.clearCompletedTodos).mockResolvedValue(2);
 
     const result = await clearCompletedTodos(
-      makeEvent({ routeKey: ROUTE_KEY, queryStringParameters: { completed: "true" } }),
+      makeEvent({ routeKey: ROUTE_KEY, sub: "sub-ana", queryStringParameters: { completed: "true" } }),
     );
 
-    expect(todosRepository.clearCompletedTodos).toHaveBeenCalledWith("demo-owner");
+    expect(todosRepository.clearCompletedTodos).toHaveBeenCalledWith("sub-ana");
     expect(result.outcome).toBe("cleared");
     expect(result.message).toBe("cleared 2 completed todos");
     expect(result.response.statusCode).toBe(204);

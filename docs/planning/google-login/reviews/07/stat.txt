@@ -1,0 +1,14 @@
+ ...7-a-failed-renewal-or-a-401-ends-the-session.md | 19 ++++--
+ docs/structure.md                                  | 19 ++++--
+ e2e/tests/failed-automatic-renewal.spec.ts         | 23 +++++++
+ e2e/tests/failed-renewal.spec.ts                   | 76 ++++++++++++++++++++++
+ e2e/tests/unauthorized-response.spec.ts            | 44 +++++++++++++
+ frontend/CLAUDE.md                                 |  6 +-
+ frontend/src/auth/index.ts                         |  1 +
+ frontend/src/auth/session-end.ts                   | 37 +++++++++++
+ frontend/src/auth/use-sign-in-status.ts            | 15 ++++-
+ .../components/SignInRequired/SignInRequired.tsx   |  9 ++-
+ frontend/src/pages/SignIn/SignIn.tsx               | 10 ++-
+ frontend/src/query-client.ts                       | 35 ++++++++--
+ frontend/src/types/sign-in-page-state.ts           |  3 +-
+ 13 files changed, 269 insertions(+), 28 deletions(-)

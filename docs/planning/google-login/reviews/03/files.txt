@@ -1,0 +1,15 @@
+.env.example
+GLOSSARY.md
+api/CLAUDE.md
+api/dev/invoke-event.ts
+api/dev/reset-local-db.ts
+api/dev/seed-staging.ts
+api/dev/seeds/seed-owner.ts
+api/dev/seeds/todos.ts
+api/dev/seeds/write-todos-seed.ts
+api/tests/database/seed-owner.test.ts
+api/tests/database/seed-staging.test.ts
+api/tests/database/write-todos-seed.test.ts
+docs/local-development.md
+docs/structure.md
+e2e/playwright.config.ts

@@ -1,0 +1,262 @@
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index 539e57f..25c2c88 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -10,7 +10,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ 
+ - `routes.json` is the one route list. `src/router/router.ts` and `src/router/routes.ts` check it at startup, and Terraform makes one API Gateway route from each entry.
+ - `src/router/handler-registry.ts` exports each route handler under the name that `routes.json` uses. The route handlers are in `src/resources/<resource>/route-handlers/`, one file per route, named after the route handler.
+-- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local`, `staging` or `prod` (the check is `devDatabase` in `dev/dev-database.ts`). With `prod`, it warns at each startup that the todos routes change Production's real data.
++- Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local`, `staging` or `prod` (the check is `devDatabase` in `dev/dev-database.ts`). Before each Route Handler, it runs the token step in `dev/dev-auth.ts` (`readToken`): no valid token gives `401` `{"message":"Unauthorized"}`, and a valid one puts its claims in `event.requestContext.authorizer.jwt.claims`. `DEV_AUTH=e2e` (the e2e config only; `devAuth` checks it, and any other value stops the server) makes every request act as `e2e-user`. With `prod`, it warns at each startup that the todos routes change Production's real data.
+ - `src/database/dynamodb-client-config.ts` turns `DATABASE` into the DynamoDB client's settings: DynamoDB Local on port 8000 for `local`, the real DynamoDB in `us-east-1` for `staging` and `prod`, and the SDK's defaults for anything else, as in the deployed Lambda, which has no `DATABASE`.
+ - `src/database/todos-table-name.ts` chooses the todos table: `tdl-staging-todos` for `staging` and `tdl-prod-todos` for `prod`, whatever `TODOS_TABLE` says (ADR 0008), and `TODOS_TABLE` otherwise, as for `local` and the deployed Lambda.
+ - `pnpm build` writes `dist/index.mjs`. Terraform zips `dist/` and uploads it.
+@@ -31,5 +31,6 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ | Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`), `dev/sample-events/` |
+ | Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
+ | Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
++| The dev server's token step and the `DEV_AUTH` check | `dev/dev-auth.ts` (`readToken`, `devAuth`) |
+ | Recognize a missing or rejected AWS login in the dev tools | `dev/aws-credentials-error.ts` (`isCredentialsError`) |
+ | Test a route handler | `tests/resources/<resource>/route-handlers/<name>.test.ts`, with `tests/fixtures/events.ts` |
+diff --git a/api/dev/dev-auth.ts b/api/dev/dev-auth.ts
+new file mode 100644
+index 0000000..903b57a
+--- /dev/null
++++ b/api/dev/dev-auth.ts
+@@ -0,0 +1,47 @@
++// The dev server plays API Gateway's JWT authorizer. It reads the token's payload and checks `sub` and `exp`.
++// It checks no signature: a check on localhost protects nothing, and the deployed API checks the real one.
++
++// The claims' type is the one API Gateway's event uses (aws-lambda's APIGatewayProxyEventV2WithJWTAuthorizer).
++export type TokenClaims = Record<string, string | number | boolean | string[]>;
++
++type UnauthorizedResponse = { statusCode: 401; body: string };
++
++export type TokenResult = { claims: TokenClaims } | { unauthorized: UnauthorizedResponse };
++
++const UNAUTHORIZED: TokenResult = { unauthorized: { statusCode: 401, body: '{"message":"Unauthorized"}' } };
++
++const E2E_CLAIMS: TokenClaims = { sub: "e2e-user" };
++
++// The dev server's check of DEV_AUTH. Unset is the normal case; e2e is the only other value.
++// Returns true when every request must act as the e2e user.
++export const devAuth = (value: string | undefined): boolean => {
++  if (value !== undefined && value !== "e2e") {
++    throw new Error("DEV_AUTH must be e2e, or unset (see docs/local-development.md)");
++  }
++  return value === "e2e";
++};
++
++const readPayload = (authorization: string): TokenClaims | undefined => {
++  const match = /^Bearer (\S+)$/.exec(authorization);
++  const parts = match?.[1]?.split(".");
++  if (parts?.length !== 3) {
++    return undefined;
++  }
++  try {
++    const payload: unknown = JSON.parse(Buffer.from(parts[1] ?? "", "base64url").toString("utf8"));
++    return typeof payload === "object" && payload !== null && !Array.isArray(payload) ? (payload as TokenClaims) : undefined;
++  } catch {
++    return undefined;
++  }
++};
++
++// Returns the token's claims, or the 401 that API Gateway would send. With the e2e setting, every request acts as e2e-user.
++export const readToken = (authorization: string | undefined, e2e: boolean): TokenResult => {
++  if (e2e) {
++    return { claims: E2E_CLAIMS };
++  }
++  const claims = authorization === undefined ? undefined : readPayload(authorization);
++  const { sub, exp } = claims ?? {};
++  const isValid = typeof sub === "string" && sub !== "" && typeof exp === "number" && exp * 1000 > Date.now();
++  return claims !== undefined && isValid ? { claims } : UNAUTHORIZED;
++};
+diff --git a/api/dev/server.ts b/api/dev/server.ts
+index 150fb6b..06c08e6 100644
+--- a/api/dev/server.ts
++++ b/api/dev/server.ts
+@@ -2,13 +2,14 @@
+ // Express plays API Gateway's part: it matches routes.json's routes, builds the event
+ // the function would get, and turns the function's result into an HTTP response.
+ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+-import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
++import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
+ import express, { type NextFunction, type Request, type Response } from "express";
+ import { randomUUID } from "node:crypto";
+ 
+ import { handler } from "../src/index.ts";
+ import { type HttpMethod, routes } from "../src/router/routes.ts";
+ import { isCredentialsError } from "./aws-credentials-error.ts";
++import { devAuth, readToken, type TokenClaims } from "./dev-auth.ts";
+ import { devDatabase, usesAws } from "./dev-database.ts";
+ import { makeLocalContext } from "./local-context.ts";
+ 
+@@ -17,6 +18,8 @@ const API_PORT = 3000;
+ 
+ const DATABASE = devDatabase(process.env.DATABASE);
+ const NEEDS_AWS_LOGIN = usesAws(DATABASE);
++// DEV_AUTH=e2e makes every request act as e2e-user, with a token or with none. Only the e2e config sets it.
++const E2E_AUTH = devAuth(process.env.DEV_AUTH);
+ 
+ // A warning, not a typed yes: a prompt would block pnpm dev, which runs this server next to Vite and DynamoDB Local.
+ if (DATABASE === "prod") {
+@@ -60,17 +63,19 @@ const toEventHeaders = (req: Request) => {
+   return headers;
+ };
+ 
+-const toEvent = (req: Request, routeKey: string, requestId: string): APIGatewayProxyEventV2 => {
++const toEvent = (req: Request, routeKey: string, requestId: string, claims: TokenClaims): APIGatewayProxyEventV2WithJWTAuthorizer => {
+   const url = new URL(req.originalUrl, "http://localhost");
+   const now = new Date();
+ 
+-  const event: APIGatewayProxyEventV2 = {
++  const event: APIGatewayProxyEventV2WithJWTAuthorizer = {
+     version: "2.0",
+     routeKey,
+     rawPath: url.pathname,
+     rawQueryString: url.search.slice(1),
+     headers: toEventHeaders(req),
+     requestContext: {
++      // Where API Gateway's JWT authorizer puts the token's claims.
++      authorizer: { jwt: { claims, scopes: null } },
+       accountId: "local",
+       apiId: "local",
+       domainName: req.get("host") ?? "localhost",
+@@ -153,7 +158,13 @@ for (const route of routes) {
+   app[method](toExpressPath(route.path), async (req: Request, res: Response) => {
+     const requestId = randomUUID();
+     res.setHeader("apigw-requestid", requestId);
+-    const result = await handler(toEvent(req, routeKey, requestId), makeLocalContext(randomUUID()));
++    // The authorizer runs first: a request with no valid token never reaches the function.
++    const token = readToken(req.get("authorization"), E2E_AUTH);
++    if ("unauthorized" in token) {
++      res.status(token.unauthorized.statusCode).setHeader("content-type", "application/json").end(token.unauthorized.body);
++      return;
++    }
++    const result = await handler(toEvent(req, routeKey, requestId, token.claims), makeLocalContext(randomUUID()));
+     sendResult(res, result);
+   });
+ }
+diff --git a/api/tests/database/dev-auth.test.ts b/api/tests/database/dev-auth.test.ts
+new file mode 100644
+index 0000000..83609e5
+--- /dev/null
++++ b/api/tests/database/dev-auth.test.ts
+@@ -0,0 +1,59 @@
++import { describe, expect, it } from "vitest";
++
++import { devAuth, readToken } from "../../dev/dev-auth.ts";
++
++const UNAUTHORIZED = { statusCode: 401, body: '{"message":"Unauthorized"}' };
++
++const base64Url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
++const bearer = (payload: object) => `Bearer ${base64Url({ alg: "RS256" })}.${base64Url(payload)}.signature`;
++const secondsFromNow = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
++
++describe("readToken", () => {
++  it("returns the claims of a valid token", () => {
++    const claims = { sub: "7c1e9a52-0000-4000-8000-000000000001", exp: secondsFromNow(30 * 60) };
++
++    expect(readToken(bearer(claims), false)).toEqual({ claims });
++  });
++
++  it("answers 401 when there is no Authorization header", () => {
++    expect(readToken(undefined, false)).toEqual({ unauthorized: UNAUTHORIZED });
++  });
++
++  it("answers 401 for an expired token", () => {
++    expect(readToken(bearer({ sub: "7c1e9a52", exp: secondsFromNow(-60) }), false)).toEqual({ unauthorized: UNAUTHORIZED });
++  });
++
++  it("answers 401 when the token is not a token", () => {
++    expect(readToken("Bearer abc", false)).toEqual({ unauthorized: UNAUTHORIZED });
++  });
++
++  it("answers 401 for a token with no sub", () => {
++    expect(readToken(bearer({ exp: secondsFromNow(60) }), false)).toEqual({ unauthorized: UNAUTHORIZED });
++  });
++
++  it("answers 401 for a token with no exp", () => {
++    expect(readToken(bearer({ sub: "7c1e9a52" }), false)).toEqual({ unauthorized: UNAUTHORIZED });
++  });
++
++  it("acts as e2e-user with the e2e setting and a token", () => {
++    expect(readToken("Bearer e2e-token", true)).toEqual({ claims: { sub: "e2e-user" } });
++  });
++
++  it("acts as e2e-user with the e2e setting and no token", () => {
++    expect(readToken(undefined, true)).toEqual({ claims: { sub: "e2e-user" } });
++  });
++});
++
++describe("devAuth", () => {
++  it("accepts e2e", () => {
++    expect(devAuth("e2e")).toBe(true);
++  });
++
++  it("accepts no value", () => {
++    expect(devAuth(undefined)).toBe(false);
++  });
++
++  it("refuses an unknown value", () => {
++    expect(() => devAuth("yes")).toThrow("DEV_AUTH must be e2e, or unset (see docs/local-development.md)");
++  });
++});
+diff --git a/docs/local-development.md b/docs/local-development.md
+index 369f0c4..a9fc7fd 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -72,6 +72,8 @@ The function's log lines print in the terminal, indented (`POWERTOOLS_DEV=true`
+ 
+ `pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`. `pnpm invoke` runs only with `DATABASE=local`, so it reads and writes only DynamoDB Local, in the table that `TODOS_TABLE` names. With any other `DATABASE`, or none, it stops with `pnpm invoke runs only with DATABASE=local (see .env.example)` before it runs the function. To debug with real data, use the dev server.
+ 
++The dev server also plays API Gateway's JWT authorizer (`api/dev/dev-auth.ts`). A request with no valid access token in its `Authorization: Bearer <token>` header gets `401` with `{"message":"Unauthorized"}`, and the Route Handler doesn't run. A valid token runs the Route Handler with the token's claims in `event.requestContext.authorizer.jwt.claims`. The server reads the token's payload and checks that `sub` is a non-empty string and `exp` is in the future. It checks no signature, because a check on localhost protects nothing. With `DEV_AUTH=e2e` (see [Settings](#settings)), the server skips the token check.
++
+ ## Reset Local Database
+ 
+ `pnpm db:reset`, from the repo root, deletes the local todos table, creates it again, and writes the six Demo Todos from `api/dev/seeds/todos.ts`. Each reset puts back the same six Todos, with the same IDs.
+@@ -123,6 +125,7 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
+ | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
+ | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
+ | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
++| `DEV_AUTH` | Only the e2e config sets it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
+ | `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
+ 
+ When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
+diff --git a/docs/structure.md b/docs/structure.md
+index c3e7dc3..a17694d 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -356,6 +356,9 @@ to-do-list/
+ │   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
+ │   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
+ │   │   │                   "Not logged in to AWS" message
++│   │   ├── dev-auth.ts     the dev server's token step: readToken reads the Authorization header's
++│   │   │                   token (sub and exp, no signature check) and returns its claims or the 401
++│   │   │                   {"message":"Unauthorized"}; devAuth checks DEV_AUTH, which allows only e2e
+ │   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local, staging or
+ │   │   │                   prod, or throws "DATABASE must be local, staging or prod (see
+ │   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
+@@ -386,6 +389,9 @@ to-do-list/
+ │       ├── database/
+ │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
+ │       │   │                 AWS rejects count as not logged in, other AWS errors don't
++│       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
++│       │   │                 token, a non-token, and a token with no sub or exp give the 401; DEV_AUTH=e2e acts as
++│       │   │                 e2e-user; any other DEV_AUTH value throws
+ │       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
+ │       │   │                 server, anything else throws; staging and prod need an AWS login;
+ │       │   │                 pnpm invoke accepts only local
+diff --git a/e2e/playwright.config.ts b/e2e/playwright.config.ts
+index 7e87d22..74911f9 100644
+--- a/e2e/playwright.config.ts
++++ b/e2e/playwright.config.ts
+@@ -29,6 +29,8 @@ export default defineConfig({
+     env: {
+       TODOS_TABLE: "tdl-e2e-todos",
+       DATABASE: "local",
++      // Every request acts as e2e-user, with no token: the dev server skips the token check (api/dev/dev-auth.ts).
++      DEV_AUTH: "e2e",
+       // The API logs each request at INFO, which floods the run's output.
+       POWERTOOLS_LOG_LEVEL: "WARN",
+     },

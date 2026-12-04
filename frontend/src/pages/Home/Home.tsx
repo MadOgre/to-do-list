@@ -9,7 +9,15 @@ import {
   useListTodos,
   useSetTodoCompleted,
 } from "@/api-hooks";
-import { NewTodoInput, PageLayout, TodoFilters, TodoFooter, TodoRow } from "@/components";
+import {
+  NewTodoInput,
+  PageLayout,
+  SignOutButton,
+  TodoFilters,
+  TodoFooter,
+  TodoRow,
+  UserAvatar,
+} from "@/components";
 import type { Todo, TodoFilter } from "@/types";
 
 import classes from "./Home.module.scss";
@@ -69,8 +77,16 @@ export const Home: FC = () => {
     });
   };
 
+  // The avatar and "Sign out" sit closer to each other than to the theme toggle.
+  const signedInUser = (
+    <div className={classes.signedInUser}>
+      <UserAvatar />
+      <SignOutButton />
+    </div>
+  );
+
   return (
-    <PageLayout>
+    <PageLayout headerActions={signedInUser}>
       <Stack className={classes.content}>
         <NewTodoInput onCreate={(title) => createTodo.mutateAsync({ title })} />
         {isError && <Alert color="red">Could not load your todos.</Alert>}

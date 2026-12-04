@@ -1,0 +1,24 @@
+ .env.example                                       |  3 +++
+ api/CLAUDE.md                                      |  3 ++-
+ api/dev/invoke-event.ts                            | 12 ++++++++++
+ api/dev/invoke.ts                                  |  3 ++-
+ .../todos/route-handlers/clear-completed-todos.ts  |  3 ++-
+ .../resources/todos/route-handlers/create-todo.ts  |  3 ++-
+ .../resources/todos/route-handlers/delete-todo.ts  |  3 ++-
+ .../resources/todos/route-handlers/list-todos.ts   |  5 +++--
+ .../todos/route-handlers/set-todo-completed.ts     |  3 ++-
+ api/src/resources/todos/todos-repository.ts        |  3 ---
+ api/src/route-handler-tools/json-body.ts           |  6 ++---
+ api/src/route-handler-tools/owner.ts               |  6 +++++
+ api/src/route-handler-tools/route-handler.ts       |  4 ++--
+ api/src/router/router.ts                           |  4 ++--
+ api/tests/database/invoke-event.test.ts            | 26 ++++++++++++++++++++++
+ api/tests/fixtures/events.ts                       |  9 +++++---
+ .../route-handlers/clear-completed-todos.test.ts   |  5 ++---
+ .../todos/route-handlers/create-todo.test.ts       |  5 ++---
+ .../todos/route-handlers/delete-todo.test.ts       | 14 +++++++++---
+ .../todos/route-handlers/list-todos.test.ts        |  5 ++---
+ .../route-handlers/set-todo-completed.test.ts      | 15 ++++++++++---
+ docs/local-development.md                          |  3 ++-
+ docs/structure.md                                  | 20 +++++++++++------
+ 23 files changed, 119 insertions(+), 44 deletions(-)

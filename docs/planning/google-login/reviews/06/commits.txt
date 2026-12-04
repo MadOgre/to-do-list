@@ -1,0 +1,1 @@
+7ee4f02 Add the Privacy Policy Page at /privacy and link it from the Sign-in Page

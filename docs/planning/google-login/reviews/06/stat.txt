@@ -1,0 +1,14 @@
+ .../tickets/06-the-privacy-policy-page.md          | 25 +++---
+ docs/structure.md                                  | 10 ++-
+ e2e/tests/privacy-policy.spec.ts                   | 71 ++++++++++++++++
+ frontend/CLAUDE.md                                 |  4 +-
+ .../components/CardFooter/CardFooter.module.scss   | 12 +++
+ frontend/src/components/CardFooter/CardFooter.tsx  | 12 +++
+ frontend/src/components/index.ts                   |  1 +
+ .../pages/PrivacyPolicy/PrivacyPolicy.module.scss  | 84 +++++++++++++++++++
+ frontend/src/pages/PrivacyPolicy/PrivacyPolicy.tsx | 96 ++++++++++++++++++++++
+ frontend/src/pages/SignIn/SignIn.module.scss       |  7 ++
+ frontend/src/pages/SignIn/SignIn.tsx               | 33 ++++----
+ frontend/src/pages/index.ts                        |  1 +
+ frontend/src/routes.tsx                            |  3 +-
+ 13 files changed, 331 insertions(+), 28 deletions(-)

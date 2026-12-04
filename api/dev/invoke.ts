@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 
 import type { handler as sourceHandler } from "../src/index.ts";
 import { checkInvokeDatabase } from "./dev-database.ts";
+import { withOwner } from "./invoke-event.ts";
 import { makeLocalContext } from "./local-context.ts";
 
 // What the bundle exports. TypeScript can't read the bundle's types, so this says it:
@@ -21,7 +22,7 @@ if (eventFile === undefined) {
 }
 
 const eventText = await readFile(eventFile, "utf8");
-const event = JSON.parse(eventText) as APIGatewayProxyEventV2;
+const event = withOwner(JSON.parse(eventText) as APIGatewayProxyEventV2, process.env.SEED_OWNER_ID);
 
 const bundleUrl = new URL("../dist/index.mjs", import.meta.url);
 const bundle = (await import(bundleUrl.href)) as Bundle;

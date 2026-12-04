@@ -1,0 +1,13 @@
+ .../05-continue-with-google-and-the-callback.md    |  36 ++--
+ docs/structure.md                                  |  14 +-
+ e2e/tests/continue-with-google.spec.ts             | 221 +++++++++++++++++++++
+ frontend/CLAUDE.md                                 |   3 +-
+ frontend/src/auth/user-manager.ts                  |   1 +
+ frontend/src/main.tsx                              |   6 +-
+ frontend/src/pages/SignIn/SignIn.tsx               |  28 ++-
+ .../src/pages/SignInCallback/SignInCallback.tsx    |  39 ++++
+ frontend/src/pages/index.ts                        |   1 +
+ frontend/src/routes.tsx                            |   3 +-
+ frontend/src/types/index.ts                        |   1 +
+ frontend/src/types/sign-in-page-state.ts           |   4 +
+ 12 files changed, 334 insertions(+), 23 deletions(-)

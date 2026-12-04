@@ -4,7 +4,12 @@
     "module": "nodenext",
     "target": "esnext",
     "lib": ["esnext"],
-    "types": ["node"]
+    "types": ["node"],
+    // The email forwarder's logic is plain JavaScript with JSDoc types, so its test can import those types.
+    "allowJs": true,
+    "checkJs": true
   },
-  "include": ["deploy-decision", "tests", "vitest.config.ts"]
+  // Not the forwarder's index.mjs: it imports the AWS SDK, which Lambda's runtime provides and this package doesn't
+  // install.
+  "include": ["deploy-decision", "tests", "account/mail-forwarder/forwarder.mjs", "vitest.config.ts"]
 }

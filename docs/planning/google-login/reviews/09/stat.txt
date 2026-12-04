@@ -1,0 +1,18 @@
+ .github/workflows/deploy-staging.yml |   2 +-
+ .github/workflows/promote.yml        |   5 +-
+ bin/build-frontend.sh                |  35 +++++++++
+ bin/upload-frontend.sh               |   4 +-
+ docs/ci-cd.md                        |   3 +-
+ docs/local-development.md            |  24 +++---
+ docs/sign-in-setup.md                | 120 +++++++++++++++++++++++++++++
+ docs/structure.md                    |  50 +++++++++---
+ infra/CLAUDE.md                      |  14 +++-
+ infra/account/main.tf                |  11 +++
+ infra/envs/prod/main.tf              |  14 ++++
+ infra/envs/staging/main.tf           |  15 ++++
+ infra/modules/app/cognito.tf         | 145 +++++++++++++++++++++++++++++++++++
+ infra/modules/app/main.tf            |  27 +++++--
+ infra/modules/app/outputs.tf         |  10 +++
+ infra/modules/app/variables.tf       |  19 ++++-
+ package.json                         |   4 +-
+ 17 files changed, 462 insertions(+), 40 deletions(-)

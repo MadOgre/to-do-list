@@ -1,0 +1,565 @@
+diff --git a/.env.example b/.env.example
+index e5a0086..c6d5142 100644
+--- a/.env.example
++++ b/.env.example
+@@ -15,3 +15,6 @@ DATABASE=local
+ # The todos table in DynamoDB Local, named in infra/modules/app/dynamodb.tf.
+ # TODOS_TABLE is ignored for anything that isn't local.
+ TODOS_TABLE=tdl-dev-todos
++
++# The Owner that pnpm invoke runs a sample event as: the sub claim of your own Staging User.
++SEED_OWNER_ID=XXXXXXX
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index 25c2c88..6d7ff21 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -24,11 +24,12 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ | The route handler and result types | `src/route-handler-tools/route-handler.ts` |
+ | The method type, and the startup check of `routes.json` | `src/router/routes.ts` |
+ | Build a response, or a failed request's whole result | `src/route-handler-tools/responses.ts` |
++| Get the request's Owner (the token's `sub`) | `src/route-handler-tools/owner.ts` (`readOwnerId`): every route handler passes it to the repository |
+ | Read and check a JSON request body | `src/route-handler-tools/json-body.ts` (`readJsonBody`) |
+ | Outcome codes and the log format | `src/route-handler-tools/outcome-codes.ts` (its error codes come from `common/src/error-body.ts`), `docs/logging.md` |
+ | The shapes of the request, response and error bodies | `common/src/` (the package `@to-do-list/common`) |
+ | How the dev server differs from Lambda | `docs/local-development.md` |
+-| Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`), `dev/sample-events/` |
++| Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`, as the Owner `SEED_OWNER_ID` names, which `dev/invoke-event.ts` (`withOwner`) puts into the event's claims), `dev/sample-events/` |
+ | Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
+ | Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
+ | The dev server's token step and the `DEV_AUTH` check | `dev/dev-auth.ts` (`readToken`, `devAuth`) |
+diff --git a/api/dev/invoke-event.ts b/api/dev/invoke-event.ts
+new file mode 100644
+index 0000000..f982cc9
+--- /dev/null
++++ b/api/dev/invoke-event.ts
+@@ -0,0 +1,12 @@
++// Adds the Owner to a sample event, as API Gateway's JWT authorizer would: SEED_OWNER_ID becomes the token's sub claim.
++// A sample event is parsed JSON, so it can hold anything.
++export const withOwner = <Event extends { requestContext?: object }>(event: Event, seedOwnerId: string | undefined) => {
++  if (seedOwnerId === undefined || seedOwnerId === "") {
++    throw new Error("SEED_OWNER_ID must be set in the root .env (see .env.example)");
++  }
++
++  return {
++    ...event,
++    requestContext: { ...event.requestContext, authorizer: { jwt: { claims: { sub: seedOwnerId }, scopes: null } } },
++  };
++};
+diff --git a/api/dev/invoke.ts b/api/dev/invoke.ts
+index 062cd89..16246d2 100644
+--- a/api/dev/invoke.ts
++++ b/api/dev/invoke.ts
+@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
+ 
+ import type { handler as sourceHandler } from "../src/index.ts";
+ import { checkInvokeDatabase } from "./dev-database.ts";
++import { withOwner } from "./invoke-event.ts";
+ import { makeLocalContext } from "./local-context.ts";
+ 
+ // What the bundle exports. TypeScript can't read the bundle's types, so this says it:
+@@ -21,7 +22,7 @@ if (eventFile === undefined) {
+ }
+ 
+ const eventText = await readFile(eventFile, "utf8");
+-const event = JSON.parse(eventText) as APIGatewayProxyEventV2;
++const event = withOwner(JSON.parse(eventText) as APIGatewayProxyEventV2, process.env.SEED_OWNER_ID);
+ 
+ const bundleUrl = new URL("../dist/index.mjs", import.meta.url);
+ const bundle = (await import(bundleUrl.href)) as Bundle;
+diff --git a/api/src/resources/todos/route-handlers/clear-completed-todos.ts b/api/src/resources/todos/route-handlers/clear-completed-todos.ts
+index 1404b2c..d65bde1 100644
+--- a/api/src/resources/todos/route-handlers/clear-completed-todos.ts
++++ b/api/src/resources/todos/route-handlers/clear-completed-todos.ts
+@@ -1,3 +1,4 @@
++import { readOwnerId } from "../../../route-handler-tools/owner.ts";
+ import { errorResult, noContent } from "../../../route-handler-tools/responses.ts";
+ import type { RouteHandler } from "../../../route-handler-tools/route-handler.ts";
+ import * as todosRepository from "../todos-repository.ts";
+@@ -8,7 +9,7 @@ export const clearCompletedTodos: RouteHandler = async (event) => {
+     return errorResult(400, "invalid_query", "the query must be completed=true");
+   }
+ 
+-  const count = await todosRepository.clearCompletedTodos(todosRepository.DEMO_OWNER_ID);
++  const count = await todosRepository.clearCompletedTodos(readOwnerId(event));
+ 
+   return {
+     outcome: "cleared",
+diff --git a/api/src/resources/todos/route-handlers/create-todo.ts b/api/src/resources/todos/route-handlers/create-todo.ts
+index 5bd5df2..8464c41 100644
+--- a/api/src/resources/todos/route-handlers/create-todo.ts
++++ b/api/src/resources/todos/route-handlers/create-todo.ts
+@@ -3,6 +3,7 @@ import { randomUUIDv7 } from "node:crypto";
+ import { createTodoBodySchema } from "@to-do-list/common";
+ 
+ import { readJsonBody } from "../../../route-handler-tools/json-body.ts";
++import { readOwnerId } from "../../../route-handler-tools/owner.ts";
+ import { json } from "../../../route-handler-tools/responses.ts";
+ import type { RouteHandler } from "../../../route-handler-tools/route-handler.ts";
+ import * as todosRepository from "../todos-repository.ts";
+@@ -15,7 +16,7 @@ export const createTodo: RouteHandler = async (event) => {
+ 
+   // A version 7 UUID starts with its creation time, so the newest Todo sorts last in the table.
+   const todoId = randomUUIDv7();
+-  const todo = await todosRepository.createTodo(todosRepository.DEMO_OWNER_ID, todoId, check.body.title);
++  const todo = await todosRepository.createTodo(readOwnerId(event), todoId, check.body.title);
+ 
+   return {
+     outcome: "created",
+diff --git a/api/src/resources/todos/route-handlers/delete-todo.ts b/api/src/resources/todos/route-handlers/delete-todo.ts
+index 2a50b99..2946fc0 100644
+--- a/api/src/resources/todos/route-handlers/delete-todo.ts
++++ b/api/src/resources/todos/route-handlers/delete-todo.ts
+@@ -1,3 +1,4 @@
++import { readOwnerId } from "../../../route-handler-tools/owner.ts";
+ import { errorResult, noContent } from "../../../route-handler-tools/responses.ts";
+ import type { RouteHandler } from "../../../route-handler-tools/route-handler.ts";
+ import { isValidTodoId } from "../todo-id.ts";
+@@ -9,7 +10,7 @@ export const deleteTodo: RouteHandler = async (event) => {
+     return errorResult(400, "invalid_id", "the ID isn't 1 to 64 letters, digits or hyphens");
+   }
+ 
+-  await todosRepository.deleteTodo(todosRepository.DEMO_OWNER_ID, todoId);
++  await todosRepository.deleteTodo(readOwnerId(event), todoId);
+ 
+   return {
+     outcome: "deleted",
+diff --git a/api/src/resources/todos/route-handlers/list-todos.ts b/api/src/resources/todos/route-handlers/list-todos.ts
+index 3a5b07f..26e57e3 100644
+--- a/api/src/resources/todos/route-handlers/list-todos.ts
++++ b/api/src/resources/todos/route-handlers/list-todos.ts
+@@ -1,9 +1,10 @@
++import { readOwnerId } from "../../../route-handler-tools/owner.ts";
+ import { json } from "../../../route-handler-tools/responses.ts";
+ import type { RouteHandler } from "../../../route-handler-tools/route-handler.ts";
+ import * as todosRepository from "../todos-repository.ts";
+ 
+-export const listTodos: RouteHandler = async () => {
+-  const todos = await todosRepository.listTodos(todosRepository.DEMO_OWNER_ID);
++export const listTodos: RouteHandler = async (event) => {
++  const todos = await todosRepository.listTodos(readOwnerId(event));
+ 
+   return {
+     outcome: "listed",
+diff --git a/api/src/resources/todos/route-handlers/set-todo-completed.ts b/api/src/resources/todos/route-handlers/set-todo-completed.ts
+index 339197f..28a1564 100644
+--- a/api/src/resources/todos/route-handlers/set-todo-completed.ts
++++ b/api/src/resources/todos/route-handlers/set-todo-completed.ts
+@@ -1,6 +1,7 @@
+ import { setTodoCompletedBodySchema } from "@to-do-list/common";
+ 
+ import { readJsonBody } from "../../../route-handler-tools/json-body.ts";
++import { readOwnerId } from "../../../route-handler-tools/owner.ts";
+ import { errorResult, json } from "../../../route-handler-tools/responses.ts";
+ import type { RouteHandler } from "../../../route-handler-tools/route-handler.ts";
+ import { isValidTodoId } from "../todo-id.ts";
+@@ -18,7 +19,7 @@ export const setTodoCompleted: RouteHandler = async (event) => {
+   }
+ 
+   const { completed, version } = check.body;
+-  const result = await todosRepository.setTodoCompleted(todosRepository.DEMO_OWNER_ID, todoId, completed, version);
++  const result = await todosRepository.setTodoCompleted(readOwnerId(event), todoId, completed, version);
+   if (result.status === "not_found") {
+     return errorResult(404, "not_found", `no todo with ID ${todoId}`);
+   }
+diff --git a/api/src/resources/todos/todos-repository.ts b/api/src/resources/todos/todos-repository.ts
+index 50fb35b..1ee6cdb 100644
+--- a/api/src/resources/todos/todos-repository.ts
++++ b/api/src/resources/todos/todos-repository.ts
+@@ -19,9 +19,6 @@ import { todosTableName } from "../../database/todos-table-name.ts";
+ 
+ const { DATABASE, TODOS_TABLE } = process.env;
+ 
+-// The one owner of every Todo until the app has logins. Then each request brings its own owner.
+-export const DEMO_OWNER_ID = "demo-owner";
+-
+ const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient(dynamoDbClientConfig(DATABASE)));
+ 
+ const todosTable = new Table({
+diff --git a/api/src/route-handler-tools/json-body.ts b/api/src/route-handler-tools/json-body.ts
+index 4ed41df..307aba5 100644
+--- a/api/src/route-handler-tools/json-body.ts
++++ b/api/src/route-handler-tools/json-body.ts
+@@ -1,4 +1,4 @@
+-import type { APIGatewayProxyEventV2 } from "aws-lambda";
++import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
+ import * as z from "zod";
+ 
+ import { errorResult } from "./responses.ts";
+@@ -8,7 +8,7 @@ import type { Result } from "./route-handler.ts";
+ type BodyCheck<Body> = { ok: true; body: Body } | { ok: false; result: Result };
+ 
+ // The request body as text. API Gateway and the dev server send some bodies in base64.
+-const getBodyText = (event: APIGatewayProxyEventV2) => {
++const getBodyText = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
+   if (event.body === undefined) {
+     return undefined;
+   }
+@@ -19,7 +19,7 @@ const getBodyText = (event: APIGatewayProxyEventV2) => {
+ };
+ 
+ // Reads the request body as JSON, and checks it against the route's schema from @to-do-list/common.
+-export const readJsonBody = <Body>(event: APIGatewayProxyEventV2, schema: z.ZodType<Body>): BodyCheck<Body> => {
++export const readJsonBody = <Body>(event: APIGatewayProxyEventV2WithJWTAuthorizer, schema: z.ZodType<Body>): BodyCheck<Body> => {
+   const text = getBodyText(event);
+   if (text === undefined) {
+     return { ok: false, result: errorResult(400, "invalid_body", "the body is missing") };
+diff --git a/api/src/route-handler-tools/owner.ts b/api/src/route-handler-tools/owner.ts
+new file mode 100644
+index 0000000..475932a
+--- /dev/null
++++ b/api/src/route-handler-tools/owner.ts
+@@ -0,0 +1,6 @@
++import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
++
++// The Owner of the request: the sub claim of the access token.
++// API Gateway's JWT authorizer, or the dev server, puts the claims in the event, and a request without a sub never gets here.
++export const readOwnerId = (event: APIGatewayProxyEventV2WithJWTAuthorizer) =>
++  String(event.requestContext.authorizer.jwt.claims.sub);
+diff --git a/api/src/route-handler-tools/route-handler.ts b/api/src/route-handler-tools/route-handler.ts
+index 13431b2..7901460 100644
+--- a/api/src/route-handler-tools/route-handler.ts
++++ b/api/src/route-handler-tools/route-handler.ts
+@@ -1,4 +1,4 @@
+-import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
++import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
+ 
+ import type { RequestOutcomeCode } from "./outcome-codes.ts";
+ 
+@@ -10,4 +10,4 @@ export interface Result {
+ }
+ 
+ // Every route handler has this shape, so the router can call any of them the same way.
+-export type RouteHandler = (event: APIGatewayProxyEventV2) => Promise<Result>;
++export type RouteHandler = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => Promise<Result>;
+diff --git a/api/src/router/router.ts b/api/src/router/router.ts
+index a2229c5..988f6ec 100644
+--- a/api/src/router/router.ts
++++ b/api/src/router/router.ts
+@@ -1,4 +1,4 @@
+-import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
++import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda";
+ 
+ import type { RouteHandler } from "../route-handler-tools/route-handler.ts";
+ import * as handlers from "./handler-registry.ts";
+@@ -21,7 +21,7 @@ for (const route of routes) {
+ }
+ 
+ export const handler = async (
+-  event: APIGatewayProxyEventV2,
++  event: APIGatewayProxyEventV2WithJWTAuthorizer,
+   context: Context,
+ ): Promise<APIGatewayProxyStructuredResultV2> => {
+   logger.resetKeys();
+diff --git a/api/tests/database/invoke-event.test.ts b/api/tests/database/invoke-event.test.ts
+new file mode 100644
+index 0000000..c582163
+--- /dev/null
++++ b/api/tests/database/invoke-event.test.ts
+@@ -0,0 +1,26 @@
++import { describe, expect, it } from "vitest";
++
++import { withOwner } from "../../dev/invoke-event.ts";
++
++describe("withOwner", () => {
++  it("puts SEED_OWNER_ID into the event's claims as sub, and keeps the event's other fields", () => {
++    const event = withOwner({ routeKey: "GET /api/todos", requestContext: { requestId: "local-list-todos" } }, "sub-ana");
++
++    expect(event).toEqual({
++      routeKey: "GET /api/todos",
++      requestContext: {
++        requestId: "local-list-todos",
++        authorizer: { jwt: { claims: { sub: "sub-ana" }, scopes: null } },
++      },
++    });
++  });
++
++  it.each([{ label: "missing", value: undefined }, { label: "empty", value: "" }])(
++    "stops with the .env message when SEED_OWNER_ID is $label",
++    ({ value }) => {
++      expect(() => withOwner({ routeKey: "GET /api/todos", requestContext: {} }, value)).toThrow(
++        "SEED_OWNER_ID must be set in the root .env (see .env.example)",
++      );
++    },
++  );
++});
+diff --git a/api/tests/fixtures/events.ts b/api/tests/fixtures/events.ts
+index 955a211..255d9fa 100644
+--- a/api/tests/fixtures/events.ts
++++ b/api/tests/fixtures/events.ts
+@@ -1,8 +1,10 @@
+-import type { APIGatewayProxyEventV2 } from "aws-lambda";
++import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
+ 
+ // The parts of an event that a route handler reads. Each test gives only the parts it needs.
+ interface EventParts {
+   routeKey: string;
++  // The token's sub claim, which is the Owner. Tests that don't check the Owner leave it out.
++  sub?: string;
+   body?: string;
+   pathParameters?: Record<string, string>;
+   queryStringParameters?: Record<string, string>;
+@@ -10,16 +12,17 @@ interface EventParts {
+ 
+ // A whole API Gateway event, as the router passes it to a route handler.
+ // The fixed values fill the fields that every event must have, and that no route handler reads.
+-export const makeEvent = ({ routeKey, body, pathParameters, queryStringParameters }: EventParts) => {
++export const makeEvent = ({ routeKey, sub = "test-sub", body, pathParameters, queryStringParameters }: EventParts) => {
+   const [method = "GET", path = "/"] = routeKey.split(" ");
+ 
+-  const event: APIGatewayProxyEventV2 = {
++  const event: APIGatewayProxyEventV2WithJWTAuthorizer = {
+     version: "2.0",
+     routeKey,
+     rawPath: path,
+     rawQueryString: "",
+     headers: {},
+     requestContext: {
++      authorizer: { jwt: { claims: { sub }, scopes: null } },
+       accountId: "test",
+       apiId: "test",
+       domainName: "test",
+diff --git a/api/tests/resources/todos/route-handlers/clear-completed-todos.test.ts b/api/tests/resources/todos/route-handlers/clear-completed-todos.test.ts
+index 5ec5fb9..1ab0eaa 100644
+--- a/api/tests/resources/todos/route-handlers/clear-completed-todos.test.ts
++++ b/api/tests/resources/todos/route-handlers/clear-completed-todos.test.ts
+@@ -5,7 +5,6 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
+ import { makeEvent } from "../../../fixtures/events.ts";
+ 
+ vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
+-  DEMO_OWNER_ID: "demo-owner",
+   clearCompletedTodos: vi.fn(),
+ }));
+ 
+@@ -16,10 +15,10 @@ describe("clearCompletedTodos", () => {
+     vi.mocked(todosRepository.clearCompletedTodos).mockResolvedValue(2);
+ 
+     const result = await clearCompletedTodos(
+-      makeEvent({ routeKey: ROUTE_KEY, queryStringParameters: { completed: "true" } }),
++      makeEvent({ routeKey: ROUTE_KEY, sub: "sub-ana", queryStringParameters: { completed: "true" } }),
+     );
+ 
+-    expect(todosRepository.clearCompletedTodos).toHaveBeenCalledWith("demo-owner");
++    expect(todosRepository.clearCompletedTodos).toHaveBeenCalledWith("sub-ana");
+     expect(result.outcome).toBe("cleared");
+     expect(result.message).toBe("cleared 2 completed todos");
+     expect(result.response.statusCode).toBe(204);
+diff --git a/api/tests/resources/todos/route-handlers/create-todo.test.ts b/api/tests/resources/todos/route-handlers/create-todo.test.ts
+index b93a287..c7d448b 100644
+--- a/api/tests/resources/todos/route-handlers/create-todo.test.ts
++++ b/api/tests/resources/todos/route-handlers/create-todo.test.ts
+@@ -7,7 +7,6 @@ import { makeEvent } from "../../../fixtures/events.ts";
+ // Replaces the repository for every test in this file. The route handler gets these exports in place of the real
+ // ones, so no test talks to DynamoDB, and the real file's TODOS_TABLE check never runs.
+ vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
+-  DEMO_OWNER_ID: "demo-owner",
+   createTodo: vi.fn(),
+ }));
+ 
+@@ -16,9 +15,9 @@ describe("createTodo", () => {
+     const todo = { todo_id: "test-id", title: "Buy milk", completed: false, version: 1 };
+     vi.mocked(todosRepository.createTodo).mockResolvedValue(todo);
+ 
+-    const result = await createTodo(makeEvent({ routeKey: "POST /api/todos", body: '{"title":"Buy milk"}' }));
++    const result = await createTodo(makeEvent({ routeKey: "POST /api/todos", sub: "sub-ana", body: '{"title":"Buy milk"}' }));
+ 
+-    expect(todosRepository.createTodo).toHaveBeenCalledWith("demo-owner", expect.any(String), "Buy milk");
++    expect(todosRepository.createTodo).toHaveBeenCalledWith("sub-ana", expect.any(String), "Buy milk");
+     expect(result.outcome).toBe("created");
+     expect(result.response.statusCode).toBe(201);
+     expect(JSON.parse(result.response.body ?? "")).toEqual(todo);
+diff --git a/api/tests/resources/todos/route-handlers/delete-todo.test.ts b/api/tests/resources/todos/route-handlers/delete-todo.test.ts
+index 39ead8b..60d77d3 100644
+--- a/api/tests/resources/todos/route-handlers/delete-todo.test.ts
++++ b/api/tests/resources/todos/route-handlers/delete-todo.test.ts
+@@ -5,7 +5,6 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
+ import { makeEvent } from "../../../fixtures/events.ts";
+ 
+ vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
+-  DEMO_OWNER_ID: "demo-owner",
+   deleteTodo: vi.fn(),
+ }));
+ 
+@@ -13,14 +12,23 @@ const ROUTE_KEY = "DELETE /api/todos/{todo_id}";
+ 
+ describe("deleteTodo", () => {
+   it("deletes the Todo and answers 204 with no body", async () => {
+-    const result = await deleteTodo(makeEvent({ routeKey: ROUTE_KEY, pathParameters: { todo_id: "test-id" } }));
++    const result = await deleteTodo(makeEvent({ routeKey: ROUTE_KEY, sub: "sub-ana", pathParameters: { todo_id: "test-id" } }));
+ 
+-    expect(todosRepository.deleteTodo).toHaveBeenCalledWith("demo-owner", "test-id");
++    expect(todosRepository.deleteTodo).toHaveBeenCalledWith("sub-ana", "test-id");
+     expect(result.outcome).toBe("deleted");
+     expect(result.response.statusCode).toBe(204);
+     expect(result.response.body).toBeUndefined();
+   });
+ 
++  it("answers 204 for another User's Todo, and asks the repository to delete it only under the caller's Owner", async () => {
++    const result = await deleteTodo(
++      makeEvent({ routeKey: ROUTE_KEY, sub: "sub-ana", pathParameters: { todo_id: "todo-b1" } }),
++    );
++
++    expect(todosRepository.deleteTodo).toHaveBeenCalledWith("sub-ana", "todo-b1");
++    expect(result.response.statusCode).toBe(204);
++  });
++
+   it("answers 400 invalid_id for an ID with other characters, and deletes nothing", async () => {
+     const result = await deleteTodo(makeEvent({ routeKey: ROUTE_KEY, pathParameters: { todo_id: "not an id!" } }));
+ 
+diff --git a/api/tests/resources/todos/route-handlers/list-todos.test.ts b/api/tests/resources/todos/route-handlers/list-todos.test.ts
+index 1dcdd48..b3b9717 100644
+--- a/api/tests/resources/todos/route-handlers/list-todos.test.ts
++++ b/api/tests/resources/todos/route-handlers/list-todos.test.ts
+@@ -5,7 +5,6 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
+ import { makeEvent } from "../../../fixtures/events.ts";
+ 
+ vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
+-  DEMO_OWNER_ID: "demo-owner",
+   listTodos: vi.fn(),
+ }));
+ 
+@@ -17,9 +16,9 @@ describe("listTodos", () => {
+     ];
+     vi.mocked(todosRepository.listTodos).mockResolvedValue(todos);
+ 
+-    const result = await listTodos(makeEvent({ routeKey: "GET /api/todos" }));
++    const result = await listTodos(makeEvent({ routeKey: "GET /api/todos", sub: "sub-ana" }));
+ 
+-    expect(todosRepository.listTodos).toHaveBeenCalledWith("demo-owner");
++    expect(todosRepository.listTodos).toHaveBeenCalledWith("sub-ana");
+     expect(result.outcome).toBe("listed");
+     expect(result.response.statusCode).toBe(200);
+     expect(JSON.parse(result.response.body ?? "")).toEqual(todos);
+diff --git a/api/tests/resources/todos/route-handlers/set-todo-completed.test.ts b/api/tests/resources/todos/route-handlers/set-todo-completed.test.ts
+index 9b53ed5..1b1d52d 100644
+--- a/api/tests/resources/todos/route-handlers/set-todo-completed.test.ts
++++ b/api/tests/resources/todos/route-handlers/set-todo-completed.test.ts
+@@ -5,7 +5,6 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
+ import { makeEvent } from "../../../fixtures/events.ts";
+ 
+ vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
+-  DEMO_OWNER_ID: "demo-owner",
+   setTodoCompleted: vi.fn(),
+ }));
+ 
+@@ -13,7 +12,7 @@ const ROUTE_KEY = "PATCH /api/todos/{todo_id}";
+ 
+ // A PATCH for the Todo "test-id" that sets it completed, from version 1, unless a test gives other parts.
+ const makePatchEvent = (todoId = "test-id", body = '{"completed":true,"version":1}') =>
+-  makeEvent({ routeKey: ROUTE_KEY, pathParameters: { todo_id: todoId }, body });
++  makeEvent({ routeKey: ROUTE_KEY, sub: "sub-ana", pathParameters: { todo_id: todoId }, body });
+ 
+ describe("setTodoCompleted", () => {
+   it("answers 200 with the changed Todo", async () => {
+@@ -22,7 +21,7 @@ describe("setTodoCompleted", () => {
+ 
+     const result = await setTodoCompleted(makePatchEvent());
+ 
+-    expect(todosRepository.setTodoCompleted).toHaveBeenCalledWith("demo-owner", "test-id", true, 1);
++    expect(todosRepository.setTodoCompleted).toHaveBeenCalledWith("sub-ana", "test-id", true, 1);
+     expect(result.outcome).toBe("updated");
+     expect(result.response.statusCode).toBe(200);
+     expect(JSON.parse(result.response.body ?? "")).toEqual(todo);
+@@ -37,6 +36,16 @@ describe("setTodoCompleted", () => {
+     expect(result.response.statusCode).toBe(404);
+   });
+ 
++  it("answers 404 not_found for another User's Todo, which the repository doesn't find under the caller's Owner", async () => {
++    vi.mocked(todosRepository.setTodoCompleted).mockResolvedValue({ status: "not_found" });
++
++    const result = await setTodoCompleted(makePatchEvent("todo-b1"));
++
++    expect(todosRepository.setTodoCompleted).toHaveBeenCalledWith("sub-ana", "todo-b1", true, 1);
++    expect(result.outcome).toBe("not_found");
++    expect(result.response.statusCode).toBe(404);
++  });
++
+   it("answers 409 version_conflict when the Todo changed after the client's version", async () => {
+     vi.mocked(todosRepository.setTodoCompleted).mockResolvedValue({ status: "version_conflict" });
+ 
+diff --git a/docs/local-development.md b/docs/local-development.md
+index a9fc7fd..bd7dc17 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -70,7 +70,7 @@ Saving a `.ts` or `.json` file in `api/src/` or `api/dev/` (except the sample ev
+ 
+ The function's log lines print in the terminal, indented (`POWERTOOLS_DEV=true` in `.env`), with the same keys as in CloudWatch. Each response's `apigw-requestid` header is the `correlation_id` of its lines, as in AWS (see [logging.md](logging.md)).
+ 
+-`pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`. `pnpm invoke` runs only with `DATABASE=local`, so it reads and writes only DynamoDB Local, in the table that `TODOS_TABLE` names. With any other `DATABASE`, or none, it stops with `pnpm invoke runs only with DATABASE=local (see .env.example)` before it runs the function. To debug with real data, use the dev server.
++`pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`. `pnpm invoke` runs the event as the Owner that `SEED_OWNER_ID` names: it puts that value into the event's claims as `sub`, as API Gateway's JWT authorizer would, and the sample events carry no `sub`. Without `SEED_OWNER_ID`, or with an empty one, it stops with `SEED_OWNER_ID must be set in the root .env (see .env.example)`. It runs only with `DATABASE=local`, so it reads and writes only DynamoDB Local, in the table that `TODOS_TABLE` names. With any other `DATABASE`, or none, it stops with `pnpm invoke runs only with DATABASE=local (see .env.example)` before it runs the function. To debug with real data, use the dev server.
+ 
+ The dev server also plays API Gateway's JWT authorizer (`api/dev/dev-auth.ts`). A request with no valid access token in its `Authorization: Bearer <token>` header gets `401` with `{"message":"Unauthorized"}`, and the Route Handler doesn't run. A valid token runs the Route Handler with the token's claims in `event.requestContext.authorizer.jwt.claims`. The server reads the token's payload and checks that `sub` is a non-empty string and `exp` is in the future. It checks no signature, because a check on localhost protects nothing. With `DEV_AUTH=e2e` (see [Settings](#settings)), the server skips the token check.
+ 
+@@ -126,6 +126,7 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
+ | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
+ | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+ | `DEV_AUTH` | Only the e2e config sets it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
++| `SEED_OWNER_ID` | The Owner that `pnpm invoke` runs a sample event as: the `sub` claim of your own Staging User. `pnpm invoke` stops without it. |
+ | `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
+ 
+ When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
+diff --git a/docs/structure.md b/docs/structure.md
+index a17694d..2a58ad1 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -13,7 +13,7 @@ to-do-list/
+ │                           metadata file (api/dynamodb-local-metadata.json), editor and OS files, and
+ │                           Terraform's working folders,
+ │                           state files, variable files, crash logs and saved plans
+-├── .env.example            the API's settings that pnpm dev, pnpm invoke and pnpm db:reset read,
++├── .env.example            the API's settings (including SEED_OWNER_ID) that pnpm dev, pnpm invoke and pnpm db:reset read,
+ │                           with their values; committed
+ ├── .env                    your own copy of .env.example; gitignored
+ ├── .nvmrc                  pins Node 26 for version managers such as fnm and nvm
+@@ -328,17 +328,19 @@ to-do-list/
+ │   │   │   │                         codes come from common/
+ │   │   │   ├── json-body.ts          readJsonBody: reads a request body as JSON and checks it against a
+ │   │   │   │                         schema from @to-do-list/common, or gives the 400 result
++│   │   │   ├── owner.ts              readOwnerId: the request's Owner, the sub claim of the token that API
++│   │   │   │                         Gateway's JWT authorizer (or the dev server) puts in the event
+ │   │   │   └── responses.ts          json, noContent and errorResult (a failed request's whole result, with
+ │   │   │                             the error body): build HTTP responses
+ │   │   └── resources/                one folder per resource
+ │   │       └── todos/
+ │   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
+-│   │           │                         DEMO_OWNER_ID, the one owner until the login: creates, lists,
+-│   │           │                         changes and deletes one owner's Todos; the table name comes from
+-│   │           │                         todosTableName, and the client's settings from DATABASE
++│   │           │                         creates, lists, changes and deletes one Owner's Todos; the table
++│   │           │                         name comes from todosTableName, and the client's settings from
++│   │           │                         DATABASE
+ │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
+ │   │           └── route-handlers/       one file per route
+-│   │               ├── list-todos.ts             GET /api/todos: the owner's Todos, newest first
++│   │               ├── list-todos.ts             GET /api/todos: the Owner's Todos, newest first
+ │   │               ├── create-todo.ts            POST /api/todos: checks the body, makes the ID (a version
+ │   │               │                             7 UUID), writes the Todo and returns it with 201
+ │   │               ├── set-todo-completed.ts     PATCH /api/todos/{todo_id}: sets completed if the version
+@@ -364,7 +366,9 @@ to-do-list/
+ │   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
+ │   │   │                   throws for invoke.ts unless DATABASE is local
+ │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
+-│   │   │                   stand-in Lambda context; stops unless DATABASE is local
++│   │   │                   stand-in Lambda context, as the Owner SEED_OWNER_ID names; stops unless DATABASE is local
++│   │   ├── invoke-event.ts  withOwner: puts SEED_OWNER_ID into a sample event's claims as sub; throws "SEED_OWNER_ID
++│   │   │                   must be set in the root .env (see .env.example)" when it is missing or empty
+ │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
+ │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
+ │   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
+@@ -385,7 +389,7 @@ to-do-list/
+ │   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
+ │       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
+ │       ├── fixtures/
+-│       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
++│       │   └── events.ts   makeEvent: a whole API Gateway event, with the token's sub claim, from the parts a route handler reads
+ │       ├── database/
+ │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
+ │       │   │                 AWS rejects count as not logged in, other AWS errors don't
+@@ -395,6 +399,8 @@ to-do-list/
+ │       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
+ │       │   │                 server, anything else throws; staging and prod need an AWS login;
+ │       │   │                 pnpm invoke accepts only local
++│       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing
++│       │   │                 or empty one throws
+ │       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
+ │       │   │                 DATABASE
+ │       │   ├── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly

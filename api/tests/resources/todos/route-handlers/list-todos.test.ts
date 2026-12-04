@@ -5,7 +5,6 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
 import { makeEvent } from "../../../fixtures/events.ts";
 
 vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
-  DEMO_OWNER_ID: "demo-owner",
   listTodos: vi.fn(),
 }));
 
@@ -17,9 +16,9 @@ describe("listTodos", () => {
     ];
     vi.mocked(todosRepository.listTodos).mockResolvedValue(todos);
 
-    const result = await listTodos(makeEvent({ routeKey: "GET /api/todos" }));
+    const result = await listTodos(makeEvent({ routeKey: "GET /api/todos", sub: "sub-ana" }));
 
-    expect(todosRepository.listTodos).toHaveBeenCalledWith("demo-owner");
+    expect(todosRepository.listTodos).toHaveBeenCalledWith("sub-ana");
     expect(result.outcome).toBe("listed");
     expect(result.response.statusCode).toBe(200);
     expect(JSON.parse(result.response.body ?? "")).toEqual(todos);

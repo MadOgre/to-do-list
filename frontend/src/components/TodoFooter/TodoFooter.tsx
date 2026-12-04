@@ -1,10 +1,9 @@
 import { Box, Button, Text } from "@mantine/core";
 import type { FC } from "react";
 
-// From its own file, not the `@/components` barrel, which re-exports this file too.
-import { TodoFilters } from "@/components/TodoFilters/TodoFilters";
 import type { TodoFilter } from "@/types";
 
+import { TodoFilters } from "../TodoFilters/TodoFilters";
 import classes from "./TodoFooter.module.scss";
 
 export interface TodoFooterProps {

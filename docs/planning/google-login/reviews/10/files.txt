@@ -1,0 +1,15 @@
+GLOSSARY.md
+docs/local-development.md
+docs/planning/google-login/tickets/10-staging-without-the-password-with-noindex.md
+docs/structure.md
+infra/CLAUDE.md
+infra/account/main.tf
+infra/envs/prod/main.tf
+infra/envs/staging/main.tf
+infra/modules/app/cloudfront-noindex.js
+infra/modules/app/cloudfront-site-gate.js
+infra/modules/app/outputs.tf
+infra/modules/app/site.tf
+infra/modules/app/variables.tf
+infra/tests/cloudfront-noindex.test.ts
+infra/tests/cloudfront-site-gate.test.ts

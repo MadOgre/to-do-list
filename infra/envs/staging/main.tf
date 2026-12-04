@@ -1,4 +1,4 @@
-# The staging environment: the app's module, deployed with the name staging, behind the Staging Password.
+# The staging environment: the app's module, deployed with the name staging, behind the sign-in (ADR 0013).
 # Deploy it from the repo's root with `pnpm deploy:staging`.
 
 terraform {
@@ -38,8 +38,9 @@ provider "aws" {
 module "app" {
   source = "../../modules/app"
 
-  environment        = "staging"
-  basic_auth_enabled = true
+  environment = "staging"
+  # Search engines stay out of Staging.
+  noindex_enabled = true
   domain = {
     name      = "todos-staging.msemko.com"
     zone_name = "msemko.com"
@@ -48,6 +49,11 @@ module "app" {
   site_distribution_tags = {
     Name = "ToDoList Staging"
   }
+
+  # The client ID of the Staging Google Cloud project's OAuth client (docs/sign-in-setup.md, step 1).
+  google_client_id = "363100231423-e13svjjf3vf4qi9n2tnpfaq57s9pphit.apps.googleusercontent.com"
+  # pnpm dev signs in with Staging's user pool.
+  localhost_sign_in_enabled = true
 }
 
 output "api_url" {
@@ -58,6 +64,16 @@ output "site_url" {
   value = module.app.site_url
 }
 
+# bin/build-frontend.sh reads the next two outputs. Locally, frontend/.env.local holds Staging's values
+# (docs/sign-in-setup.md, step 6).
+output "cognito_domain" {
+  value = module.app.cognito_domain
+}
+
+output "cognito_client_id" {
+  value = module.app.cognito_client_id
+}
+
 # bin/upload-frontend.sh reads the next two outputs.
 output "site_bucket_name" {
   value = module.app.site_bucket_name
@@ -65,9 +81,4 @@ output "site_bucket_name" {
 
 output "site_distribution_id" {
   value = module.app.site_distribution_id
-}
-
-# The password commands in docs/local-development.md read this output.
-output "password_store_arn" {
-  value = module.app.password_store_arn
 }

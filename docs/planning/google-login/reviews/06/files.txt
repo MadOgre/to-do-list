@@ -1,0 +1,13 @@
+docs/planning/google-login/tickets/06-the-privacy-policy-page.md
+docs/structure.md
+e2e/tests/privacy-policy.spec.ts
+frontend/CLAUDE.md
+frontend/src/components/CardFooter/CardFooter.module.scss
+frontend/src/components/CardFooter/CardFooter.tsx
+frontend/src/components/index.ts
+frontend/src/pages/PrivacyPolicy/PrivacyPolicy.module.scss
+frontend/src/pages/PrivacyPolicy/PrivacyPolicy.tsx
+frontend/src/pages/SignIn/SignIn.module.scss
+frontend/src/pages/SignIn/SignIn.tsx
+frontend/src/pages/index.ts
+frontend/src/routes.tsx

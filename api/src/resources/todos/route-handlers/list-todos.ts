@@ -1,9 +1,10 @@
+import { readOwnerId } from "../../../route-handler-tools/owner.ts";
 import { json } from "../../../route-handler-tools/responses.ts";
 import type { RouteHandler } from "../../../route-handler-tools/route-handler.ts";
 import * as todosRepository from "../todos-repository.ts";
 
-export const listTodos: RouteHandler = async () => {
-  const todos = await todosRepository.listTodos(todosRepository.DEMO_OWNER_ID);
+export const listTodos: RouteHandler = async (event) => {
+  const todos = await todosRepository.listTodos(readOwnerId(event));
 
   return {
     outcome: "listed",

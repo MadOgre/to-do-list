@@ -1,0 +1,12 @@
+ docs/sign-in-setup.md                      |  24 ++-
+ docs/structure.md                          |  33 ++++-
+ infra/CLAUDE.md                            |  20 ++-
+ infra/account/.terraform.lock.hcl          |  21 +++
+ infra/account/mail-forwarder/forwarder.mjs | 132 +++++++++++++++++
+ infra/account/mail-forwarder/index.mjs     |  42 ++++++
+ infra/account/mail.tf                      | 231 +++++++++++++++++++++++++++++
+ infra/account/main.tf                      |  15 +-
+ infra/account/terraform.tfvars.example     |   5 +-
+ infra/tests/mail-forwarder.test.ts         | 200 +++++++++++++++++++++++++
+ infra/tsconfig.json                        |   9 +-
+ 11 files changed, 714 insertions(+), 18 deletions(-)

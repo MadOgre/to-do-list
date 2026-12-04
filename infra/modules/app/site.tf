@@ -1,6 +1,6 @@
 # The site: a private bucket with the built frontend, and one CloudFront distribution in front of it. A CloudFront
-# Function on every request checks the Staging Password from a KeyValueStore when basic_auth_enabled is on, and sends
-# page paths to index.html.
+# Function on every request sends page paths to index.html. When noindex_enabled is on, a second CloudFront Function on
+# every response with a status below 400 adds x-robots-tag: noindex. CloudFront doesn't run it on 400 or higher.
 # pnpm deploy:staging uploads the frontend with bin/upload-frontend.sh, not with Terraform.
 
 # AWS adds a random suffix after the prefix, because bucket names are global across every AWS account.
@@ -50,27 +50,21 @@ resource "aws_s3_bucket_policy" "site" {
   depends_on = [aws_s3_bucket_public_access_block.site]
 }
 
-# Holds the Staging Password under the key password. Terraform creates the store empty, and never writes or reads the
-# password: the developer puts it in with the AWS CLI (docs/local-development.md).
-# The store exists only where the password check is on, so basic_auth_enabled controls the check and its store together.
-# Without the check, the function never reads a store, and an empty one has no purpose.
-resource "aws_cloudfront_key_value_store" "password" {
-  count = var.basic_auth_enabled ? 1 : 0
-
-  name    = "${local.prefix}-password"
-  comment = "The Staging Password, under the key password"
-}
-
 resource "aws_cloudfront_function" "viewer_request" {
   name    = "${local.prefix}-viewer-request"
   runtime = "cloudfront-js-2.0"
   publish = true
-  # The function's test fills the same placeholder the same way.
-  code = templatefile("${path.module}/cloudfront-site-gate.js", {
-    basic_auth_enabled = var.basic_auth_enabled
-  })
-  # The function calls cf.kvs() with no ID, so it reads the one store associated here, if any.
-  key_value_store_associations = aws_cloudfront_key_value_store.password[*].arn
+  code    = file("${path.module}/cloudfront-site-gate.js")
+}
+
+# Only where noindex_enabled is on: Staging (ADR 0013).
+resource "aws_cloudfront_function" "viewer_response" {
+  count = var.noindex_enabled ? 1 : 0
+
+  name    = "${local.prefix}-viewer-response"
+  runtime = "cloudfront-js-2.0"
+  publish = true
+  code    = file("${path.module}/cloudfront-noindex.js")
 }
 
 data "aws_cloudfront_cache_policy" "caching_optimized" {
@@ -116,21 +110,28 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   default_cache_behavior {
-    target_origin_id = "site-bucket"
-    allowed_methods  = ["GET", "HEAD"]
-    cached_methods   = ["GET", "HEAD"]
-    cache_policy_id  = data.aws_cloudfront_cache_policy.caching_optimized.id
-    # CloudFront answers http:// with a 301 before the function runs, so the browser sends the Staging Password only
-    # over HTTPS.
+    target_origin_id       = "site-bucket"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    cache_policy_id        = data.aws_cloudfront_cache_policy.caching_optimized.id
     viewer_protocol_policy = "redirect-to-https"
 
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
     }
+
+    dynamic "function_association" {
+      for_each = aws_cloudfront_function.viewer_response
+      content {
+        event_type   = "viewer-response"
+        function_arn = function_association.value.arn
+      }
+    }
   }
 
-  # Every method, no caching. The same function runs here, so /api/* asks for the Staging Password too.
+  # Every method, no caching. The same functions run here: the viewer request function passes /api/* on unchanged,
+  # and, on Staging, the viewer response function adds the noindex header to the API's responses with a status below 400.
   ordered_cache_behavior {
     path_pattern             = "/api/*"
     target_origin_id         = "api"
@@ -143,6 +144,14 @@ resource "aws_cloudfront_distribution" "site" {
     function_association {
       event_type   = "viewer-request"
       function_arn = aws_cloudfront_function.viewer_request.arn
+    }
+
+    dynamic "function_association" {
+      for_each = aws_cloudfront_function.viewer_response
+      content {
+        event_type   = "viewer-response"
+        function_arn = function_association.value.arn
+      }
     }
   }
 

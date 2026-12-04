@@ -1,5 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { FAKE_COGNITO_CLIENT_ID, FAKE_COGNITO_DOMAIN } from "./fake-cognito.ts";
+
 const APP_URL = "http://localhost:9000";
 
 export default defineConfig({
@@ -29,6 +31,13 @@ export default defineConfig({
     env: {
       TODOS_TABLE: "tdl-e2e-todos",
       DATABASE: "local",
+      // Every request acts as e2e-user, with no token: the dev server skips the token check (api/dev/dev-auth.ts).
+      DEV_AUTH: "e2e",
+      // The reset writes the Demo Todos under this Owner, the one that DEV_AUTH=e2e acts as. CI has no root .env.
+      SEED_OWNER_ID: "e2e-user",
+      // The React front end's sign-in settings: a stored User of the fixture in fixtures.ts signs the tests in.
+      VITE_COGNITO_DOMAIN: FAKE_COGNITO_DOMAIN,
+      VITE_COGNITO_CLIENT_ID: FAKE_COGNITO_CLIENT_ID,
       // The API logs each request at INFO, which floods the run's output.
       POWERTOOLS_LOG_LEVEL: "WARN",
     },

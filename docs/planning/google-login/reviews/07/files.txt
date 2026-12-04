@@ -1,0 +1,13 @@
+docs/planning/google-login/tickets/07-a-failed-renewal-or-a-401-ends-the-session.md
+docs/structure.md
+e2e/tests/failed-automatic-renewal.spec.ts
+e2e/tests/failed-renewal.spec.ts
+e2e/tests/unauthorized-response.spec.ts
+frontend/CLAUDE.md
+frontend/src/auth/index.ts
+frontend/src/auth/session-end.ts
+frontend/src/auth/use-sign-in-status.ts
+frontend/src/components/SignInRequired/SignInRequired.tsx
+frontend/src/pages/SignIn/SignIn.tsx
+frontend/src/query-client.ts
+frontend/src/types/sign-in-page-state.ts

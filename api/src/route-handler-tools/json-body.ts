@@ -1,4 +1,4 @@
-import type { APIGatewayProxyEventV2 } from "aws-lambda";
+import type { APIGatewayProxyEventV2WithJWTAuthorizer } from "aws-lambda";
 import * as z from "zod";
 
 import { errorResult } from "./responses.ts";
@@ -8,7 +8,7 @@ import type { Result } from "./route-handler.ts";
 type BodyCheck<Body> = { ok: true; body: Body } | { ok: false; result: Result };
 
 // The request body as text. API Gateway and the dev server send some bodies in base64.
-const getBodyText = (event: APIGatewayProxyEventV2) => {
+const getBodyText = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => {
   if (event.body === undefined) {
     return undefined;
   }
@@ -19,7 +19,7 @@ const getBodyText = (event: APIGatewayProxyEventV2) => {
 };
 
 // Reads the request body as JSON, and checks it against the route's schema from @to-do-list/common.
-export const readJsonBody = <Body>(event: APIGatewayProxyEventV2, schema: z.ZodType<Body>): BodyCheck<Body> => {
+export const readJsonBody = <Body>(event: APIGatewayProxyEventV2WithJWTAuthorizer, schema: z.ZodType<Body>): BodyCheck<Body> => {
   const text = getBodyText(event);
   if (text === undefined) {
     return { ok: false, result: errorResult(400, "invalid_body", "the body is missing") };

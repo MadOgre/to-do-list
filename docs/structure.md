@@ -13,7 +13,7 @@ to-do-list/
 │                           metadata file (api/dynamodb-local-metadata.json), editor and OS files, and
 │                           Terraform's working folders,
 │                           state files, variable files, crash logs and saved plans
-├── .env.example            the API's settings that pnpm dev, pnpm invoke and pnpm db:reset read,
+├── .env.example            the API's settings (including SEED_OWNER_ID) that pnpm dev, pnpm invoke, pnpm db:reset and pnpm seed:staging read,
 │                           with their values; committed
 ├── .env                    your own copy of .env.example; gitignored
 ├── .nvmrc                  pins Node 26 for version managers such as fnm and nvm
@@ -23,11 +23,14 @@ to-do-list/
 │                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm verify
 │                           (the full check before a PR: install, lint, typecheck, build, test and
 │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
+│                           pnpm dev:offline (pnpm dev with DEV_AUTH=e2e and the e2e config's fake
+│                           Cognito values, for contributors without Staging access),
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
 │                           API's Seed Staging), pnpm deploy:staging
-│                           (build every package, terraform apply in infra/envs/staging, then
-│                           bin/upload-frontend.sh staging), pnpm deploy:prod (the same three
-│                           steps for Production, in infra/envs/prod, with no extra question), and
+│                           (build every package, terraform apply in infra/envs/staging,
+│                           bin/build-frontend.sh staging, then bin/upload-frontend.sh staging),
+│                           pnpm deploy:prod (the guard, then the same four steps for Production,
+│                           in infra/envs/prod, with no extra question), and
 │                           the tools every package shares
 │                           (TypeScript, ESLint and its plugins)
 ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
@@ -90,6 +93,10 @@ to-do-list/
 │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
 │   │                         Ubuntu only. Run it after
 │   │                         pnpm install. No package.json script runs it
+│   ├── build-frontend.sh   the step of pnpm deploy:staging and pnpm deploy:prod after terraform
+│   │                         apply; takes staging or prod: builds the React front end again with vite
+│   │                         build, with VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID from
+│   │                         infra/envs/<environment>'s outputs cognito_domain and cognito_client_id
 │   ├── guard-deploy-prod.sh   the first step of pnpm deploy:prod: runs git fetch origin master, then
 │   │                         refuses (message, exit 1, nothing changed in AWS) when the fetch fails, the
 │   │                         working folder has uncommitted or untracked files (ignored files don't
@@ -110,6 +117,10 @@ to-do-list/
 ├── docs/
 │   ├── structure.md        this file
 │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
+│   ├── sign-in-setup.md    the manual steps of the Google sign-in, once for the project: the two
+│   │                       Google Cloud projects and their OAuth clients, the client secrets in
+│   │                       Parameter Store, the Production project's publishing, Cognito's values
+│   │                       in frontend/.env.local, and the cleanup of the Demo Owner's Todos
 │   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
 │   │                       and what a failed check shows; the ruleset on master, what to do in an
 │   │                       emergency; the Staging deploy; Promote; and the first-time setup
@@ -123,8 +134,9 @@ to-do-list/
 │   │   ├── 0003-e2e-tests-against-the-real-api.md   the e2e tests drive the real frontend, API and
 │   │                                                DynamoDB Local, in their own table, tdl-e2e-todos
 │   │   ├── 0004-staging-password-in-cloudfront-keyvaluestore.md   a CloudFront Function checks the
-│   │                                                              Staging Password, which lives in a
-│   │                                                              CloudFront KeyValueStore
+│   │   │                                                          Staging Password, which lives in a
+│   │   │                                                          CloudFront KeyValueStore; superseded
+│   │   │                                                          by ADR 0013
 │   │   ├── 0005-private-bucket-behind-one-cloudfront-url.md   a private bucket that only CloudFront
 │   │                                                          reads, with the site and the API on
 │   │                                                          one CloudFront URL
@@ -166,7 +178,8 @@ to-do-list/
 │                               sizes and colors measured from it, so Figma needn't be queried again)
 │
 ├── frontend/               the React app, as the package @to-do-list/frontend
-│   ├── package.json        its libraries (React, Mantine, React Router, React Query, axios, the shared schemas from common/), its tools
+│   ├── package.json        its libraries (React, Mantine, React Router, React Query, axios, the sign-in libraries
+│   │                       oidc-client-ts and react-oidc-context, the shared schemas from common/), its tools
 │   │                       (Vite and its plugins, Sass, the React lint plugins, Vitest, jsdom and
 │   │                       Testing Library), and its scripts: dev, build, typecheck, lint, preview, test
 │   ├── GUIDE.md            two of the frontend's designs (errors from the API, barrels and lazy-loaded
@@ -177,13 +190,16 @@ to-do-list/
 │   │                       color scheme before the app loads (Mantine's ColorSchemeScript, inlined),
 │   │                       holds the root element and loads src/main.tsx
 │   ├── .env                environment variables for every mode: VITE_API_BASE_URL, the base URL of
-│   │                       the shared axios instance, is /api. Override it in a gitignored .env.local
+│   │                       the shared axios instance, is /api. Override it in a gitignored .env.local.
+│   │                       A comment names VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID, which
+│   │                       only .env.local sets
 │   ├── vite.config.ts      Vite config: the React plugin, the checker plugin that shows TypeScript and
 │   │                       ESLint errors during pnpm dev, the dev server on localhost and fixed port
 │   │                       9000, the proxy that sends /api to the API's dev server on port 3000, the
 │   │                       injection of Mantine's Sass helpers into every SCSS file, and the @/ alias
 │   ├── vitest.config.ts    the unit tests' config: vite.config.ts merged with the test settings (the
-│   │                       files in tests/, jsdom, the setup file, mocks cleared before each test)
+│   │                       files in tests/, jsdom, fake Cognito values, the setup file, mocks cleared
+│   │                       before each test)
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules, the React Hooks and React Refresh rules, and browser globals
 │   ├── tsconfig.json       only references the two configs below, so tsc -b checks both
@@ -196,17 +212,20 @@ to-do-list/
 │   │   ├── main.tsx        the entry point. Loads Mantine's styles, then the global styles, and
 │   │   │                   renders the app with the Mantine provider (the theme, its CSS variables
 │   │   │                   resolver, and the color scheme starting from the OS setting), the pop-up
-│   │   │                   messages, the React Query provider, the router and React Query Devtools
-│   │   │                   (development only)
-│   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at / and the
-│   │   │                   NotFound Page for anything else
-│   │   ├── query-client.ts the React Query client. Its MutationCache shows a red pop-up message for
-│   │   │                   every failed change, with the text from api/error-text.ts
+│   │   │                   messages, the React Query provider, the sign-in's AuthProvider, the router
+│   │   │                   and React Query Devtools (development only)
+│   │   ├── routes.tsx      every route, in React Router's data mode: the Home Page at /, behind
+│   │   │                   SignInRequired, the Sign-in Page at /sign-in, the SignInCallback Page
+│   │   │                   at /auth/callback, and the NotFound Page for anything else
+│   │   ├── query-client.ts the React Query client. A 401 from any request ends the session, with no
+│   │   │                   pop-up message. Its MutationCache shows a red pop-up message for every
+│   │   │                   other failed change, with the text from api/error-text.ts
 │   │   ├── vite-env.d.ts   types the environment variables, and makes reading an undeclared one a
 │   │   │                   type error
 │   │   ├── api/
 │   │   │   ├── api-client.ts   the shared axios instance that the API Functions use, with its base URL
-│   │   │   │                   from VITE_API_BASE_URL
+│   │   │   │                   from VITE_API_BASE_URL. Each request carries the stored User's access
+│   │   │   │                   token as Authorization: Bearer <token>
 │   │   │   ├── error-text.ts   the text that people see for each error outcome of the API, and
 │   │   │   │                   getErrorText, which reads the outcome from a failed request's error body
 │   │   │   ├── todos.ts        the Todo API Functions, one request each: list, create, set completed,
@@ -216,24 +235,46 @@ to-do-list/
 │   │   │   ├── todos.ts        the Todo API Hooks: one query and four mutations. Each mutation
 │   │   │   │                   refreshes the Todo list when it settles, whether it worked or failed
 │   │   │   └── index.ts        barrel for the API Hooks
+│   │   ├── auth/
+│   │   │   ├── session-end.ts      endSession, which deletes the stored User after a failed renewal or
+│   │   │   │                       a 401, and useSessionEnded, which tells a Page that it happened
+│   │   │   ├── user-manager.ts     the one UserManager of oidc-client-ts, with Cognito's settings from
+│   │   │   │                       VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID: the scopes, the
+│   │   │   │                       automatic renewal, and the stored User in localStorage
+│   │   │   ├── use-sign-in-status.ts   useSignInStatus: loading, signed in or signed out. It renews an
+│   │   │   │                           expired access token with the refresh token first
+│   │   │   ├── use-sign-out.ts     useSignOut: clears the query cache, revokes the refresh token (5
+│   │   │   │                       seconds at most), deletes the stored User and goes to Cognito's /logout
+│   │   │   └── index.ts        barrel for the sign-in
 │   │   ├── components/     the Shared Components, one folder each: <Name>/<Name>.tsx and its scoped
 │   │   │   │               styles in <Name>/<Name>.module.scss
+│   │   │   ├── CardFooter/     the strip at the bottom of a Page's card, under a top border, with
+│   │   │   │                   the link that leads on to another Page
 │   │   │   ├── NewTodoInput/   "Create a new todo…" with a decorative circle. On Enter it creates the
 │   │   │   │                   trimmed, non-empty title, and clears once the create succeeds
 │   │   │   ├── PageLayout/     what every Page shares: the background image for the color scheme and
-│   │   │   │                   layout, the "TODO" header with the theme toggle, and the column width
+│   │   │   │                   layout, the "TODO" header with the theme toggle, and the column width.
+│   │   │   │                   A Page can put more controls before the theme toggle
+│   │   │   ├── PageLoader/     the PageLayout with a Loader where the card goes, while the sign-in
+│   │   │   │                   library loads the stored User
+│   │   │   ├── SignInRequired/ shows its children to a signed-in person, and sends a signed-out
+│   │   │   │                   person to /sign-in, with the text when the session ended
+│   │   │   ├── SignOutButton/  the header's "Sign out" text button on the to-do screen
 │   │   │   ├── ThemeToggle/    a moon in light and a sun in dark, switching the color scheme
 │   │   │   ├── TodoRow/        a round check in a clickable gutter, and the title, struck through when
 │   │   │   │                   Completed
 │   │   │   ├── TodoFilters/    the All, Active and Completed filters, with the selected one in blue
 │   │   │   ├── TodoFooter/     the card's footer: the "items left" count, the filters (from the small
 │   │   │   │                   breakpoint up) and Clear Completed
+│   │   │   ├── UserAvatar/     the signed-in User's first letter in a circle, with the name and the
+│   │   │   │                   email in its tooltip
 │   │   │   └── index.ts        barrel for the Shared Components
 │   │   ├── images/
 │   │   │   ├── bg-{mobile,desktop}-{light,dark}.jpg   the design's header backgrounds, one per color
 │   │   │   │                                          scheme and layout, used by PageLayout's SCSS module
 │   │   │   ├── icon-{moon,sun,check,cross}.svg   the design's icons: the theme toggle's moon and sun,
 │   │   │   │                                     the Completed check, and the ✕ for deleting
+│   │   │   ├── icon-google.svg   Google's four-color "G", on the Sign-in Page's button
 │   │   │   └── index.ts        barrel for the images imported from TypeScript
 │   │   ├── pages/          the Pages, one folder each: <Name>/<Name>.tsx and, when it has styles,
 │   │   │   │               <Name>/<Name>.module.scss
@@ -243,6 +284,16 @@ to-do-list/
 │   │   │   │               Shows an error alert if the Todos can't be loaded
 │   │   │   ├── NotFound/   shown for any unknown URL: in the PageLayout, a card with a link back to
 │   │   │   │               the Todo list
+│   │   │   ├── PrivacyPolicy/ the Privacy Policy Page at /privacy: in the PageLayout, a card with
+│   │   │   │               the short policy. Needs no sign-in. Its footer link reads "Back to todos"
+│   │   │   │               (to /) for a signed-in person, and "Back to sign in" (to /sign-in) for
+│   │   │   │               the rest
+│   │   │   ├── SignIn/     the Sign-in Page at /sign-in: in the PageLayout, a card with "Sign in" and
+│   │   │   │               "Continue with Google", which sends the browser to Cognito's Google
+│   │   │   │               sign-in, and a footer with a link to /privacy. Shows a failed sign-in's text once. A signed-in person goes on to /
+│   │   │   ├── SignInCallback/ the Page at /auth/callback, where Cognito sends the browser back: the
+│   │   │   │               library ends the sign-in, then the Page goes to /, or to /sign-in with
+│   │   │   │               the error text
 │   │   │   └── index.ts    barrel for the Pages
 │   │   ├── styles/
 │   │   │   ├── global.scss     global styles for every Page, loaded once in main.tsx after Mantine's
@@ -263,6 +314,7 @@ to-do-list/
 │   │   │   │                       cards in the design's card color
 │   │   │   └── index.ts        barrel for the theme and its CSS variables resolver
 │   │   └── types/          shared types, one file per type and the types derived from it
+│   │       ├── sign-in-page-state.ts   the navigation state that asks the Sign-in Page for a text
 │   │       ├── todo.ts         the Todo type and the two request bodies' types, from common/
 │   │       ├── todo-filter.ts  which Todos the list shows: all, active or completed
 │   │       └── index.ts        barrel for the shared types
@@ -328,17 +380,19 @@ to-do-list/
 │   │   │   │                         codes come from common/
 │   │   │   ├── json-body.ts          readJsonBody: reads a request body as JSON and checks it against a
 │   │   │   │                         schema from @to-do-list/common, or gives the 400 result
+│   │   │   ├── owner.ts              readOwnerId: the request's Owner, the sub claim of the token that API
+│   │   │   │                         Gateway's JWT authorizer (or the dev server) puts in the event
 │   │   │   └── responses.ts          json, noContent and errorResult (a failed request's whole result, with
 │   │   │                             the error body): build HTTP responses
 │   │   └── resources/                one folder per resource
 │   │       └── todos/
 │   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
-│   │           │                         DEMO_OWNER_ID, the one owner until the login: creates, lists,
-│   │           │                         changes and deletes one owner's Todos; the table name comes from
-│   │           │                         todosTableName, and the client's settings from DATABASE
+│   │           │                         creates, lists, changes and deletes one Owner's Todos; the table
+│   │           │                         name comes from todosTableName, and the client's settings from
+│   │           │                         DATABASE
 │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
 │   │           └── route-handlers/       one file per route
-│   │               ├── list-todos.ts             GET /api/todos: the owner's Todos, newest first
+│   │               ├── list-todos.ts             GET /api/todos: the Owner's Todos, newest first
 │   │               ├── create-todo.ts            POST /api/todos: checks the body, makes the ID (a version
 │   │               │                             7 UUID), writes the Todo and returns it with 201
 │   │               ├── set-todo-completed.ts     PATCH /api/todos/{todo_id}: sets completed if the version
@@ -356,25 +410,33 @@ to-do-list/
 │   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
 │   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
 │   │   │                   "Not logged in to AWS" message
+│   │   ├── dev-auth.ts     the dev server's token step: readToken reads the Authorization header's
+│   │   │                   token (sub and exp, no signature check) and returns its claims or the 401
+│   │   │                   {"message":"Unauthorized"}; devAuth checks DEV_AUTH, which allows only e2e
 │   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local, staging or
 │   │   │                   prod, or throws "DATABASE must be local, staging or prod (see
 │   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
 │   │   │                   throws for invoke.ts unless DATABASE is local
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
-│   │   │                   stand-in Lambda context; stops unless DATABASE is local
+│   │   │                   stand-in Lambda context, as the Owner SEED_OWNER_ID names; stops unless DATABASE is local
+│   │   ├── invoke-event.ts  withOwner: puts SEED_OWNER_ID into a sample event's claims as sub; throws "SEED_OWNER_ID
+│   │   │                   must be set in the root .env (see .env.example)" when it is missing or empty
 │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
-│   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
+│   │   │                   in DynamoDB Local, creates it again and writes the Seed under SEED_OWNER_ID (stops before
+│   │   │                   anything changes when it is missing); never AWS,
 │   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
-│   │   │                   isn't running
+│   │   │                   isn't running; exports resetTodosTable, which a test runs with fake clients
 │   │   ├── seed-staging.ts  Seed Staging (pnpm seed:staging): checks the AWS login and the table
-│   │   │                   tdl-staging-todos, asks for exactly yes, then deletes every Todo in the
-│   │   │                   table and writes the Seed; exports the warning and the confirmation step,
+│   │   │                   tdl-staging-todos, asks for exactly yes, then deletes the Todos of SEED_OWNER_ID
+│   │   │                   and "demo-owner" and writes the Seed under SEED_OWNER_ID; exports seedStaging (with injected clients and input), the warning, the delete and the confirmation step,
 │   │   │                   which returns "Stopped. Nothing changed." for anything but exactly yes
 │   │   ├── seeds/
-│   │   │   ├── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
-│   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName): writes every Todo of the
-│   │   │                   Seed and returns how many it wrote; Reset Local Database and Seed Staging call it
+│   │   │   ├── seed-owner.ts  seedOwnerId: returns SEED_OWNER_ID, or throws "SEED_OWNER_ID must be set in the
+│   │   │   │               root .env (see .env.example)" when it is missing or empty
+│   │   │   ├── todos.ts    DEMO_TODOS: the six Demo Todos of the Seed, with fixed IDs
+│   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName, ownerId): writes every Demo Todo
+│   │   │                   under ownerId and returns how many it wrote; Reset Local Database and Seed Staging call it
 │   │   └── sample-events/  sample API Gateway events for pnpm invoke, one folder per resource.
 │   │       │               The dev server doesn't restart when one changes
 │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
@@ -382,17 +444,28 @@ to-do-list/
 │   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
 │       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
 │       ├── fixtures/
-│       │   └── events.ts   makeEvent: a whole API Gateway event from the parts a route handler reads
+│       │   └── events.ts   makeEvent: a whole API Gateway event, with the token's sub claim, from the parts a route handler reads
 │       ├── database/
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
+│       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
+│       │   │                 token, a non-token, and a token with no sub or exp give the 401; DEV_AUTH=e2e acts as
+│       │   │                 e2e-user; any other DEV_AUTH value throws
 │       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
 │       │   │                 server, anything else throws; staging and prod need an AWS login;
 │       │   │                 pnpm invoke accepts only local
+│       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing
+│       │   │                 or empty one throws
 │       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
 │       │   │                 DATABASE
-│       │   ├── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
-│       │   │                 yes continues, anything else prints "Stopped. Nothing changed."
+│       │   ├── seed-owner.test.ts   the Seed's Owner: SEED_OWNER_ID, and its error when missing or empty
+│       │   ├── seed-staging.test.ts   Seed Staging's warning, its delete (only SEED_OWNER_ID's and demo-owner's
+│       │   │                 Todos), and its confirmation step: only exactly yes continues, anything else prints
+│       │   │                 "Stopped. Nothing changed."; and the whole run: the owner check comes before the
+│       │   │                 warning, the yes and any table change
+│       │   ├── reset-local-db.test.ts   Reset Local Database: the Seed goes under SEED_OWNER_ID's owner; a
+│       │   │                 missing or empty one stops before the table changes
+│       │   ├── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner
 │       │   └── todos-table-name.test.ts   the todos table: fixed for staging and prod, whatever
 │       │                     TODOS_TABLE says; TODOS_TABLE, and its error when missing, for local and
 │       │                     no DATABASE
@@ -425,40 +498,67 @@ to-do-list/
 │   ├── package.json        its tool (Playwright), its lint tools, and its scripts (typecheck, lint,
 │   │                       test:e2e, which pnpm test leaves out)
 │   ├── tsconfig.json       extends tsconfig.base.json with Node types; covers tests/,
-│   │                       check-ports-free.ts, fixtures.ts, playwright.config.ts and run-tests.ts
+│   │                       check-ports-free.ts, fake-cognito.ts, fixtures.ts, playwright.config.ts and
+│   │                       run-tests.ts
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules and Node globals
 │   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
 │   │                          test (and a video with --video), the list reporter (in CI also the
 │   │                          github and html reporters), and the
 │   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
-│   │                          tdl-e2e-todos, which fails at once if pnpm dev already runs
+│   │                          tdl-e2e-todos, with DEV_AUTH=e2e and the fake Cognito values, which
+│   │                          fails at once if pnpm dev already runs
 │   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
 │   │                       playwright test with the other arguments
 │   ├── check-ports-free.ts the webServer's first step: stops the run before the reset while a server
 │   │                       answers on port 9000, 3000 or 8000, also a pnpm dev that is still starting
+│   ├── fake-cognito.ts     the fake Cognito domain and client ID that the run gives the React front end
 │   ├── fixtures.ts         the test function that every spec file imports: before each test it deletes
-│   │                       every Todo through the API, and it gives createTodo (Active or Completed)
+│   │                       every Todo through the API, and it gives createTodo (Active or Completed).
+│   │                       Each test starts with a stored User in localStorage, unless it sets
+│   │                       signedIn: false. accessTokenExpiresIn sets the access token's expiry,
+│   │                       and userProfile the name and the email in the stored User's profile
 │   ├── CLAUDE.md           for AI coding agents: how a run starts its servers, and where to find each part
 │   └── tests/
+│       ├── access-token.spec.ts   each todos request carries the stored User's access token
+│       ├── avatar.spec.ts   the avatar: the first letter of the name or the email, its accessible
+│       │                    name and its tooltip, a blank name, and an emoji
 │       ├── complete-and-delete-todos.spec.ts   completing Todos (the check, the strike-through, a
 │       │                                       reload) and deleting them (the dialogs, Clear Completed)
+│       ├── continue-with-google.spec.ts   "Continue with Google" and the callback: the trip to Cognito,
+│       │                                  the return, the failed sign-ins with their text, and a
+│       │                                  signed-in person on the callback
 │       ├── create-todos.spec.ts   creating Todos: on top, the title's spaces cut off, a blank title,
 │       │                          and the 500-character limit
+│       ├── failed-automatic-renewal.spec.ts   a failed renewal before the access token expires
+│       │                                      ends the session on the to-do screen
+│       ├── failed-renewal.spec.ts   a failed renewal of an expired access token ends the session:
+│       │                            Cognito's error answer, a network error, and on /privacy
 │       ├── failures.spec.ts   a change that fails with a server error or a network failure, and a
 │       │                      list that fails to load, with page.route
 │       ├── not-found.spec.ts   the NotFound Page: "Page not found" for an unknown URL, and the link
 │       │                       back to the list
+│       ├── privacy-policy.spec.ts   the Privacy Policy Page: the short policy with and without a
+│       │                            sign-in, the Sign-in Page's footer link, and the "Back" links
 │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
 │       │                          items left, and the filters' place on a phone and a desktop
+│       ├── sign-in-page.spec.ts   the Sign-in Page: a signed-out person on / goes there, an unknown
+│       │                          address needs no sign-in, a signed-in person goes on to /, and a
+│       │                          new User's empty list
+│       ├── sign-out.spec.ts   "Sign out": the revoke request, the trip to /logout and back to the
+│       │                      Sign-in Page, a failed or hanging revoke, and / after signing out
 │       ├── stale-changes.spec.ts   a change to a Todo that another tab changed or deleted first,
 │       │                           with two tabs against the real API
-│       └── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
-│                           lasts after a reload
+│       ├── stay-signed-in.spec.ts   a reload and a new tab stay signed in, and an expired access token
+│       │                            is renewed first
+│       ├── theme.spec.ts   the theme: it starts in the OS's color scheme, and the user's choice
+│       │                   lasts after a reload
+│       └── unauthorized-response.spec.ts   a 401 from the API ends the session, for the list and for
+│                                           a change, with no pop-up message
 │
 └── infra/                  Terraform, one folder per separate configuration, and the package
-    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test
-    │                       and the deploy decision module.
+    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test,
+    │                       the email forwarder's test and the deploy decision module.
     │                       Each has its own state and is planned and applied on its own.
     │
     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
@@ -468,7 +568,9 @@ to-do-list/
     │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
     │                       test. It has no dev and no build
     ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers
-    │                       deploy-decision/, tests/ and vitest.config.ts, not the function's file
+    │                       deploy-decision/, tests/, vitest.config.ts and the email forwarder's
+    │                       forwarder.mjs (checkJs, for its JSDoc types), not the CloudFront
+    │                       Functions' files and not the forwarder's index.mjs
     ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
     │                       each test
     ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
@@ -498,21 +600,37 @@ to-do-list/
     │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
     │   │                   real temporary git repo with a local origin: each refusal's message and exit
     │   │                   code, and the guard's place in the package.json scripts
-    │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
-    │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
-    │                       it, and a stand-in KeyValueStore
+    │   ├── cloudfront-site-gate.test.ts   the viewer request function's path rewrites, run in a
+    │   │                   Node vm sandbox
+    │   ├── cloudfront-noindex.test.ts   the viewer response function's noindex header, run in a Node
+    │   │                   vm sandbox
+    │   └── mail-forwarder.test.ts   the email forwarder, driven through its handler with sample SES
+    │                       events and a fake bucket and SES: the rewritten From and Reply-To, the
+    │                       spam and virus verdicts, the subject and the body kept as they are
     │
     ├── bootstrap/          the S3 bucket that holds the other configurations' state
     │   ├── main.tf                 state kept in a local file, which git ignores
     │   └── .terraform.lock.hcl     the exact provider versions this folder uses
     │
-    ├── account/            account-wide settings: the monthly cost budget and its email alerts, and
+    ├── account/            account-wide settings: the monthly cost budget and its email alerts,
     │                       the AWS login of the deploy workflows (the OIDC provider for GitHub and
     │                       the roles github-deploy-staging and github-deploy-production, with one
-    │                       shared policy); applied from the laptop only
+    │                       shared policy), and the email forwarder; applied from the laptop only
     │   ├── main.tf                 state kept in S3, under account/terraform.tfstate
+    │   ├── mail.tf                 the email forwarder for admin@todos.msemko.com, named tdl-mail-*:
+    │   │                           SES's identity for todos.msemko.com with its DKIM records, the MX
+    │   │                           record, the receipt rule (admin@ only, spam and virus scan), the
+    │   │                           bucket of stored messages (deleted after 30 days), and the function
+    │   │                           (Node.js 26, arm64, 128 MB, 10 seconds) with its role and its log
+    │   │                           group (kept 14 days)
+    │   ├── mail-forwarder/         the forwarder function's code, zipped with no build step
+    │   │   ├── forwarder.mjs       the logic: stops on a FAIL spam or virus verdict, rewrites From
+    │   │   │                       and Reply-To, and keeps the subject and the body as they are
+    │   │   └── index.mjs           the Lambda entry point: reads the stored message from S3 and
+    │   │                           sends it through SES, with the AWS SDK from Lambda's runtime
     │   ├── terraform.tfvars.example   the variables this folder needs, with placeholders; committed
-    │   ├── terraform.tfvars        your own copy, with the alert email address; gitignored
+    │   ├── terraform.tfvars        your own copy, with the alert email address and the forwarding
+    │   │                           address; gitignored
     │   └── .terraform.lock.hcl
     │
     ├── modules/
@@ -524,52 +642,66 @@ to-do-list/
     │       │               snake_case, the request ID as correlation_id) and a request limit of 10 per
     │       │               second (burst 20); the permission that lets API Gateway call the
     │       │               function; and the site: a private bucket, one CloudFront distribution and
-    │       │               the CloudFront Function, with its KeyValueStore when the password check is
-    │       │               on; and, when an environment sets a domain, its certificate and its
-    │       │               records in an existing Route 53 zone
+    │       │               its CloudFront Functions; and, when an environment sets a domain, its certificate and its
+    │       │               records in an existing Route 53 zone; and the sign-in: a Cognito user
+    │       │               pool with Google as its only identity provider, its app client and its
+    │       │               domain auth.<domain>, and the JWT authorizer on every route
     │       ├── main.tf             the function, its role and its policies (logs, and the todos table), and the HTTP API
+    │       │                       with its JWT authorizer on every route
     │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key
     │       │                       todo_id; deletion protection and point-in-time recovery from the variables
     │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
     │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
     │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
-    │       │                       response); the CloudFront Function, made from
-    │       │                       cloudfront-site-gate.js on the viewer request; and
-    │       │                       the empty KeyValueStore for the Staging Password, only when
-    │       │                       basic_auth_enabled is on
-    │       ├── cloudfront-site-gate.js   the CloudFront Function (cloudfront-js-2.0), which runs in
-    │       │                       CloudFront, not in Lambda: when basic_auth_enabled is on, answers 401
-    │       │                       without the Staging Password from the KeyValueStore; then sends a page
-    │       │                       path without a file extension to /index.html, and passes /api/ paths
-    │       │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled}
-    │       │                       with templatefile()
+    │       │                       response); the viewer request function, made from
+    │       │                       cloudfront-site-gate.js; and the viewer response function, made
+    │       │                       from cloudfront-noindex.js, only when noindex_enabled is on
+    │       ├── cloudfront-site-gate.js   the viewer request function (cloudfront-js-2.0), which runs in
+    │       │                       CloudFront, not in Lambda: sends a page path without a file
+    │       │                       extension to /index.html, and passes /api/ paths and file paths on
+    │       │                       unchanged
+    │       ├── cloudfront-noindex.js   the viewer response function (cloudfront-js-2.0), only on
+    │       │                       Staging: adds x-robots-tag: noindex to every response with a
+    │       │                       status below 400 (CloudFront skips it on 400 or higher)
+    │       ├── cognito.tf          the sign-in: the user pool tdl-<environment>-users (no self sign-up,
+    │       │                       deletion protection from the variable), the Google identity provider (the
+    │       │                       client ID from the variable, the client secret from Parameter Store, the
+    │       │                       scopes openid email profile, email and name mapped), the app client
+    │       │                       tdl-<environment>-web (public, code grant, the callback and sign-out URLs,
+    │       │                       Cognito's default token lifetimes), and the domain auth.<domain> with its
+    │       │                       ACM certificate, its validation record and its alias record
     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
     │       │                       its DNS validation record and the alias record to the distribution,
     │       │                       in the existing zone, which Terraform only looks up
-    │       ├── variables.tf        the module's inputs: environment, basic_auth_enabled (the
-    │       │                       password check and its KeyValueStore, on by default), domain (none
+    │       ├── variables.tf        the module's inputs: environment, noindex_enabled (the
+    │       │                       viewer response function, off by default), domain (none
     │       │                       by default), site_distribution_tags, and the todos table's
     │       │                       deletion_protection_enabled and point_in_time_recovery_enabled
-    │       │                       (both off by default)
+    │       │                       (both off by default), google_client_id,
+    │       │                       localhost_sign_in_enabled and
+    │       │                       user_pool_deletion_protection_enabled (both off by default)
     │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
-    │                               otherwise the CloudFront URL), site_bucket_name,
-    │                               site_distribution_id and password_store_arn (null when there
-    │                               is no KeyValueStore)
+    │                               otherwise the CloudFront URL), cognito_domain and
+    │                               cognito_client_id (for the React front end's build),
+    │                               site_bucket_name and site_distribution_id
     │
     └── envs/               one folder per environment, using the app module once
-        ├── prod/           Production, open to everyone with no password
+        ├── prod/           Production, open to everyone, with no noindex header
         │   ├── main.tf             state kept in S3, under envs/prod/terraform.tfstate; the tags
         │   │                       project = to-do-list and environment = prod on every resource;
-        │   │                       basic_auth_enabled = false; the domain todos.msemko.com in the
+        │   │                       the domain todos.msemko.com in the
         │   │                       zone msemko.com; the todos table's deletion protection and
-        │   │                       point-in-time recovery on; outputs the site's and the API's URLs,
-        │   │                       and what bin/upload-frontend.sh reads
+        │   │                       point-in-time recovery on; the Production Google client ID; the
+        │   │                       user pool's deletion protection on; outputs the site's and the
+        │   │                       API's URLs, and what bin/build-frontend.sh and
+        │   │                       bin/upload-frontend.sh read
         │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
-        └── staging/        the staging environment, behind the Staging Password
+        └── staging/        the staging environment, behind the sign-in, with the noindex header
             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
             │                       project = to-do-list and environment = staging on every resource;
-            │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
-            │                       zone msemko.com; outputs the site's and the API's URLs,
-            │                       and what bin/upload-frontend.sh and the password commands read
+            │                       noindex_enabled = true; the domain todos-staging.msemko.com in the
+            │                       zone msemko.com; the Staging Google client ID; the sign-in from
+            │                       localhost:9000 allowed; outputs the site's and the API's URLs,
+            │                       and what bin/build-frontend.sh and bin/upload-frontend.sh read
             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
 ```

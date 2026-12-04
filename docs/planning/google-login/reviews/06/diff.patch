@@ -1,0 +1,519 @@
+diff --git a/docs/planning/google-login/tickets/06-the-privacy-policy-page.md b/docs/planning/google-login/tickets/06-the-privacy-policy-page.md
+index a315eda..3b5b851 100644
+--- a/docs/planning/google-login/tickets/06-the-privacy-policy-page.md
++++ b/docs/planning/google-login/tickets/06-the-privacy-policy-page.md
+@@ -1,6 +1,6 @@
+ # 06 - The Privacy Policy Page
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** 05
+ **Model:** sonnet
+ **Skills:** `tdd` for the test-first loop at the browser seam
+@@ -31,19 +31,24 @@ Seam 1: the app in the browser at `http://localhost:9000` (Playwright, with the
+ 
+ ### Rule 14 and 15: The Privacy Policy Page and its links
+ 
+-- [ ] **Signed out**: given no stored User; the person opens `/privacy`; then the Privacy Policy Page shows the short policy. The address stays `/privacy`.
+-- [ ] **Signed in**: given a signed-in User opens `/privacy`; then the same.
+-- [ ] **The footer link**: given the Sign-in Page; the person clicks "Privacy Policy" in "Read our Privacy Policy."; then the address becomes `/privacy`.
+-- [ ] **Back, signed out**: given the Privacy Policy Page, no stored User; then the footer link reads "Back to sign in". A click on it goes to `/sign-in`.
+-- [ ] **Back, signed in**: given the Privacy Policy Page, a signed-in User; then the footer link reads "Back to todos". A click on it goes to `/`, and the to-do screen shows.
++- [x] **Signed out**: given no stored User; the person opens `/privacy`; then the Privacy Policy Page shows the short policy. The address stays `/privacy`.
++  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person isn't signed in shows the short policy, with no sign-in`
++- [x] **Signed in**: given a signed-in User opens `/privacy`; then the same.
++  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person is signed in shows the short policy`
++- [x] **The footer link**: given the Sign-in Page; the person clicks "Privacy Policy" in "Read our Privacy Policy."; then the address becomes `/privacy`.
++  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person isn't signed in opens from the Sign-in Page's footer link`
++- [x] **Back, signed out**: given the Privacy Policy Page, no stored User; then the footer link reads "Back to sign in". A click on it goes to `/sign-in`.
++  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person isn't signed in links back to the Sign-in Page`
++- [x] **Back, signed in**: given the Privacy Policy Page, a signed-in User; then the footer link reads "Back to todos". A click on it goes to `/`, and the to-do screen shows.
++  Test: `e2e/tests/privacy-policy.spec.ts::The Privacy Policy Page when the person is signed in links back to the to-do screen`
+ 
+ ## Acceptance criteria
+ 
+-- [ ] The page's text matches the short policy, section by section.
+-- [ ] The frontend's routing map names the Privacy Policy Page.
+-- [ ] `docs/structure.md` lists each new file.
++- [x] The page's text matches the short policy, section by section.
++- [x] The frontend's routing map names the Privacy Policy Page.
++- [x] `docs/structure.md` lists each new file.
+ - [ ] The commit checks in `docs/agents/verification.md` pass.
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++Base: bb9a18f39f42fab21e2e783389792081738c9fd8
+diff --git a/docs/structure.md b/docs/structure.md
+index 5e73620..8f71bdc 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -233,6 +233,8 @@ to-do-list/
+ │   │   │   └── index.ts        barrel for the sign-in
+ │   │   ├── components/     the Shared Components, one folder each: <Name>/<Name>.tsx and its scoped
+ │   │   │   │               styles in <Name>/<Name>.module.scss
++│   │   │   ├── CardFooter/     the strip at the bottom of a Page's card, under a top border, with
++│   │   │   │                   the link that leads on to another Page
+ │   │   │   ├── NewTodoInput/   "Create a new todo…" with a decorative circle. On Enter it creates the
+ │   │   │   │                   trimmed, non-empty title, and clears once the create succeeds
+ │   │   │   ├── PageLayout/     what every Page shares: the background image for the color scheme and
+@@ -263,9 +265,13 @@ to-do-list/
+ │   │   │   │               Shows an error alert if the Todos can't be loaded
+ │   │   │   ├── NotFound/   shown for any unknown URL: in the PageLayout, a card with a link back to
+ │   │   │   │               the Todo list
++│   │   │   ├── PrivacyPolicy/ the Privacy Policy Page at /privacy: in the PageLayout, a card with
++│   │   │   │               the short policy. Needs no sign-in. Its footer link reads "Back to todos"
++│   │   │   │               (to /) for a signed-in person, and "Back to sign in" (to /sign-in) for
++│   │   │   │               the rest
+ │   │   │   ├── SignIn/     the Sign-in Page at /sign-in: in the PageLayout, a card with "Sign in" and
+ │   │   │   │               "Continue with Google", which sends the browser to Cognito's Google
+-│   │   │   │               sign-in. Shows a failed sign-in's text once. A signed-in person goes on to /
++│   │   │   │               sign-in, and a footer with a link to /privacy. Shows a failed sign-in's text once. A signed-in person goes on to /
+ │   │   │   ├── SignInCallback/ the Page at /auth/callback, where Cognito sends the browser back: the
+ │   │   │   │               library ends the sign-in, then the Page goes to /, or to /sign-in with
+ │   │   │   │               the error text
+@@ -506,6 +512,8 @@ to-do-list/
+ │       │                      list that fails to load, with page.route
+ │       ├── not-found.spec.ts   the NotFound Page: "Page not found" for an unknown URL, and the link
+ │       │                       back to the list
++│       ├── privacy-policy.spec.ts   the Privacy Policy Page: the short policy with and without a
++│       │                            sign-in, the Sign-in Page's footer link, and the "Back" links
+ │       ├── see-the-list.spec.ts   seeing the list: the filters, the empty messages, the count of
+ │       │                          items left, and the filters' place on a phone and a desktop
+ │       ├── sign-in-page.spec.ts   the Sign-in Page: a signed-out person on / goes there, an unknown
+diff --git a/e2e/tests/privacy-policy.spec.ts b/e2e/tests/privacy-policy.spec.ts
+new file mode 100644
+index 0000000..6eb37b1
+--- /dev/null
++++ b/e2e/tests/privacy-policy.spec.ts
+@@ -0,0 +1,71 @@
++import { expect, test } from "../fixtures.ts";
++
++const expectShortPolicy = async (page: import("@playwright/test").Page) => {
++  await expect(page).toHaveURL("/privacy");
++  await expect(page.getByRole("heading", { name: "Privacy Policy", level: 2 })).toBeVisible();
++  await expect(page.getByText("Last updated: December 3, 2026")).toBeVisible();
++  await expect(page.getByText("TODO is a small personal project. It keeps only what it needs to show you your own to-do list.")).toBeVisible();
++  for (const heading of [
++    "What I store",
++    "Where it is stored",
++    "What I don't do",
++    "Your browser",
++    "Deleting your data",
++    "Changes",
++  ]) {
++    await expect(page.getByRole("heading", { name: heading, level: 3 })).toBeVisible();
++  }
++  for (const heading of ["Who I am", "Why I may use your data", "Transfers outside the EU", "How long I keep it", "Your rights"]) {
++    await expect(page.getByRole("heading", { name: heading })).toHaveCount(0);
++  }
++  await expect(page.getByText("the stored original is deleted after 30 days")).toBeVisible();
++  await expect(page.getByRole("link", { name: "admin@todos.msemko.com" }).first()).toHaveAttribute(
++    "href",
++    "mailto:admin@todos.msemko.com",
++  );
++};
++
++test.describe("The Privacy Policy Page", () => {
++  test.describe("when the person isn't signed in", () => {
++    test.use({ signedIn: false });
++
++    test("shows the short policy, with no sign-in", async ({ page }) => {
++      await page.goto("/privacy");
++
++      await expectShortPolicy(page);
++    });
++
++    test("opens from the Sign-in Page's footer link", async ({ page }) => {
++      await page.goto("/sign-in");
++
++      await page.getByRole("link", { name: "Privacy Policy" }).click();
++
++      await expect(page).toHaveURL("/privacy");
++    });
++
++    test("links back to the Sign-in Page", async ({ page }) => {
++      await page.goto("/privacy");
++
++      await page.getByRole("link", { name: "Back to sign in" }).click();
++
++      await expect(page).toHaveURL("/sign-in");
++    });
++  });
++
++  test.describe("when the person is signed in", () => {
++    test("shows the short policy", async ({ page }) => {
++      await page.goto("/privacy");
++
++      await expectShortPolicy(page);
++    });
++
++    test("links back to the to-do screen", async ({ page }) => {
++      await page.goto("/privacy");
++
++      await page.getByRole("link", { name: "Back to todos" }).click();
++
++      await expect(page).toHaveURL("/");
++      await expect(page.getByLabel("Create a new todo")).toBeVisible();
++    });
++  });
++});
+diff --git a/frontend/CLAUDE.md b/frontend/CLAUDE.md
+index fee40bd..b4b32f1 100644
+--- a/frontend/CLAUDE.md
++++ b/frontend/CLAUDE.md
+@@ -16,7 +16,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ 
+ `oidc-client-ts` runs the sign-in and keeps the stored User in `localStorage`. `react-oidc-context`'s `<AuthProvider>` (in `src/main.tsx`) gives it to `useAuth()`. Cognito's settings come from `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID`, set in the gitignored `.env.local`.
+ 
+-- Only the to-do screen at `/` needs a sign-in: `SignInRequired` wraps it in `src/routes.tsx`. A signed-out person goes to the Sign-in Page at `/sign-in` before the Home Page renders, so no todos request goes out. Every other address needs none.
++- Only the to-do screen at `/` needs a sign-in: `SignInRequired` wraps it in `src/routes.tsx`. A signed-out person goes to the Sign-in Page at `/sign-in` before the Home Page renders, so no todos request goes out. Every other address needs none, such as the Privacy Policy Page at `/privacy` (`src/pages/PrivacyPolicy/`), whose footer link goes back to `/` or to `/sign-in`.
+ - A signed-in person who opens `/sign-in` goes to `/`.
+ - `useSignInStatus` (`src/auth/use-sign-in-status.ts`) decides both: loading, signed in or signed out. A stored User whose access token has expired still counts as signed in while its refresh token works: the hook renews the access token first. The library's automatic renewal only runs before the token expires.
+ - While the library loads the stored User, or renews it, `PageLoader` shows the page's background and header with a `Loader`.
+@@ -30,7 +30,7 @@ Page or Shared Component → API Hook (`src/api-hooks/todos.ts`, React Query, ke
+ | How a failed change is shown, and the text for each API error | `src/query-client.ts`, `src/api/error-text.ts` |
+ | Add or change a route | `src/routes.tsx`, then `src/pages/<Name>/` and `src/pages/index.ts` |
+ | The sign-in's settings, and whether a person is signed in | `src/auth/user-manager.ts`, `src/auth/use-sign-in-status.ts` |
+-| The guard of the to-do screen, the Sign-in Page and the callback page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/` |
++| The guard of the to-do screen, the Sign-in Page, the callback page and the Privacy Policy Page | `src/components/SignInRequired/`, `src/pages/SignIn/`, `src/pages/SignInCallback/`, `src/pages/PrivacyPolicy/` |
+ | The to-do screen: filter state, counts, empty states, confirm dialogs, the load-error alert | `src/pages/Home/Home.tsx` |
+ | One UI piece (input, row, filters, footer, theme toggle, and the page layout that every Page shares: background, header, column width) | `src/components/<Name>/<Name>.tsx` and its `.module.scss` |
+ | Todo and filter types | `src/types/todo.ts`, `src/types/todo-filter.ts` |
+diff --git a/frontend/src/components/CardFooter/CardFooter.module.scss b/frontend/src/components/CardFooter/CardFooter.module.scss
+new file mode 100644
+index 0000000..0739b33
+--- /dev/null
++++ b/frontend/src/components/CardFooter/CardFooter.module.scss
+@@ -0,0 +1,12 @@
++// Sizes from DESIGN.md's Sign-in Page footer: the phone layout below `sm`, the desktop layout from `sm` up.
++.footer {
++  padding: mantine.rem(16) mantine.rem(20);
++  border-top: 1px solid var(--mantine-color-default-border);
++  font-size: mantine.rem(12);
++  line-height: 1.5;
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    padding: mantine.rem(20) mantine.rem(24);
++    font-size: mantine.rem(14);
++  }
++}
+diff --git a/frontend/src/components/CardFooter/CardFooter.tsx b/frontend/src/components/CardFooter/CardFooter.tsx
+new file mode 100644
+index 0000000..e9fe0c6
+--- /dev/null
++++ b/frontend/src/components/CardFooter/CardFooter.tsx
+@@ -0,0 +1,12 @@
++import type { FC, ReactNode } from "react";
++
++import classes from "./CardFooter.module.scss";
++
++export interface CardFooterProps {
++  children: ReactNode;
++}
++
++// The strip at the bottom of a Page's card, under a top border, with the link or links that lead on to another Page.
++export const CardFooter: FC<CardFooterProps> = ({ children }) => (
++  <footer className={classes.footer}>{children}</footer>
++);
+diff --git a/frontend/src/components/index.ts b/frontend/src/components/index.ts
+index 7af848e..4c9535c 100644
+--- a/frontend/src/components/index.ts
++++ b/frontend/src/components/index.ts
+@@ -1,3 +1,4 @@
++export * from "./CardFooter/CardFooter";
+ export * from "./NewTodoInput/NewTodoInput";
+ export * from "./PageLayout/PageLayout";
+ export * from "./PageLoader/PageLoader";
+diff --git a/frontend/src/pages/PrivacyPolicy/PrivacyPolicy.module.scss b/frontend/src/pages/PrivacyPolicy/PrivacyPolicy.module.scss
+new file mode 100644
+index 0000000..521e955
+--- /dev/null
++++ b/frontend/src/pages/PrivacyPolicy/PrivacyPolicy.module.scss
+@@ -0,0 +1,84 @@
++// Sizes from the "Privacy policy" artboards (docs/planning/google-login/design/DESIGN.md): the phone layout below `sm`,
++// the desktop layout from `sm` up.
++
++// The padding is on the body, so that the footer's top border reaches both sides of the card.
++.card {
++  padding: 0;
++}
++
++.body {
++  display: flex;
++  flex-direction: column;
++  gap: mantine.rem(24);
++  padding: mantine.rem(32) mantine.rem(20) mantine.rem(28);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    gap: mantine.rem(32);
++    padding: mantine.rem(48) mantine.rem(24) mantine.rem(40);
++  }
++}
++
++.heading {
++  display: flex;
++  flex-direction: column;
++  gap: mantine.rem(8);
++}
++
++.title {
++  font-size: mantine.rem(16);
++  font-weight: 700;
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    font-size: mantine.rem(22);
++  }
++}
++
++// New colors that reach 4.5:1 contrast on the card, which the Home Page's dimmed color doesn't.
++.updated {
++  font-size: mantine.rem(12);
++  color: hsl(236deg 9% 46%);
++
++  @include mantine.dark {
++    color: hsl(234deg 11% 62%);
++  }
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    font-size: mantine.rem(14);
++  }
++}
++
++.intro {
++  line-height: 1.5;
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    line-height: 1.4;
++  }
++}
++
++.section {
++  display: flex;
++  flex-direction: column;
++  gap: mantine.rem(8);
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    gap: mantine.rem(12);
++  }
++}
++
++.sectionTitle {
++  font-size: mantine.rem(14);
++  font-weight: 700;
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    font-size: mantine.rem(18);
++  }
++}
++
++.text {
++  font-size: mantine.rem(12);
++  line-height: 1.5;
++
++  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
++    font-size: mantine.rem(16);
++  }
++}
+diff --git a/frontend/src/pages/PrivacyPolicy/PrivacyPolicy.tsx b/frontend/src/pages/PrivacyPolicy/PrivacyPolicy.tsx
+new file mode 100644
+index 0000000..7a0fa56
+--- /dev/null
++++ b/frontend/src/pages/PrivacyPolicy/PrivacyPolicy.tsx
+@@ -0,0 +1,96 @@
++import { Anchor, Card, List, Text, Title } from "@mantine/core";
++import type { FC } from "react";
++import { Link } from "react-router";
++
++import { useSignInStatus } from "@/auth";
++import { CardFooter, PageLayout, PageLoader } from "@/components";
++
++import classes from "./PrivacyPolicy.module.scss";
++
++const CONTACT_ADDRESS = "admin@todos.msemko.com";
++
++const ContactLink: FC = () => (
++  <Anchor href={`mailto:${CONTACT_ADDRESS}`} fz="inherit">{CONTACT_ADDRESS}</Anchor>
++);
++
++// The short policy at /privacy. Google and visitors read it with no account, so it needs no sign-in. Its footer link
++// goes back to where the person came from: the to-do screen for a signed-in person, the Sign-in Page for the rest.
++export const PrivacyPolicy: FC = () => {
++  const status = useSignInStatus();
++
++  if (status === "loading") {
++    return <PageLoader />;
++  }
++  const back = status === "signed-in" ? { to: "/", text: "Back to todos" } : { to: "/sign-in", text: "Back to sign in" };
++  return (
++    <PageLayout>
++      <Card shadow="card" className={classes.card}>
++        <div className={classes.body}>
++          <div className={classes.heading}>
++            <Title order={2} className={classes.title}>Privacy Policy</Title>
++            <Text className={classes.updated}>Last updated: December 3, 2026</Text>
++          </div>
++          <Text fz="inherit" className={classes.intro}>
++            TODO is a small personal project. It keeps only what it needs to show you your own to-do list.
++          </Text>
++
++          <section className={classes.section}>
++            <Title order={3} className={classes.sectionTitle}>What I store</Title>
++            <List fz="inherit" lh="inherit" className={classes.text}>
++              <List.Item>Your name and email address, which Google sends when you sign in.</List.Item>
++              <List.Item>A user ID that the sign-in service creates for you.</List.Item>
++              <List.Item>The to-dos that you create.</List.Item>
++              <List.Item>
++                A technical log of each request: which action ran and whether it worked. The log keeps no to-do text,
++                and it is deleted after 14 days.
++              </List.Item>
++              <List.Item>
++                Emails that you send to <ContactLink />. A copy goes to my inbox, and the stored original is deleted
++                after 30 days.
++              </List.Item>
++            </List>
++          </section>
++
++          <section className={classes.section}>
++            <Title order={3} className={classes.sectionTitle}>Where it is stored</Title>
++            <Text fz="inherit" lh="inherit" className={classes.text}>
++              Amazon Web Services stores the data in the United States. Amazon Cognito handles the sign-in. Google
++              confirms who you are, and I never see your Google password.
++            </Text>
++          </section>
++
++          <section className={classes.section}>
++            <Title order={3} className={classes.sectionTitle}>What I don&apos;t do</Title>
++            <Text fz="inherit" lh="inherit" className={classes.text}>
++              No ads, no analytics and no tracking. I don&apos;t sell or share your data with anyone.
++            </Text>
++          </section>
++
++          <section className={classes.section}>
++            <Title order={3} className={classes.sectionTitle}>Your browser</Title>
++            <Text fz="inherit" lh="inherit" className={classes.text}>
++              Your browser keeps your sign-in and your light or dark theme. Nothing else.
++            </Text>
++          </section>
++
++          <section className={classes.section}>
++            <Title order={3} className={classes.sectionTitle}>Deleting your data</Title>
++            <Text fz="inherit" lh="inherit" className={classes.text}>
++              Email <ContactLink />, and I will delete your account and your to-dos.
++            </Text>
++          </section>
++
++          <section className={classes.section}>
++            <Title order={3} className={classes.sectionTitle}>Changes</Title>
++            <Text fz="inherit" lh="inherit" className={classes.text}>
++              If this policy changes, this page shows the new date.
++            </Text>
++          </section>
++        </div>
++        <CardFooter>
++          <Anchor component={Link} to={back.to} fz="inherit">{back.text}</Anchor>
++        </CardFooter>
++      </Card>
++    </PageLayout>
++  );
++};
+diff --git a/frontend/src/pages/SignIn/SignIn.module.scss b/frontend/src/pages/SignIn/SignIn.module.scss
+index e365eba..19af1be 100644
+--- a/frontend/src/pages/SignIn/SignIn.module.scss
++++ b/frontend/src/pages/SignIn/SignIn.module.scss
+@@ -8,7 +8,14 @@
+   }
+ }
+ 
++// The padding is on the body, so that the footer's top border reaches both sides of the card.
+ .card {
++  padding: 0;
++}
++
++.body {
++  display: flex;
++  flex-direction: column;
+   gap: mantine.rem(16);
+   padding: mantine.rem(32) mantine.rem(20) mantine.rem(28);
+ 
+diff --git a/frontend/src/pages/SignIn/SignIn.tsx b/frontend/src/pages/SignIn/SignIn.tsx
+index 199e70a..04f852e 100644
+--- a/frontend/src/pages/SignIn/SignIn.tsx
++++ b/frontend/src/pages/SignIn/SignIn.tsx
+@@ -1,10 +1,10 @@
+-import { Alert, Button, Card, Image, Text, Title } from "@mantine/core";
++import { Alert, Anchor, Button, Card, Image, Text, Title } from "@mantine/core";
+ import { type FC, useEffect, useState } from "react";
+ import { useAuth } from "react-oidc-context";
+-import { Navigate, useLocation, useNavigate } from "react-router";
++import { Link, Navigate, useLocation, useNavigate } from "react-router";
+ 
+ import { useSignInStatus } from "@/auth";
+-import { PageLayout, PageLoader } from "@/components";
++import { CardFooter, PageLayout, PageLoader } from "@/components";
+ import { googleIcon } from "@/images";
+ import type { SignInPageState } from "@/types";
+ 
+@@ -41,17 +41,22 @@ export const SignIn: FC = () => {
+   return (
+     <PageLayout className={classes.column}>
+       <Card shadow="card" className={classes.card}>
+-        <Title order={2} className={classes.title}>Sign in</Title>
+-        <Text fz="inherit" className={classes.text}>Pick up your todos on any device.</Text>
+-        {signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
+-        <Button
+-          fullWidth
+-          leftSection={<Image src={googleIcon} alt="" className={classes.googleIcon} />}
+-          classNames={{ root: classes.button, section: classes.buttonSection }}
+-          onClick={continueWithGoogle}
+-        >
+-          Continue with Google
+-        </Button>
++        <div className={classes.body}>
++          <Title order={2} className={classes.title}>Sign in</Title>
++          <Text fz="inherit" className={classes.text}>Pick up your todos on any device.</Text>
++          {signInFailed && <Alert color="red">Could not sign you in. Try again.</Alert>}
++          <Button
++            fullWidth
++            leftSection={<Image src={googleIcon} alt="" className={classes.googleIcon} />}
++            classNames={{ root: classes.button, section: classes.buttonSection }}
++            onClick={continueWithGoogle}
++          >
++            Continue with Google
++          </Button>
++        </div>
++        <CardFooter>
++          Read our <Anchor component={Link} to="/privacy" fz="inherit">Privacy Policy</Anchor>.
++        </CardFooter>
+       </Card>
+     </PageLayout>
+   );
+diff --git a/frontend/src/pages/index.ts b/frontend/src/pages/index.ts
+index 10e73a4..61e6d32 100644
+--- a/frontend/src/pages/index.ts
++++ b/frontend/src/pages/index.ts
+@@ -1,4 +1,5 @@
+ export * from "./Home/Home";
+ export * from "./NotFound/NotFound";
++export * from "./PrivacyPolicy/PrivacyPolicy";
+ export * from "./SignIn/SignIn";
+ export * from "./SignInCallback/SignInCallback";
+diff --git a/frontend/src/routes.tsx b/frontend/src/routes.tsx
+index 5ecbfb1..c879307 100644
+--- a/frontend/src/routes.tsx
++++ b/frontend/src/routes.tsx
+@@ -1,12 +1,13 @@
+ import { createBrowserRouter } from "react-router";
+ 
+ import { SignInRequired } from "@/components";
+-import { Home, NotFound, SignIn, SignInCallback } from "@/pages";
++import { Home, NotFound, PrivacyPolicy, SignIn, SignInCallback } from "@/pages";
+ 
+ // Data-mode router. Only the to-do screen needs a sign-in.
+ export const router = createBrowserRouter([
+   { path: "/", element: <SignInRequired><Home /></SignInRequired> },
+   { path: "/sign-in", element: <SignIn /> },
++  { path: "/privacy", element: <PrivacyPolicy /> },
+   { path: "/auth/callback", element: <SignInCallback /> },
+   { path: "*", element: <NotFound /> },
+ ]);

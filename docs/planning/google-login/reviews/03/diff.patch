@@ -1,0 +1,506 @@
+diff --git a/.env.example b/.env.example
+index c6d5142..77826c2 100644
+--- a/.env.example
++++ b/.env.example
+@@ -16,5 +16,9 @@ DATABASE=local
+ # TODOS_TABLE is ignored for anything that isn't local.
+ TODOS_TABLE=tdl-dev-todos
+ 
+-# The Owner that pnpm invoke runs a sample event as: the sub claim of your own Staging User.
++# The Owner of the Demo Todos, and the Owner that pnpm invoke runs a sample event as: the sub claim of your own
++# Staging User. pnpm db:reset, pnpm seed:staging and pnpm invoke stop without it.
++# To find it: sign in to the Staging app with your Google account, then open the Cognito console, the Staging
++# user pool, Users, and copy your User's "sub" (a UUID such as 7c1e9a52-0000-4000-8000-000000000000).
++# A new clone has no value to copy: replace XXXXXXX with your own sub.
+ SEED_OWNER_ID=XXXXXXX
+diff --git a/GLOSSARY.md b/GLOSSARY.md
+index 8dbf55f..049f476 100644
+--- a/GLOSSARY.md
++++ b/GLOSSARY.md
+@@ -59,7 +59,7 @@ A Todo a User has marked as done.
+ _Avoid_: done, finished, checked
+ 
+ **Owner**:
+-The User a Todo belongs to. A User sees and changes only the Todos that they own. The Todos from before Sign In existed belong to the Demo Owner.
++The User a Todo belongs to. A User sees and changes only the Todos that they own. The Todos from before Sign In existed belong to the Demo Owner (`"demo-owner"`), which only Seed Staging still clears.
+ _Avoid_: account; and user for the Owner of a Todo (see User)
+ 
+ **User**:
+@@ -155,9 +155,9 @@ Deleting the local todos table, creating it again, and filling it with the Demo
+ _Avoid_: restore, reseed, clear all
+ 
+ **Seed**:
+-Filling a newly created local todos table with the Demo Todos. Reset Local Database ends with the Seed.
++Filling a newly created local todos table with the Demo Todos, under the Owner that `SEED_OWNER_ID` names. Reset Local Database ends with the Seed.
+ _Avoid_: populate, fixtures
+ 
+ **Seed Staging**:
+-Writing the Demo Todos to the staging todos table in AWS, after a warning and a yes. It is separate from Reset Local Database.
++Writing the Demo Todos to the staging todos table in AWS under `SEED_OWNER_ID`, after a warning and a yes. It first deletes only the Todos of `SEED_OWNER_ID` and of `"demo-owner"`. It is separate from Reset Local Database.
+ _Avoid_: seed, reset staging
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index 6d7ff21..9ad58a9 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -30,7 +30,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ | The shapes of the request, response and error bodies | `common/src/` (the package `@to-do-list/common`) |
+ | How the dev server differs from Lambda | `docs/local-development.md` |
+ | Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`, as the Owner `SEED_OWNER_ID` names, which `dev/invoke-event.ts` (`withOwner`) puts into the event's claims), `dev/sample-events/` |
+-| Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts` |
++| Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`), with the Seed in `dev/seeds/todos.ts`, written under `SEED_OWNER_ID` (`dev/seeds/seed-owner.ts`) |
+ | Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
+ | The dev server's token step and the `DEV_AUTH` check | `dev/dev-auth.ts` (`readToken`, `devAuth`) |
+ | Recognize a missing or rejected AWS login in the dev tools | `dev/aws-credentials-error.ts` (`isCredentialsError`) |
+diff --git a/api/dev/invoke-event.ts b/api/dev/invoke-event.ts
+index f982cc9..7178d17 100644
+--- a/api/dev/invoke-event.ts
++++ b/api/dev/invoke-event.ts
+@@ -1,12 +1,12 @@
++import { seedOwnerId as requireSeedOwnerId } from "./seeds/seed-owner.ts";
++
+ // Adds the Owner to a sample event, as API Gateway's JWT authorizer would: SEED_OWNER_ID becomes the token's sub claim.
+ // A sample event is parsed JSON, so it can hold anything.
+ export const withOwner = <Event extends { requestContext?: object }>(event: Event, seedOwnerId: string | undefined) => {
+-  if (seedOwnerId === undefined || seedOwnerId === "") {
+-    throw new Error("SEED_OWNER_ID must be set in the root .env (see .env.example)");
+-  }
++  const ownerId = requireSeedOwnerId(seedOwnerId);
+ 
+   return {
+     ...event,
+-    requestContext: { ...event.requestContext, authorizer: { jwt: { claims: { sub: seedOwnerId }, scopes: null } } },
++    requestContext: { ...event.requestContext, authorizer: { jwt: { claims: { sub: ownerId }, scopes: null } } },
+   };
+ };
+diff --git a/api/dev/reset-local-db.ts b/api/dev/reset-local-db.ts
+index f21b873..ee3e68e 100644
+--- a/api/dev/reset-local-db.ts
++++ b/api/dev/reset-local-db.ts
+@@ -10,6 +10,7 @@ import { setTimeout as sleep } from "node:timers/promises";
+ import { fileURLToPath } from "node:url";
+ 
+ import { dynamoDbClientConfig } from "../src/database/dynamodb-client-config.ts";
++import { seedOwnerId } from "./seeds/seed-owner.ts";
+ import { writeTodosSeed } from "./seeds/write-todos-seed.ts";
+ 
+ const DYNAMODB_LOCAL_PORT = 8000;
+@@ -21,6 +22,9 @@ if (!TODOS_TABLE) {
+   throw new Error("TODOS_TABLE environment variable must be set");
+ }
+ 
++// Read before anything starts or changes, so that a missing SEED_OWNER_ID leaves the table as it is.
++const ownerId = seedOwnerId(process.env.SEED_OWNER_ID);
++
+ // True when a program accepts connections on DynamoDB Local's port. The reset doesn't check
+ // that the program is DynamoDB Local: a foreign program makes the reset fail later.
+ const isPortAnswering = async () => {
+@@ -112,7 +116,7 @@ const resetTodosTable = async (tableName: string) => {
+     }),
+   );
+ 
+-  const todosWritten = await writeTodosSeed(documentClient, tableName);
++  const todosWritten = await writeTodosSeed(documentClient, tableName, ownerId);
+ 
+   console.log(`Reset ${tableName}: ${todosWritten} Todos written.`);
+ };
+diff --git a/api/dev/seed-staging.ts b/api/dev/seed-staging.ts
+index 25d94a2..a633ed2 100644
+--- a/api/dev/seed-staging.ts
++++ b/api/dev/seed-staging.ts
+@@ -1,4 +1,5 @@
+-// Seed Staging: deletes every Todo in the staging table in AWS, then writes the Seed.
++// Seed Staging: deletes the Todos of SEED_OWNER_ID and of "demo-owner" in the staging table in AWS, then writes the Seed.
++// Other Users' Todos stay.
+ // It asks for yes first, because it changes Staging's real data. It never reaches DynamoDB Local.
+ // Usage, from the repo root: pnpm seed:staging
+ import { DescribeTableCommand, DynamoDBClient, ResourceNotFoundException } from "@aws-sdk/client-dynamodb";
+@@ -7,13 +8,17 @@ import { createInterface } from "node:readline";
+ 
+ import { dynamoDbClientConfig } from "../src/database/dynamodb-client-config.ts";
+ import { isCredentialsError } from "./aws-credentials-error.ts";
++import { seedOwnerId } from "./seeds/seed-owner.ts";
+ import { writeTodosSeed } from "./seeds/write-todos-seed.ts";
+ 
+ // Named here, not read from TODOS_TABLE in the root .env: that setting usually names the local table.
+ const STAGING_TABLE = "tdl-staging-todos";
+ 
+-export const SEED_STAGING_WARNING =
+-  "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:";
++// The Demo Owner's ID, from before Sign In existed: Seed Staging still clears its old Todos.
++const DEMO_OWNER_ID = "demo-owner";
++
++export const seedStagingWarning = (ownerId: string) =>
++  `This deletes the Todos of the owner IDs ${ownerId} and "${DEMO_OWNER_ID}" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under ${ownerId}. Type yes to continue:`;
+ 
+ const NOT_LOGGED_IN_MESSAGE = "Not logged in to AWS. Run aws login, then run pnpm seed:staging again.";
+ const NO_TABLE_MESSAGE = "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first.";
+@@ -54,14 +59,18 @@ const readOneLine = async () => {
+ };
+ 
+ // Reads every page of the scan before the first delete, so that the deletes don't change the pages still to read.
+-const deleteEveryTodo = async (documentClient: DynamoDBDocumentClient) => {
++export const deleteSeedOwnersTodos = async (documentClient: DynamoDBDocumentClient, ownerId: string) => {
+   const keys: Record<string, unknown>[] = [];
+   const pages = paginateScan(
+     { client: documentClient },
+     { TableName: STAGING_TABLE, ProjectionExpression: "owner_id, todo_id" },
+   );
+   for await (const page of pages) {
+-    keys.push(...(page.Items ?? []));
++    for (const item of page.Items ?? []) {
++      if (item.owner_id === ownerId || item.owner_id === DEMO_OWNER_ID) {
++        keys.push(item);
++      }
++    }
+   }
+   for (const key of keys) {
+     await documentClient.send(new DeleteCommand({ TableName: STAGING_TABLE, Key: key }));
+@@ -70,20 +79,22 @@ const deleteEveryTodo = async (documentClient: DynamoDBDocumentClient) => {
+ };
+ 
+ const seedStaging = async () => {
++  // First, so that a missing SEED_OWNER_ID stops Seed Staging before the login check, the warning and the yes.
++  const ownerId = seedOwnerId(process.env.SEED_OWNER_ID);
+   const client = new DynamoDBClient(dynamoDbClientConfig("staging"));
+   const documentClient = DynamoDBDocumentClient.from(client);
+ 
+   await checkLoginAndTable(client);
+ 
+-  console.log(SEED_STAGING_WARNING);
++  console.log(seedStagingWarning(ownerId));
+   const stopMessage = seedStagingStopMessage(await readOneLine());
+   if (stopMessage !== undefined) {
+     console.log(stopMessage);
+     return;
+   }
+ 
+-  const todosDeleted = await deleteEveryTodo(documentClient);
+-  const todosWritten = await writeTodosSeed(documentClient, STAGING_TABLE);
++  const todosDeleted = await deleteSeedOwnersTodos(documentClient, ownerId);
++  const todosWritten = await writeTodosSeed(documentClient, STAGING_TABLE, ownerId);
+   console.log(`Deleted ${todosDeleted} Todos. Wrote ${todosWritten} Todos.`);
+ };
+ 
+diff --git a/api/dev/seeds/seed-owner.ts b/api/dev/seeds/seed-owner.ts
+new file mode 100644
+index 0000000..c1fd5ed
+--- /dev/null
++++ b/api/dev/seeds/seed-owner.ts
+@@ -0,0 +1,7 @@
++// The Owner of the Demo Todos: the sub claim of the developer's own Staging User, from SEED_OWNER_ID in the root .env.
++export const seedOwnerId = (value: string | undefined) => {
++  if (value === undefined || value === "") {
++    throw new Error("SEED_OWNER_ID must be set in the root .env (see .env.example)");
++  }
++  return value;
++};
+diff --git a/api/dev/seeds/todos.ts b/api/dev/seeds/todos.ts
+index 6b0efbe..7c20bb5 100644
+--- a/api/dev/seeds/todos.ts
++++ b/api/dev/seeds/todos.ts
+@@ -1,16 +1,13 @@
+ import type { Todo } from "@to-do-list/common";
+ 
+-// The Seed of the local todos table: each Owner's ID, and that Owner's Todos.
+-// The Demo Owner's ID is DEMO_OWNER_ID in src/resources/todos/todos-repository.ts.
++// The Demo Todos of the Seed. The Seed writes them under SEED_OWNER_ID (see seed-owner.ts).
+ // The IDs are fixed, in the version 7 UUID form, so each reset puts the same IDs back.
+ // The list shows the largest ID first, so the IDs grow smaller down this list.
+-export const TODOS_SEED: Record<string, Todo[]> = {
+-  "demo-owner": [
+-    { todo_id: "019ac000-0006-7000-8000-000000000000", title: "Complete online JavaScript course", completed: true, version: 1 },
+-    { todo_id: "019ac000-0005-7000-8000-000000000000", title: "Jog around the park 3x", completed: false, version: 1 },
+-    { todo_id: "019ac000-0004-7000-8000-000000000000", title: "10 minutes meditation", completed: false, version: 1 },
+-    { todo_id: "019ac000-0003-7000-8000-000000000000", title: "Read for 1 hour", completed: false, version: 1 },
+-    { todo_id: "019ac000-0002-7000-8000-000000000000", title: "Pick up groceries", completed: false, version: 1 },
+-    { todo_id: "019ac000-0001-7000-8000-000000000000", title: "Complete Todo App on Frontend Mentor", completed: false, version: 1 },
+-  ],
+-};
++export const DEMO_TODOS: Todo[] = [
++  { todo_id: "019ac000-0006-7000-8000-000000000000", title: "Complete online JavaScript course", completed: true, version: 1 },
++  { todo_id: "019ac000-0005-7000-8000-000000000000", title: "Jog around the park 3x", completed: false, version: 1 },
++  { todo_id: "019ac000-0004-7000-8000-000000000000", title: "10 minutes meditation", completed: false, version: 1 },
++  { todo_id: "019ac000-0003-7000-8000-000000000000", title: "Read for 1 hour", completed: false, version: 1 },
++  { todo_id: "019ac000-0002-7000-8000-000000000000", title: "Pick up groceries", completed: false, version: 1 },
++  { todo_id: "019ac000-0001-7000-8000-000000000000", title: "Complete Todo App on Frontend Mentor", completed: false, version: 1 },
++];
+diff --git a/api/dev/seeds/write-todos-seed.ts b/api/dev/seeds/write-todos-seed.ts
+index 28b6011..9f726ad 100644
+--- a/api/dev/seeds/write-todos-seed.ts
++++ b/api/dev/seeds/write-todos-seed.ts
+@@ -1,16 +1,12 @@
+ import { type DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
+ 
+-import { TODOS_SEED } from "./todos.ts";
++import { DEMO_TODOS } from "./todos.ts";
+ 
+-// Writes every Todo of the Seed, with its fixed ID, into the table. Returns how many Todos it wrote.
++// Writes every Demo Todo, with its fixed ID and the given Owner, into the table. Returns how many Todos it wrote.
+ // Reset Local Database and Seed Staging both call it, so a change to the Seed reaches both.
+-export const writeTodosSeed = async (documentClient: DynamoDBDocumentClient, tableName: string) => {
+-  let todosWritten = 0;
+-  for (const [ownerId, todos] of Object.entries(TODOS_SEED)) {
+-    for (const todo of todos) {
+-      await documentClient.send(new PutCommand({ TableName: tableName, Item: { owner_id: ownerId, ...todo } }));
+-      todosWritten += 1;
+-    }
++export const writeTodosSeed = async (documentClient: DynamoDBDocumentClient, tableName: string, ownerId: string) => {
++  for (const todo of DEMO_TODOS) {
++    await documentClient.send(new PutCommand({ TableName: tableName, Item: { owner_id: ownerId, ...todo } }));
+   }
+-  return todosWritten;
++  return DEMO_TODOS.length;
+ };
+diff --git a/api/tests/database/seed-owner.test.ts b/api/tests/database/seed-owner.test.ts
+new file mode 100644
+index 0000000..2bedf25
+--- /dev/null
++++ b/api/tests/database/seed-owner.test.ts
+@@ -0,0 +1,19 @@
++import { describe, expect, it } from "vitest";
++
++import { seedOwnerId } from "../../dev/seeds/seed-owner.ts";
++
++const MISSING_MESSAGE = "SEED_OWNER_ID must be set in the root .env (see .env.example)";
++
++describe("The Seed's Owner", () => {
++  it("is the value of SEED_OWNER_ID", () => {
++    expect(seedOwnerId("7c1e9a52-0000-4000-8000-000000000000")).toBe("7c1e9a52-0000-4000-8000-000000000000");
++  });
++
++  it("stops with a message when SEED_OWNER_ID is missing", () => {
++    expect(() => seedOwnerId(undefined)).toThrow(MISSING_MESSAGE);
++  });
++
++  it("stops with the same message when SEED_OWNER_ID is empty", () => {
++    expect(() => seedOwnerId("")).toThrow(MISSING_MESSAGE);
++  });
++});
+diff --git a/api/tests/database/seed-staging.test.ts b/api/tests/database/seed-staging.test.ts
+index 41fc8f1..d9bd8a3 100644
+--- a/api/tests/database/seed-staging.test.ts
++++ b/api/tests/database/seed-staging.test.ts
+@@ -1,11 +1,13 @@
++import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
++import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+ import { describe, expect, it } from "vitest";
+ 
+-import { SEED_STAGING_WARNING, seedStagingStopMessage } from "../../dev/seed-staging.ts";
++import { deleteSeedOwnersTodos, seedStagingStopMessage, seedStagingWarning } from "../../dev/seed-staging.ts";
+ 
+ describe("Seed Staging's confirmation step", () => {
+-  it("warns that it deletes every Todo in tdl-staging-todos and asks for yes", () => {
+-    expect(SEED_STAGING_WARNING).toBe(
+-      "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:",
++  it("warns that it deletes the Todos of both owner IDs in tdl-staging-todos and asks for yes", () => {
++    expect(seedStagingWarning("7c1e9a52-0000-4000-8000-000000000000")).toBe(
++      'This deletes the Todos of the owner IDs 7c1e9a52-0000-4000-8000-000000000000 and "demo-owner" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under 7c1e9a52-0000-4000-8000-000000000000. Type yes to continue:',
+     );
+   });
+ 
+@@ -24,3 +26,43 @@ describe("Seed Staging's confirmation step", () => {
+     expect(seedStagingStopMessage("yes")).toBeUndefined();
+   });
+ });
++
++// The fake stands in for DynamoDB, the system's boundary: a table of keys that answers a scan and deletes by key.
++const fakeStagingTable = (keys: { owner_id: string; todo_id: string }[]) => {
++  const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient({ region: "us-east-1" }));
++  documentClient.send = (command: { constructor: { name: string }; input: { Key?: { owner_id: string; todo_id: string } } }) => {
++    if (command.constructor.name === "ScanCommand") {
++      return Promise.resolve({ Items: keys.map((key) => ({ ...key })) });
++    }
++    const deleted = command.input.Key;
++    keys.splice(keys.findIndex((key) => key.owner_id === deleted?.owner_id && key.todo_id === deleted?.todo_id), 1);
++    return Promise.resolve({});
++  };
++  return { documentClient, keys };
++};
++
++describe("Seed Staging's delete", () => {
++  it("deletes the Todos of the Seed's Owner and of demo-owner, and keeps other Users' Todos", async () => {
++    const owner = "7c1e9a52-0000-4000-8000-000000000000";
++    const { documentClient, keys } = fakeStagingTable([
++      { owner_id: "sub-bob", todo_id: "b1" },
++      { owner_id: "sub-bob", todo_id: "b2" },
++      { owner_id: "sub-bob", todo_id: "b3" },
++      { owner_id: "demo-owner", todo_id: "d1" },
++      { owner_id: "demo-owner", todo_id: "d2" },
++      { owner_id: owner, todo_id: "o1" },
++      { owner_id: owner, todo_id: "o2" },
++      { owner_id: owner, todo_id: "o3" },
++      { owner_id: owner, todo_id: "o4" },
++    ]);
++
++    const todosDeleted = await deleteSeedOwnersTodos(documentClient, owner);
++
++    expect(todosDeleted).toBe(6);
++    expect(keys).toEqual([
++      { owner_id: "sub-bob", todo_id: "b1" },
++      { owner_id: "sub-bob", todo_id: "b2" },
++      { owner_id: "sub-bob", todo_id: "b3" },
++    ]);
++  });
++});
+diff --git a/api/tests/database/write-todos-seed.test.ts b/api/tests/database/write-todos-seed.test.ts
+new file mode 100644
+index 0000000..246fd61
+--- /dev/null
++++ b/api/tests/database/write-todos-seed.test.ts
+@@ -0,0 +1,35 @@
++import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
++import { describe, expect, it } from "vitest";
++
++import { writeTodosSeed } from "../../dev/seeds/write-todos-seed.ts";
++
++// The fake stands in for DynamoDB, the system's boundary: it records each item that a PutCommand writes.
++const fakeDocumentClient = () => {
++  const items: Record<string, unknown>[] = [];
++  const documentClient = {
++    send: (command: { input: { Item: Record<string, unknown> } }) => {
++      items.push(command.input.Item);
++      return Promise.resolve({});
++    },
++  } as unknown as DynamoDBDocumentClient;
++  return { documentClient, items };
++};
++
++describe("writeTodosSeed", () => {
++  it("writes the six Demo Todos under the Seed's Owner and never under demo-owner", async () => {
++    const { documentClient, items } = fakeDocumentClient();
++
++    const todosWritten = await writeTodosSeed(documentClient, "tdl-dev-todos", "7c1e9a52-0000-4000-8000-000000000000");
++
++    expect(todosWritten).toBe(6);
++    expect(items.map((item) => item.owner_id)).toEqual(Array(6).fill("7c1e9a52-0000-4000-8000-000000000000"));
++    expect(items.map((item) => item.title)).toEqual([
++      "Complete online JavaScript course",
++      "Jog around the park 3x",
++      "10 minutes meditation",
++      "Read for 1 hour",
++      "Pick up groceries",
++      "Complete Todo App on Frontend Mentor",
++    ]);
++  });
++});
+diff --git a/docs/local-development.md b/docs/local-development.md
+index bd7dc17..2d199e5 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -29,8 +29,9 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
+      On Windows itself, run the commands in PowerShell, with `curl.exe` in place of `curl` and `mkdir` without `-p`.
+    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
+ 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
+-6. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
+-7. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
++6. **Set `SEED_OWNER_ID` in `.env`** to the `sub` of your own Staging User: sign in to the Staging app with your Google account, then open the Cognito console, the Staging user pool, Users, and copy your User's `sub`. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it.
++7. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
++8. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
+ 
+ ## Running it
+ 
+@@ -76,7 +77,7 @@ The dev server also plays API Gateway's JWT authorizer (`api/dev/dev-auth.ts`).
+ 
+ ## Reset Local Database
+ 
+-`pnpm db:reset`, from the repo root, deletes the local todos table, creates it again, and writes the six Demo Todos from `api/dev/seeds/todos.ts`. Each reset puts back the same six Todos, with the same IDs.
++`pnpm db:reset`, from the repo root, deletes the local todos table, creates it again, and writes the six Demo Todos from `api/dev/seeds/todos.ts` under the Owner that `SEED_OWNER_ID` names. Each reset puts back the same six Todos, with the same IDs. Without `SEED_OWNER_ID`, or with an empty one, the reset stops with `SEED_OWNER_ID must be set in the root .env (see .env.example)` before it changes the table.
+ 
+ The reset works whether `pnpm dev` runs or not. If DynamoDB Local runs already, the reset uses it and leaves it running. If DynamoDB Local isn't running, the reset starts it, prints `DynamoDB Local isn't running. Starting it…`, resets the table, and stops DynamoDB Local again with `Stopped DynamoDB Local.` If DynamoDB Local doesn't answer within 10 seconds, for example because it isn't installed, the reset stops with an error and exits with code 1. The reset checks only that a program answers on port 8000. If a foreign program uses the port, the reset fails: free the port.
+ 
+@@ -84,16 +85,17 @@ The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials,
+ 
+ ## Seed Staging
+ 
+-`pnpm seed:staging`, from the repo root, deletes every Todo in the AWS table `tdl-staging-todos`, then writes the six Demo Todos from `api/dev/seeds/todos.ts`, with their fixed IDs. It changes Staging's real data, so it asks first. Each run leaves the same six Todos, with the same IDs.
++`pnpm seed:staging`, from the repo root, deletes the Todos of two owner IDs in the AWS table `tdl-staging-todos`: `SEED_OWNER_ID` and `"demo-owner"`. Other Users' Todos stay. Then it writes the six Demo Todos from `api/dev/seeds/todos.ts` under `SEED_OWNER_ID`, with their fixed IDs. It changes Staging's real data, so it asks first. Each run leaves the same six Todos, with the same IDs.
+ 
+ 1. Run `aws login` first. Seed Staging uses your AWS login and the real DynamoDB in `us-east-1`, whatever `DATABASE` and `TODOS_TABLE` in `.env` say. It names `tdl-staging-todos` itself.
+-2. Run `pnpm seed:staging`. It prints "This deletes every Todo in the AWS table tdl-staging-todos, then writes the 6 Demo Todos. Type yes to continue:".
++2. Run `pnpm seed:staging`. It prints "This deletes the Todos of the owner IDs <SEED_OWNER_ID> and "demo-owner" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under <SEED_OWNER_ID>. Type yes to continue:".
+ 3. Type `yes`, then press Enter. Seed Staging prints "Deleted N Todos. Wrote 6 Todos.", where N is the number of Todos that it deleted.
+ 
+ Only exactly `yes` continues. Anything else, such as `y`, `YES`, `yes ` with a space or an empty line, prints "Stopped. Nothing changed.", and the table stays as it was.
+ 
+ Seed Staging stops with exit code 1, before the warning, and deletes nothing in these cases:
+ 
++- `SEED_OWNER_ID` is missing or empty: "SEED_OWNER_ID must be set in the root .env (see .env.example)". This check comes first.
+ - You aren't logged in to AWS: "Not logged in to AWS. Run aws login, then run pnpm seed:staging again."
+ - Staging isn't deployed: "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first."
+ 
+@@ -126,7 +128,7 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
+ | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
+ | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+ | `DEV_AUTH` | Only the e2e config sets it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
+-| `SEED_OWNER_ID` | The Owner that `pnpm invoke` runs a sample event as: the `sub` claim of your own Staging User. `pnpm invoke` stops without it. |
++| `SEED_OWNER_ID` | The Owner of the Demo Todos, and the Owner that `pnpm invoke` runs a sample event as: the `sub` claim of your own Staging User. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it. The e2e config sets `e2e-user`. |
+ | `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
+ 
+ When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
+diff --git a/docs/structure.md b/docs/structure.md
+index 2a58ad1..6240197 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -13,7 +13,7 @@ to-do-list/
+ │                           metadata file (api/dynamodb-local-metadata.json), editor and OS files, and
+ │                           Terraform's working folders,
+ │                           state files, variable files, crash logs and saved plans
+-├── .env.example            the API's settings (including SEED_OWNER_ID) that pnpm dev, pnpm invoke and pnpm db:reset read,
++├── .env.example            the API's settings (including SEED_OWNER_ID) that pnpm dev, pnpm invoke, pnpm db:reset and pnpm seed:staging read,
+ │                           with their values; committed
+ ├── .env                    your own copy of .env.example; gitignored
+ ├── .nvmrc                  pins Node 26 for version managers such as fnm and nvm
+@@ -371,17 +371,20 @@ to-do-list/
+ │   │   │                   must be set in the root .env (see .env.example)" when it is missing or empty
+ │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
+ │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
+-│   │   │                   in DynamoDB Local, creates it again and writes the Seed; never AWS,
++│   │   │                   in DynamoDB Local, creates it again and writes the Seed under SEED_OWNER_ID (stops before
++│   │   │                   anything changes when it is missing); never AWS,
+ │   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
+ │   │   │                   isn't running
+ │   │   ├── seed-staging.ts  Seed Staging (pnpm seed:staging): checks the AWS login and the table
+-│   │   │                   tdl-staging-todos, asks for exactly yes, then deletes every Todo in the
+-│   │   │                   table and writes the Seed; exports the warning and the confirmation step,
++│   │   │                   tdl-staging-todos, asks for exactly yes, then deletes the Todos of SEED_OWNER_ID
++│   │   │                   and "demo-owner" and writes the Seed under SEED_OWNER_ID; exports the warning, the delete and the confirmation step,
+ │   │   │                   which returns "Stopped. Nothing changed." for anything but exactly yes
+ │   │   ├── seeds/
+-│   │   │   ├── todos.ts    the todos table's Seed: the Demo Owner's six Demo Todos, with fixed IDs
+-│   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName): writes every Todo of the
+-│   │   │                   Seed and returns how many it wrote; Reset Local Database and Seed Staging call it
++│   │   │   ├── seed-owner.ts  seedOwnerId: returns SEED_OWNER_ID, or throws "SEED_OWNER_ID must be set in the
++│   │   │   │               root .env (see .env.example)" when it is missing or empty
++│   │   │   ├── todos.ts    DEMO_TODOS: the six Demo Todos of the Seed, with fixed IDs
++│   │   │   └── write-todos-seed.ts  writeTodosSeed(documentClient, tableName, ownerId): writes every Demo Todo
++│   │   │                   under ownerId and returns how many it wrote; Reset Local Database and Seed Staging call it
+ │   │   └── sample-events/  sample API Gateway events for pnpm invoke, one folder per resource.
+ │   │       │               The dev server doesn't restart when one changes
+ │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
+@@ -403,8 +406,11 @@ to-do-list/
+ │       │   │                 or empty one throws
+ │       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
+ │       │   │                 DATABASE
+-│       │   ├── seed-staging.test.ts   Seed Staging's warning, and its confirmation step: only exactly
+-│       │   │                 yes continues, anything else prints "Stopped. Nothing changed."
++│       │   ├── seed-owner.test.ts   the Seed's Owner: SEED_OWNER_ID, and its error when missing or empty
++│       │   ├── seed-staging.test.ts   Seed Staging's warning, its delete (only SEED_OWNER_ID's and demo-owner's
++│       │   │                 Todos), and its confirmation step: only exactly yes continues, anything else prints
++│       │   │                 "Stopped. Nothing changed."
++│       │   ├── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner
+ │       │   └── todos-table-name.test.ts   the todos table: fixed for staging and prod, whatever
+ │       │                     TODOS_TABLE says; TODOS_TABLE, and its error when missing, for local and
+ │       │                     no DATABASE
+diff --git a/e2e/playwright.config.ts b/e2e/playwright.config.ts
+index 74911f9..2c13ed9 100644
+--- a/e2e/playwright.config.ts
++++ b/e2e/playwright.config.ts
+@@ -31,6 +31,8 @@ export default defineConfig({
+       DATABASE: "local",
+       // Every request acts as e2e-user, with no token: the dev server skips the token check (api/dev/dev-auth.ts).
+       DEV_AUTH: "e2e",
++      // The reset writes the Demo Todos under this Owner, the one that DEV_AUTH=e2e acts as. CI has no root .env.
++      SEED_OWNER_ID: "e2e-user",
+       // The API logs each request at INFO, which floods the run's output.
+       POWERTOOLS_LOG_LEVEL: "WARN",
+     },

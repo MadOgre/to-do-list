@@ -1,0 +1,7 @@
+api/CLAUDE.md
+api/dev/dev-auth.ts
+api/dev/server.ts
+api/tests/database/dev-auth.test.ts
+docs/local-development.md
+docs/structure.md
+e2e/playwright.config.ts

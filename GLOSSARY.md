@@ -59,11 +59,11 @@ A Todo a User has marked as done.
 _Avoid_: done, finished, checked
 
 **Owner**:
-The person a Todo belongs to. Until the app has logins, every Todo has the same Owner, the Demo Owner.
+The User a Todo belongs to. A User sees and changes only the Todos that they own. The Todos from before Sign In existed belong to the Demo Owner (`"demo-owner"`), which only Seed Staging still clears.
 _Avoid_: account; and user for the Owner of a Todo (see User)
 
 **User**:
-A person who uses the app. Once the app has logins, a User signs in, and is the Owner of their own Todos.
+A person who has signed in with their Google account. Each Environment has its own Users.
 
 **Version**:
 A number on each Todo that grows by one with each change. A change that names an older Version fails, so two tabs can't overwrite each other's changes.
@@ -71,8 +71,26 @@ The `version` in `/version.json` isn't a Todo's Version. It is the `git describe
 _Avoid_: revision, etag
 
 **Demo Todos**:
-The Demo Owner's six Todos from the design, which the Seed puts in the local todos table.
+The six Todos from the design, which the Seed writes for the developer's own User.
 _Avoid_: original, default, sample, starter todos
+
+## Signing in
+
+**Sign In**:
+Proving who a User is with their Google account, so that the app shows that User's own Todos.
+_Avoid_: log in, login, authenticate
+
+**Sign Out**:
+Ending a User's Sign In on one browser. The Sign-in Page shows next.
+_Avoid_: log out, logout
+
+**Sign-in Page**:
+The Page that a person sees before Sign In, with the "Continue with Google" button.
+_Avoid_: login page, login screen
+
+**Privacy Policy Page**:
+The public Page at `/privacy` that says what the app stores and why.
+_Avoid_: privacy page, terms
 
 ## Environments
 
@@ -81,16 +99,12 @@ One complete copy of the app in AWS, with its own frontend, API and todos table,
 _Avoid_: stage, deployment, site
 
 **Staging**:
-The Environment for trying the app online before production. Only people who know the Staging Password can open it.
+The Environment for trying the app online before production. Anyone can open its Sign-in Page, but only the Google accounts on the Staging Google project's test list can sign in. Search engines stay out.
 _Avoid_: dev, test, preview
 
 **Production**:
-The Environment that people use for real, at `todos.msemko.com`. Anyone can open it, with no password.
+The Environment that people use for real, at `todos.msemko.com`. Anyone with a Google account can sign in.
 _Avoid_: live, release
-
-**Staging Password**:
-The one shared password that Staging asks for before it shows anything. It keeps random people out, and it isn't a User's login.
-_Avoid_: login, credentials
 
 ## Delivery
 
@@ -137,9 +151,9 @@ Deleting the local todos table, creating it again, and filling it with the Demo 
 _Avoid_: restore, reseed, clear all
 
 **Seed**:
-Filling a newly created local todos table with the Demo Todos. Reset Local Database ends with the Seed.
+Filling a newly created local todos table with the Demo Todos, under the Owner that `SEED_OWNER_ID` names. Reset Local Database ends with the Seed.
 _Avoid_: populate, fixtures
 
 **Seed Staging**:
-Writing the Demo Todos to the staging todos table in AWS, after a warning and a yes. It is separate from Reset Local Database.
+Writing the Demo Todos to the staging todos table in AWS under `SEED_OWNER_ID`, after a warning and a yes. It first deletes only the Todos of `SEED_OWNER_ID` and of `"demo-owner"`. It is separate from Reset Local Database.
 _Avoid_: seed, reset staging

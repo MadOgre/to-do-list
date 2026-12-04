@@ -1,0 +1,12 @@
+docs/planning/google-login/tickets/05-continue-with-google-and-the-callback.md
+docs/structure.md
+e2e/tests/continue-with-google.spec.ts
+frontend/CLAUDE.md
+frontend/src/auth/user-manager.ts
+frontend/src/main.tsx
+frontend/src/pages/SignIn/SignIn.tsx
+frontend/src/pages/SignInCallback/SignInCallback.tsx
+frontend/src/pages/index.ts
+frontend/src/routes.tsx
+frontend/src/types/index.ts
+frontend/src/types/sign-in-page-state.ts

@@ -26,11 +26,11 @@ export default defineConfig({
     },
   },
   build: {
-    // Vite warns at 500 kB per minified chunk. The app is one Page that loads everything up front, so splitting
-    // wouldn't speed up the first load. Mantine took the one chunk to about 575 kB, and zod, which checks the API's
-    // error bodies against the schemas in common/, takes it to about 660 kB.
-    // Lazy-load Pages by route once there's a second one, instead of raising this again.
-    chunkSizeWarningLimit: 700,
+    // Vite warns at 500 kB per minified chunk. The main chunk is about 736 kB. By the source map, its parts are
+    // react-dom 207.5 kB, @mantine/core 117.6 kB, react-router 91.1 kB, zod 83.5 kB, oidc-client-ts 66.8 kB,
+    // axios 50.4 kB, and the app's own code 13.5 kB. The libraries are a fixed cost of about 720 kB that every
+    // Page needs, so lazy loading by route would move only the app's own code out of this chunk.
+    chunkSizeWarningLimit: 800,
   },
   css: {
     preprocessorOptions: {
