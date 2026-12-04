@@ -40,6 +40,9 @@ Seam 5: the viewer response function, with a vitest test like `infra/tests/cloud
 ## Acceptance criteria
 
 - [ ] The path rewrites to `index.html` still work, and their tests pass.
+- [ ] **From ticket 09, rule 2 on Staging:** sign in with Google on `https://todos-staging.msemko.com`. The to-do screen shows the developer's list. Verified by a manual check after the deploy.
+- [ ] **From ticket 09, rule 9:** on Staging, click "Sign out", then click "Continue with Google". Google asks which account to use. Verified by a manual check after the deploy.
+- [ ] **From ticket 09, rule 10:** `curl -i https://todos-staging.msemko.com/api/todos` with no token answers `401`. Verified by a manual check after the deploy.
 - [ ] `terraform fmt -check`, `terraform validate` and `terraform plan -lock=false` pass for Staging and Production.
 - [ ] **Rule 19, the headers:** `curl -I https://todos-staging.msemko.com/` shows `x-robots-tag: noindex` and no password prompt. The same command on `https://todos.msemko.com/` shows no `x-robots-tag`. Verified by a manual check after the deploy.
 - [ ] No doc, script or glossary entry names the Staging Password, except the ADRs that keep their text as history.

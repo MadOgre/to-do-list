@@ -1,6 +1,6 @@
 # 09 - Cognito and the JWT authorizer in AWS
 
-**Status:** blocked
+**Status:** done
 **Blocked by:** 08
 **Model:** opus
 **Skills:** None
@@ -57,17 +57,17 @@ None: the rules of this ticket are "Verified another way". The manual checks are
 
 ## Acceptance criteria
 
-- [ ] `terraform fmt -check`, `terraform validate` and `terraform plan -lock=false` pass for the account, Staging and Production configurations.
-- [ ] **Rule 2, the real sign-in:** sign in with Google on Staging and locally. The to-do screen shows the developer's list. Verified by a manual check, because Google blocks automated browsers.
-- [ ] **Rule 6, the renewal:** leave the to-do screen open for 65 minutes, then create a Todo. The Todo saves with no sign-in. Verified by a manual check, because the e2e tests use a fake token.
-- [ ] **Rule 9, Cognito's side of "Sign out":** after "Sign out", click "Continue with Google". Google asks which account to use, because Cognito's session ended. Verified by a manual check on Staging.
-- [ ] **Rule 10, API Gateway's `401`:** `curl -i https://todos-staging.msemko.com/api/todos` with no token answers `401`. Verified by a manual check, because API Gateway runs only in AWS.
-- [ ] The committed `frontend/.env` lists the new Vite variable names in a comment.
-- [ ] First-time setup steps 1, 2, 5 and 6 are in the docs, with their details.
-- [ ] The cleanup checklist ran: `pnpm db:reset` locally, and `pnpm seed:staging` after the Staging deploy.
-- [ ] The infra routing map, `docs/local-development.md` and `docs/ci-cd.md` describe Cognito, the authorizer and the new deploy step.
-- [ ] `docs/structure.md` lists each new file.
-- [ ] The commit checks in `docs/agents/verification.md` pass.
+- [x] `terraform fmt -check`, `terraform validate` and `terraform plan -lock=false` pass for the account, Staging and Production configurations.
+- [ ] **Rule 2, the real sign-in:** sign in with Google on Staging and locally. The to-do screen shows the developer's list. Verified by a manual check, because Google blocks automated browsers. Local check done. The Staging check moved to ticket 10.
+- [ ] **Rule 6, the renewal:** leave the to-do screen open for 65 minutes, then create a Todo. The Todo saves with no sign-in. Verified by a manual check, because the e2e tests use a fake token. Deferred to `docs/planning/observations.md` by the developer.
+- [ ] **Rule 9, Cognito's side of "Sign out":** after "Sign out", click "Continue with Google". Google asks which account to use, because Cognito's session ended. Verified by a manual check on Staging. Moved to ticket 10.
+- [ ] **Rule 10, API Gateway's `401`:** `curl -i https://todos-staging.msemko.com/api/todos` with no token answers `401`. Verified by a manual check, because API Gateway runs only in AWS. Checked at Staging's API Gateway address. The check through the domain moved to ticket 10.
+- [x] The committed `frontend/.env` lists the new Vite variable names in a comment.
+- [x] First-time setup steps 1, 2, 5 and 6 are in the docs, with their details.
+- [x] The cleanup checklist ran: `pnpm db:reset` locally, and `pnpm seed:staging` after the Staging deploy.
+- [x] The infra routing map, `docs/local-development.md` and `docs/ci-cd.md` describe Cognito, the authorizer and the new deploy step.
+- [x] `docs/structure.md` lists each new file.
+- [x] The commit checks in `docs/agents/verification.md` pass.
 
 ## Notes
 
@@ -85,3 +85,6 @@ None: the rules of this ticket are "Verified another way". The manual checks are
 - Rule 6 (the renewal after 65 minutes): not checked. The developer chose to assume it works, and to check it later. Recorded in `docs/planning/observations.md`.
 - Local cleanup (2026-12-04): `SEED_OWNER_ID` in `.env` is now the developer's Staging `sub`. `pnpm db:reset` wrote 6 Todos to `tdl-dev-todos`.
 - Status (2026-12-04): the review, the cleanup and the local checks are done, and rule 6 is in `docs/planning/observations.md`. Only the Staging checks of rules 2, 9 and 10 through `https://todos-staging.msemko.com` are open. They wait for ticket 10 to remove the Staging Password. The Production deploy isn't part of this ticket: setup step 5 and the deploy come after the PR merges, through Promote.
+- Resolution (2026-12-03): the developer chose to close ticket 09 and move the open Staging checks of rules 2, 9 and 10 to ticket 10's acceptance criteria. Ticket 10 needs ticket 09, and the checks need ticket 10, so the two tickets waited for each other.
+- Close (2026-12-03): no squash, by the developer's choice. `966bd05` holds the ticket's code. `ce5fe17` is a rules change, and `c1dd5de` and `494ec3e` are notes. The four commits stay as they are.
+- Review result: 1 blocking finding fixed (Spec S1). 2 non-blocking Standards findings recorded above. 1 check deferred (rule 6).
