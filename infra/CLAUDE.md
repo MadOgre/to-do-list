@@ -9,8 +9,8 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
 | `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
 | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
-| `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on, and sets the tags | S3, `envs/staging/terraform.tfstate` |
-| `envs/prod/` | Production: uses `modules/app` once, with the password check off and the table's deletion protection and point-in-time recovery on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
+| `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on and the sign-in from `localhost:9000` allowed, and sets the tags | S3, `envs/staging/terraform.tfstate` |
+| `envs/prod/` | Production: uses `modules/app` once, with the password check off, the table's deletion protection and point-in-time recovery on, and the user pool's deletion protection on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
 
 ## Where to find, in `modules/app/`
 
@@ -23,6 +23,7 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | The todos table: its name and keys | `aws_dynamodb_table.todos` in `dynamodb.tf` |
 | The todos table's deletion protection and point-in-time recovery (both off by default) | `variable "deletion_protection_enabled"`, `variable "point_in_time_recovery_enabled"` in `variables.tf` |
 | Routes (one per entry in `api/routes.json`) | `aws_apigatewayv2_route.api` in `main.tf` |
+| The JWT authorizer on every route (the user pool's issuer, the app client's ID) | `aws_apigatewayv2_authorizer.cognito` in `main.tf` |
 | Throttling and the access log format | `aws_apigatewayv2_stage.default` in `main.tf` |
 | Log retention | `aws_cloudwatch_log_group.api`, `aws_cloudwatch_log_group.api_access` in `main.tf` |
 | The site bucket, which holds the built frontend, and its public access block | `aws_s3_bucket.site`, `aws_s3_bucket_public_access_block.site` in `site.tf` |
@@ -38,7 +39,14 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |
 | The existing `msemko.com` zone, which Terraform only looks up and never owns | `data.aws_route53_zone.site` in `domain.tf` |
 | The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
+| The user pool: no self sign-up, its deletion protection | `aws_cognito_user_pool.users` in `cognito.tf`; `variable "user_pool_deletion_protection_enabled"` in `variables.tf` |
+| Google as the identity provider: its client ID, scopes and attribute mapping | `aws_cognito_identity_provider.google` in `cognito.tf`; `variable "google_client_id"`, set in `envs/staging/main.tf` and `envs/prod/main.tf` |
+| The Google client secret, read from Parameter Store (`/tdl-<environment>/google-client-secret`) | `data.aws_ssm_parameter.google_client_secret` in `cognito.tf` |
+| The app client: callback and sign-out URLs, token lifetimes, revocation | `aws_cognito_user_pool_client.web` in `cognito.tf`; the `localhost:9000` URLs from `variable "localhost_sign_in_enabled"` |
+| Cognito's own domain `auth.<domain>`, its certificate and its records | `aws_cognito_user_pool_domain.auth`, `aws_acm_certificate.auth`, `aws_route53_record.auth_certificate_validation`, `aws_route53_record.auth` in `cognito.tf` |
+| Cognito's settings for the React front end | the outputs `cognito_domain` and `cognito_client_id` in `outputs.tf` |
 
-- `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/upload-frontend.sh staging`, which writes `version.json` into `frontend/dist/`, uploads `frontend/dist/` to the site bucket and invalidates the distribution. `pnpm deploy:prod` runs the same steps in `envs/prod/`, with `bin/upload-frontend.sh prod`. See `docs/local-development.md`.
+- `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/build-frontend.sh staging`, which builds the React front end again with Cognito's settings from the outputs, then `bin/upload-frontend.sh staging`, which writes `version.json` into `frontend/dist/`, uploads `frontend/dist/` to the site bucket and invalidates the distribution. `pnpm deploy:prod` runs the same steps in `envs/prod/`. See `docs/local-development.md`.
+- The Google Cloud projects, the client IDs and the client secrets in Parameter Store are manual steps: see `docs/sign-in-setup.md`. A change that forces Terraform to replace a user pool needs a migration plan first (ADR 0015).
 - A new kind of AWS resource in `modules/app/` needs its service in `local.deploy_policy` in `account/main.tf` first. Otherwise the deploys in CI fail with an access error.
 - `modules/app/dynamodb.tf` holds one DynamoDB table per resource. A new resource adds its table there. See `docs/adding-and-removing-resources.md`.

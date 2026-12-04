@@ -30,7 +30,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
 6. **Set `SEED_OWNER_ID` in `.env`** to the `sub` of your own Staging User: sign in to the Staging app with your Google account, then open the Cognito console, the Staging user pool, Users, and copy your User's `sub`. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it.
-7. **Set Cognito's values in `frontend/.env.local`,** after the first Staging deploy: copy `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID` from `terraform output` in `infra/envs/staging/`. Git ignores the file. `frontend/.env` lists the two names in a comment. Without them, the app stops at load with `VITE_COGNITO_DOMAIN must be set in frontend/.env.local (see docs/local-development.md)` in the browser's console. Without access to Staging, skip steps 6 and 7, and use [`pnpm dev:offline`](#without-staging-access-pnpm-devoffline).
+7. **Set Cognito's values in `frontend/.env.local`,** after the first Staging deploy: copy `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID` from `terraform output` in `infra/envs/staging/`, as step 6 of [`sign-in-setup.md`](sign-in-setup.md#6-copy-cognitos-values-into-frontendenvlocal) shows. Git ignores the file. `frontend/.env` lists the two names in a comment. Without them, the app stops at load with `VITE_COGNITO_DOMAIN must be set in frontend/.env.local (see docs/local-development.md)` in the browser's console. Without access to Staging, skip steps 6 and 7, and use [`pnpm dev:offline`](#without-staging-access-pnpm-devoffline).
 8. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
 9. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
 
@@ -190,15 +190,16 @@ Staging is the app in AWS, at `https://todos-staging.msemko.com`, behind the Sta
 pnpm deploy:staging
 ```
 
-The deploy runs three steps, and a failed step stops every later step:
+The deploy runs four steps, and a failed step stops every later step:
 
 1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
-2. `terraform apply` in `infra/envs/staging/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
-3. `bin/upload-frontend.sh staging` writes `frontend/dist/version.json` with the `git describe --tags --always --dirty` value of the code, such as `v1.4.0-3-g1a448d0`. If `git describe` fails, the script stops before it uploads anything. Then the script uploads `frontend/dist/` to the private site bucket with `aws s3 sync`. The new files in `assets/` go first, then `index.html` and `version.json`, and the script clears CloudFront's saved copies (one invalidation of `/*`). Only then does the script delete the old files in `assets/`, so a visitor during the deploy never loads a page whose files are gone. At the end, the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` and `version.json` get `no-cache`. The script prints `Staging: https://todos-staging.msemko.com`. Visitors get the new version within a few minutes.
+2. `terraform apply` in `infra/envs/staging/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution, and Cognito sets up its domain. The apply reads the Google client secret from Parameter Store: without the parameter, the plan stops with an error that names it (see [`sign-in-setup.md`](sign-in-setup.md)).
+3. `bin/build-frontend.sh staging` builds the React front end again, with Staging's Cognito settings from the Terraform outputs `cognito_domain` and `cognito_client_id`. The settings exist only after the apply. They win over `frontend/.env.local`.
+4. `bin/upload-frontend.sh staging` writes `frontend/dist/version.json` with the `git describe --tags --always --dirty` value of the code, such as `v1.4.0-3-g1a448d0`. If `git describe` fails, the script stops before it uploads anything. Then the script uploads `frontend/dist/` to the private site bucket with `aws s3 sync`. The new files in `assets/` go first, then `index.html` and `version.json`, and the script clears CloudFront's saved copies (one invalidation of `/*`). Only then does the script delete the old files in `assets/`, so a visitor during the deploy never loads a page whose files are gone. At the end, the bucket holds exactly the new build. The files in `assets/` get `Cache-Control` for one year, and `index.html` and `version.json` get `no-cache`. The script prints `Staging: https://todos-staging.msemko.com`. Visitors get the new version within a few minutes.
 
 If the upload or the invalidation fails, run `pnpm deploy:staging` again. Terraform shows "No changes", and the script copies no file in `assets/` that the bucket already has. It uploads `index.html` and the other files outside `assets/` again, because the build wrote them again, and it clears the saved copies again.
 
-`terraform -chdir=infra/envs/staging output` prints the site URL, the API's URL, the bucket's name, the distribution's ID and the KeyValueStore's ARN.
+`terraform -chdir=infra/envs/staging output` prints the site URL, the API's URL, Cognito's domain and client ID, the bucket's name, the distribution's ID and the KeyValueStore's ARN.
 
 ### The Staging Password
 
@@ -228,15 +229,16 @@ The deploy asks no extra question, so check what you deploy before you run it. B
 - The working folder has uncommitted changes or untracked files: "deploy:prod refused: the working folder has uncommitted changes." The build bundles an untracked file, so it counts as a change. Files that git ignores, such as `.env`, `node_modules` and `dist`, don't count.
 - The commit isn't part of `origin/master`: "deploy:prod refused: <commit> isn't part of origin/master. Push it through a PR first." The tip of `origin/master` and every older commit pass, so a checkout of an older Production Tag deploys.
 
-`pnpm deploy:staging` has no guard. After the guard passes, the deploy runs the same three steps as `pnpm deploy:staging`, and a failed step stops every later step:
+`pnpm deploy:staging` has no guard. After the guard passes, the deploy runs the same four steps as `pnpm deploy:staging`, and a failed step stops every later step:
 
 1. `pnpm build` builds every package, with the type check. A type error stops the deploy before anything changes in AWS.
-2. `terraform apply` in `infra/envs/prod/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution.
-3. `bin/upload-frontend.sh prod` writes `frontend/dist/version.json`, uploads `frontend/dist/` to Production's site bucket and clears CloudFront's saved copies, as in Staging's step 3. The script prints `Production: https://todos.msemko.com`.
+2. `terraform apply` in `infra/envs/prod/` shows the plan and asks you to type `yes`. Any other answer prints "Apply cancelled.", and the deploy stops. When the plan has no changes, Terraform doesn't ask, and the deploy goes on. If you aren't signed in to AWS, Terraform stops with AWS's credential error before the plan. The first apply takes several minutes, because CloudFront sets up the distribution, and Cognito sets up its domain.
+3. `bin/build-frontend.sh prod` builds the React front end again, with Production's Cognito settings, as in Staging's step 3.
+4. `bin/upload-frontend.sh prod` writes `frontend/dist/version.json`, uploads `frontend/dist/` to Production's site bucket and clears CloudFront's saved copies, as in Staging's step 4. The script prints `Production: https://todos.msemko.com`.
 
 If the upload or the invalidation fails, run `pnpm deploy:prod` again. Terraform shows "No changes", and the script uploads and clears the saved copies again, as for Staging.
 
-`terraform -chdir=infra/envs/prod output` prints the site URL, the API's URL, the bucket's name and the distribution's ID.
+`terraform -chdir=infra/envs/prod output` prints the site URL, the API's URL, Cognito's domain and client ID, the bucket's name and the distribution's ID.
 
 Production has no seed script. Nothing writes the Demo Todos, or any other prepared data, to the Production table.
 
@@ -244,11 +246,11 @@ Production has no seed script. Nothing writes the Demo Todos, or any other prepa
 
 The Production table has deletion protection and point-in-time recovery. Point-in-time recovery lets AWS restore the table to any second of the last 35 days.
 
-Because of the deletion protection, `terraform destroy` in `infra/envs/prod/` fails at the table. Terraform deletes resources in parallel, so other resources can already be gone when it fails. The site bucket has no `force_destroy`, so `terraform destroy` also fails at the bucket while the bucket holds the built frontend.
+Production's Cognito user pool has deletion protection too. Because of the deletion protection, `terraform destroy` in `infra/envs/prod/` fails at the table and at the user pool. A deleted user pool loses every Owner of the Todos (ADR 0015). Terraform deletes resources in parallel, so other resources can already be gone when it fails. The site bucket has no `force_destroy`, so `terraform destroy` also fails at the bucket while the bucket holds the built frontend.
 
 To delete Production on purpose, run these steps from the repo root, after `aws login`:
 
-1. In `infra/envs/prod/main.tf`, set `deletion_protection_enabled = false`.
+1. In `infra/envs/prod/main.tf`, set `deletion_protection_enabled = false` and `user_pool_deletion_protection_enabled = false`.
 2. Run `terraform -chdir=infra/envs/prod apply`, and type `yes`.
 3. Empty the site bucket:
 

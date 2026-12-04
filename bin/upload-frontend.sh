@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Uploads the built frontend in frontend/dist/ to one Environment's site bucket, with a version.json that holds the
 # git describe value of the code, clears CloudFront's saved copies, and prints the site's URL. It reads the bucket
-# and the distribution from the Terraform outputs in infra/envs/<environment>, so run pnpm build and terraform apply
-# first: pnpm deploy:staging runs all three. Needs aws login.
+# and the distribution from the Terraform outputs in infra/envs/<environment>, so run terraform apply and
+# bin/build-frontend.sh first: pnpm deploy:staging runs them all. Needs aws login.
 # Usage, from any folder: bin/upload-frontend.sh staging|prod
 set -euo pipefail
 

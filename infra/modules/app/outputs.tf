@@ -18,6 +18,16 @@ output "site_distribution_id" {
   value       = aws_cloudfront_distribution.site.id
 }
 
+output "cognito_domain" {
+  description = "The user pool's domain, with https://, for VITE_COGNITO_DOMAIN"
+  value       = "https://${aws_cognito_user_pool_domain.auth.domain}"
+}
+
+output "cognito_client_id" {
+  description = "The app client's ID, for VITE_COGNITO_CLIENT_ID"
+  value       = aws_cognito_user_pool_client.web.id
+}
+
 output "password_store_arn" {
   description = "The KeyValueStore's ARN, for the AWS CLI commands that put the Staging Password in. Null when basic_auth_enabled is off, because then there is no store"
   value       = one(aws_cloudfront_key_value_store.password[*].arn)

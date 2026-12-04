@@ -27,9 +27,10 @@ to-do-list/
 │                           Cognito values, for contributors without Staging access),
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
 │                           API's Seed Staging), pnpm deploy:staging
-│                           (build every package, terraform apply in infra/envs/staging, then
-│                           bin/upload-frontend.sh staging), pnpm deploy:prod (the same three
-│                           steps for Production, in infra/envs/prod, with no extra question), and
+│                           (build every package, terraform apply in infra/envs/staging,
+│                           bin/build-frontend.sh staging, then bin/upload-frontend.sh staging),
+│                           pnpm deploy:prod (the guard, then the same four steps for Production,
+│                           in infra/envs/prod, with no extra question), and
 │                           the tools every package shares
 │                           (TypeScript, ESLint and its plugins)
 ├── pnpm-workspace.yaml     which folders are the workspace's packages, and the install scripts pnpm
@@ -92,6 +93,10 @@ to-do-list/
 │   │                         WebKit browser for pnpm test:e2e, if they are missing; WSL and
 │   │                         Ubuntu only. Run it after
 │   │                         pnpm install. No package.json script runs it
+│   ├── build-frontend.sh   the step of pnpm deploy:staging and pnpm deploy:prod after terraform
+│   │                         apply; takes staging or prod: builds the React front end again with vite
+│   │                         build, with VITE_COGNITO_DOMAIN and VITE_COGNITO_CLIENT_ID from
+│   │                         infra/envs/<environment>'s outputs cognito_domain and cognito_client_id
 │   ├── guard-deploy-prod.sh   the first step of pnpm deploy:prod: runs git fetch origin master, then
 │   │                         refuses (message, exit 1, nothing changed in AWS) when the fetch fails, the
 │   │                         working folder has uncommitted or untracked files (ignored files don't
@@ -112,6 +117,10 @@ to-do-list/
 ├── docs/
 │   ├── structure.md        this file
 │   ├── local-development.md   how to run the app on your machine, and what that doesn't imitate
+│   ├── sign-in-setup.md    the manual steps of the Google sign-in, once for the project: the two
+│   │                       Google Cloud projects and their OAuth clients, the client secrets in
+│   │                       Parameter Store, the Production project's publishing, Cognito's values
+│   │                       in frontend/.env.local, and the cleanup of the Demo Owner's Todos
 │   ├── ci-cd.md            how the GitHub Actions workflows work: the PR Checks, what each one runs,
 │   │                       and what a failed check shows; the ruleset on master, what to do in an
 │   │                       emergency; the Staging deploy; Promote; and the first-time setup
@@ -616,8 +625,11 @@ to-do-list/
     │       │               function; and the site: a private bucket, one CloudFront distribution and
     │       │               the CloudFront Function, with its KeyValueStore when the password check is
     │       │               on; and, when an environment sets a domain, its certificate and its
-    │       │               records in an existing Route 53 zone
+    │       │               records in an existing Route 53 zone; and the sign-in: a Cognito user
+    │       │               pool with Google as its only identity provider, its app client and its
+    │       │               domain auth.<domain>, and the JWT authorizer on every route
     │       ├── main.tf             the function, its role and its policies (logs, and the todos table), and the HTTP API
+    │       │                       with its JWT authorizer on every route
     │       ├── dynamodb.tf         the todos table, tdl-<environment>-todos: partition key owner_id, sort key
     │       │                       todo_id; deletion protection and point-in-time recovery from the variables
     │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
@@ -633,6 +645,13 @@ to-do-list/
     │       │                       path without a file extension to /index.html, and passes /api/ paths
     │       │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled}
     │       │                       with templatefile()
+    │       ├── cognito.tf          the sign-in: the user pool tdl-<environment>-users (no self sign-up,
+    │       │                       deletion protection from the variable), the Google identity provider (the
+    │       │                       client ID from the variable, the client secret from Parameter Store, the
+    │       │                       scopes openid email profile, email and name mapped), the app client
+    │       │                       tdl-<environment>-web (public, code grant, the callback and sign-out URLs,
+    │       │                       Cognito's default token lifetimes), and the domain auth.<domain> with its
+    │       │                       ACM certificate, its validation record and its alias record
     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
     │       │                       its DNS validation record and the alias record to the distribution,
     │       │                       in the existing zone, which Terraform only looks up
@@ -640,11 +659,14 @@ to-do-list/
     │       │                       password check and its KeyValueStore, on by default), domain (none
     │       │                       by default), site_distribution_tags, and the todos table's
     │       │                       deletion_protection_enabled and point_in_time_recovery_enabled
-    │       │                       (both off by default)
+    │       │                       (both off by default), google_client_id,
+    │       │                       localhost_sign_in_enabled and
+    │       │                       user_pool_deletion_protection_enabled (both off by default)
     │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
-    │                               otherwise the CloudFront URL), site_bucket_name,
-    │                               site_distribution_id and password_store_arn (null when there
-    │                               is no KeyValueStore)
+    │                               otherwise the CloudFront URL), cognito_domain and
+    │                               cognito_client_id (for the React front end's build),
+    │                               site_bucket_name, site_distribution_id and password_store_arn
+    │                               (null when there is no KeyValueStore)
     │
     └── envs/               one folder per environment, using the app module once
         ├── prod/           Production, open to everyone with no password
@@ -652,14 +674,18 @@ to-do-list/
         │   │                       project = to-do-list and environment = prod on every resource;
         │   │                       basic_auth_enabled = false; the domain todos.msemko.com in the
         │   │                       zone msemko.com; the todos table's deletion protection and
-        │   │                       point-in-time recovery on; outputs the site's and the API's URLs,
-        │   │                       and what bin/upload-frontend.sh reads
+        │   │                       point-in-time recovery on; the Production Google client ID; the
+        │   │                       user pool's deletion protection on; outputs the site's and the
+        │   │                       API's URLs, and what bin/build-frontend.sh and
+        │   │                       bin/upload-frontend.sh read
         │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
         └── staging/        the staging environment, behind the Staging Password
             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
             │                       project = to-do-list and environment = staging on every resource;
             │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
-            │                       zone msemko.com; outputs the site's and the API's URLs,
-            │                       and what bin/upload-frontend.sh and the password commands read
+            │                       zone msemko.com; the Staging Google client ID; the sign-in from
+            │                       localhost:9000 allowed; outputs the site's and the API's URLs,
+            │                       and what bin/build-frontend.sh, bin/upload-frontend.sh and the
+            │                       password commands read
             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
 ```

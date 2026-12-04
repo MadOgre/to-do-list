@@ -1,5 +1,5 @@
 # The app's infrastructure for one environment: the API's Lambda function, its role and logs,
-# and the HTTP API in front of it. Each environment in infra/envs/ uses this module once.
+# and the HTTP API in front of it, with its JWT authorizer. Each environment in infra/envs/ uses this module once.
 
 terraform {
   required_providers {
@@ -109,14 +109,31 @@ resource "aws_apigatewayv2_integration" "api" {
   payload_format_version = "2.0"
 }
 
-# One route for each entry in api/routes.json. An empty routes.json makes no routes,
+# Checks the Cognito access token in the Authorization header (ADR 0014). A missing, expired or forged token gets 401
+# from API Gateway, and the function never runs. Cognito's access tokens have no aud claim, so API Gateway compares
+# their client_id with the audience.
+resource "aws_apigatewayv2_authorizer" "cognito" {
+  api_id           = aws_apigatewayv2_api.api.id
+  name             = "${local.prefix}-cognito"
+  authorizer_type  = "JWT"
+  identity_sources = ["$request.header.Authorization"]
+
+  jwt_configuration {
+    issuer   = "https://${aws_cognito_user_pool.users.endpoint}"
+    audience = [aws_cognito_user_pool_client.web.id]
+  }
+}
+
+# One route for each entry in api/routes.json, each behind the JWT authorizer. An empty routes.json makes no routes,
 # and API Gateway then answers every request with its own 404.
 resource "aws_apigatewayv2_route" "api" {
   for_each = { for route in local.routes : "${route.method} ${route.path}" => route }
 
-  api_id    = aws_apigatewayv2_api.api.id
-  route_key = each.key
-  target    = "integrations/${aws_apigatewayv2_integration.api.id}"
+  api_id             = aws_apigatewayv2_api.api.id
+  route_key          = each.key
+  target             = "integrations/${aws_apigatewayv2_integration.api.id}"
+  authorization_type = "JWT"
+  authorizer_id      = aws_apigatewayv2_authorizer.cognito.id
 }
 
 resource "aws_cloudwatch_log_group" "api_access" {

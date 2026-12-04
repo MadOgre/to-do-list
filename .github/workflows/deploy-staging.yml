@@ -37,7 +37,7 @@ jobs:
         uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.16.5
-          # The wrapper adds text to the terraform output that bin/upload-frontend.sh reads.
+          # The wrapper adds text to the terraform output that bin/build-frontend.sh and bin/upload-frontend.sh read.
           terraform_wrapper: false
       - if: steps.decision.outputs.outcome == 'deploy'
         uses: aws-actions/configure-aws-credentials@v6

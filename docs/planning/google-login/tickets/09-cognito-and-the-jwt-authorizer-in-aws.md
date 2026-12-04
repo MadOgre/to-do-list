@@ -1,6 +1,6 @@
 # 09 - Cognito and the JWT authorizer in AWS
 
-**Status:** todo
+**Status:** blocked
 **Blocked by:** 08
 **Model:** opus
 **Skills:** None
@@ -71,4 +71,16 @@ None: the rules of this ticket are "Verified another way". The manual checks are
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+- Base: 2d8661f89195af05c99a133cd6c24d7952c3ddb2
+- Build block: the builder committed the code and the docs as `017b613`, with no change in AWS. `terraform plan -lock=false` didn't run, because the AWS login session expired. `node scripts/check-infra.js` fails at `terraform -chdir=infra/account init -backend=false` with "No valid credential sources found". The manual checks wait for the developer's setup and deploys. The review didn't run. The developer stopped the run after this ticket. Tickets 10 to 12 wait for this one.
+- The builder's steps that wait for the developer: `aws login`; Google setup step 1 and the real `google_client_id` in both envs; Google setup step 2 (the Parameter Store secrets); the 3 plans; the account apply; `pnpm deploy:staging`; `frontend/.env.local`; the manual checks; the cleanup; Google setup step 5; `pnpm deploy:prod`.
+- For the next builder: the Staging Password's Basic auth uses the `Authorization` header too, so the Staging checks of rules 2, 6, 9 and 10 work only after ticket 10, or with tickets 09 and 10 deployed together.
+- Setup (2026-12-04): the developer created both Google projects and put both secrets into Parameter Store. The client IDs are in `infra/envs/staging/main.tf` and `infra/envs/prod/main.tf`. The plans of the account, Staging and Production pass. The developer applied the account configuration and deployed Staging (9 added, 6 changed). `frontend/.env.local` holds Staging's Cognito values.
+- Checked: rule 10 at Staging's API Gateway address (`401`, `{"message":"Unauthorized"}`). Rule 2 locally: the developer signed in with Google, saw the avatar and created a Todo.
+- Open: rule 2 on Staging, rule 9 and rule 10 through `https://todos-staging.msemko.com` wait for ticket 10 (the Staging Password). Rule 6 (65 minutes), the cleanup, setup step 5, `pnpm deploy:prod`, the review and the close are still to do.
+- Review (round 0, `reviews/09/`): Standards 2 `judgment`, Spec 1 `partial`.
+- Blocking, fixed: Spec S1. `docs/ci-cd.md` now describes the JWT authorizer, after the Cognito settings. The orchestrator wrote the one-paragraph fix itself, because a builder would cost far more than the edit.
+- Non-blocking: Standards S1 (`docs/sign-in-setup.md` numbers its sections 1, 2, 5, 6, 7). The numbers follow the spec's setup checklist on purpose, and ticket 12 adds steps 3 and 4. Standards S2 (long reasoning comments in `cognito.tf`).
+- Cleanup on Staging (2026-12-04): `pnpm seed:staging` with `SEED_OWNER_ID` set to the developer's Staging `sub` for that run only. The script deleted 0 Todos and wrote 6. `.env` still sets `SEED_OWNER_ID=e2e-user`.
+- Rule 6 (the renewal after 65 minutes): not checked. The developer chose to assume it works, and to check it later. Recorded in `docs/planning/observations.md`.
+- Local cleanup (2026-12-04): `SEED_OWNER_ID` in `.env` is now the developer's Staging `sub`. `pnpm db:reset` wrote 6 Todos to `tdl-dev-todos`.

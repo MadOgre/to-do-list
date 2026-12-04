@@ -53,6 +53,11 @@ module "app" {
   # docs/local-development.md gives the steps to delete Production on purpose.
   deletion_protection_enabled    = true
   point_in_time_recovery_enabled = true
+
+  # The client ID of the Production Google Cloud project's OAuth client (docs/sign-in-setup.md, step 1).
+  google_client_id = "922265566223-an61u28us5ilgvln4jq34e45eg3al31d.apps.googleusercontent.com"
+  # A deleted user pool loses every Owner (ADR 0015).
+  user_pool_deletion_protection_enabled = true
 }
 
 output "api_url" {
@@ -61,6 +66,15 @@ output "api_url" {
 
 output "site_url" {
   value = module.app.site_url
+}
+
+# bin/build-frontend.sh reads the next two outputs.
+output "cognito_domain" {
+  value = module.app.cognito_domain
+}
+
+output "cognito_client_id" {
+  value = module.app.cognito_client_id
 }
 
 # bin/upload-frontend.sh reads the next two outputs.

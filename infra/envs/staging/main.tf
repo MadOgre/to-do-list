@@ -48,6 +48,11 @@ module "app" {
   site_distribution_tags = {
     Name = "ToDoList Staging"
   }
+
+  # The client ID of the Staging Google Cloud project's OAuth client (docs/sign-in-setup.md, step 1).
+  google_client_id = "363100231423-e13svjjf3vf4qi9n2tnpfaq57s9pphit.apps.googleusercontent.com"
+  # pnpm dev signs in with Staging's user pool.
+  localhost_sign_in_enabled = true
 }
 
 output "api_url" {
@@ -56,6 +61,16 @@ output "api_url" {
 
 output "site_url" {
   value = module.app.site_url
+}
+
+# bin/build-frontend.sh reads the next two outputs. Locally, frontend/.env.local holds Staging's values
+# (docs/sign-in-setup.md, step 6).
+output "cognito_domain" {
+  value = module.app.cognito_domain
+}
+
+output "cognito_client_id" {
+  value = module.app.cognito_client_id
 }
 
 # bin/upload-frontend.sh reads the next two outputs.

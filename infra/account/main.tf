@@ -94,13 +94,24 @@ locals {
           "acm:*",
           "apigateway:*",
           "cloudfront:*",
+          "cognito-idp:*",
           "dynamodb:*",
           "lambda:*",
           "logs:*",
+          "pricingplanmanager:*",
           "route53:*",
           "s3:*",
+          "wafv2:*",
         ]
         Resource = "*"
+      },
+      # Terraform reads each Environment's Google client secret, and nothing else in Parameter Store. The AWS managed
+      # key aws/ssm decrypts the secret, and that key's policy lets in each role that may read the parameter, so the
+      # role needs no kms rights.
+      {
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "arn:aws:ssm:*:*:parameter/tdl-*/google-client-secret"
       },
       {
         Effect   = "Allow"

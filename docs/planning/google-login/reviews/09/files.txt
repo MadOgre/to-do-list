@@ -1,0 +1,17 @@
+.github/workflows/deploy-staging.yml
+.github/workflows/promote.yml
+bin/build-frontend.sh
+bin/upload-frontend.sh
+docs/ci-cd.md
+docs/local-development.md
+docs/sign-in-setup.md
+docs/structure.md
+infra/CLAUDE.md
+infra/account/main.tf
+infra/envs/prod/main.tf
+infra/envs/staging/main.tf
+infra/modules/app/cognito.tf
+infra/modules/app/main.tf
+infra/modules/app/outputs.tf
+infra/modules/app/variables.tf
+package.json
