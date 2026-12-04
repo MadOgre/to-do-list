@@ -23,7 +23,6 @@ export const userManager = new UserManager({
     authorization_endpoint: `${cognitoDomain}/oauth2/authorize`,
     token_endpoint: `${cognitoDomain}/oauth2/token`,
   },
-  // Renews the access token shortly before it expires.
   automaticSilentRenew: true,
   // localStorage, so a reload or a new tab finds the stored User (the library's default is sessionStorage).
   userStore: new WebStorageStateStore({ store: window.localStorage }),
