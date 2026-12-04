@@ -24,7 +24,7 @@ Write code for the next person who reads it. That person has never seen the code
 A comment must earn its space. Write one only when a reader who has never seen the code needs it.
 
 - **Explain why, not what.** A comment explains why the code does something, when the code can't show it: a constraint, a workaround, a trade-off, an order that matters, a decision with a reason.
-- **Don't say what the code does.** If the code shows it, a comment that repeats it wastes space. *Example:* don't write `// Import the router` above an import.
+- **Never write a comment that says what the code does.** If the code shows it, a comment that repeats it wastes space. *Example:* don't write `// Import the router` above an import.
 - **Don't explain the obvious.** Leave out comments about plain language features, and about steps that a good name already explains.
 - **Make the code clear first.** If code needs a comment to say what it does, rename or restructure the code first. Add a comment only when the code is still not clear after that.
 - **Keep comments short and plain.** "Readable over clever" applies to the code. Comments must also be readable, but first their presence must be justified.
@@ -46,6 +46,7 @@ When you write or review code for correctness and design, use the principles of 
 - **Don't program by coincidence.** Know why the code works. Don't depend on behavior that only happens to work, or on an assumption that you didn't check.
 - **Finish what you start.** The code that gets a resource (a connection, a timer, a listener) also releases it.
 - **Don't live with broken windows.** Fix bad code, bad names and wrong comments when you find them, or record them. Small decay invites more decay.
+- **Old code is no precedent.** Never copy a pattern that breaks a rule in this file, even when older code uses it. Fix the older code too, or record it.
 - **Reversibility.** No decision is final. Keep the code that depends on a vendor or a tool in one place, so that you can replace it.
 - **Test your software, or your users will.** A change is not done until a test shows that it works.
 
