@@ -1,0 +1,16 @@
+ GLOSSARY.md                                        |   8 +-
+ docs/local-development.md                          |  18 +-
+ ...10-staging-without-the-password-with-noindex.md |   7 +-
+ docs/structure.md                                  |  52 ++--
+ infra/CLAUDE.md                                    |  17 +-
+ infra/account/main.tf                              |   2 +-
+ infra/envs/prod/main.tf                            |   3 +-
+ infra/envs/staging/main.tf                         |  12 +-
+ infra/modules/app/cloudfront-noindex.js            |  10 +
+ infra/modules/app/cloudfront-site-gate.js          |  78 +-----
+ infra/modules/app/outputs.tf                       |   5 -
+ infra/modules/app/site.tf                          |  61 +++--
+ infra/modules/app/variables.tf                     |   6 +-
+ infra/tests/cloudfront-noindex.test.ts             |  60 +++++
+ infra/tests/cloudfront-site-gate.test.ts           | 278 ++-------------------
+ 15 files changed, 183 insertions(+), 434 deletions(-)

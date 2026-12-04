@@ -2,15 +2,15 @@
 
 A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
 
-`infra/` is also the workspace package `@to-do-list/infra`, which runs the CloudFront Function's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
+`infra/` is also the workspace package `@to-do-list/infra`, which runs the two CloudFront Functions' tests (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
 
 | Folder | Holds | State |
 | --- | --- | --- |
 | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
 | `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
 | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
-| `envs/staging/` | The staging environment: uses `modules/app` once, with the Staging Password on and the sign-in from `localhost:9000` allowed, and sets the tags | S3, `envs/staging/terraform.tfstate` |
-| `envs/prod/` | Production: uses `modules/app` once, with the password check off, the table's deletion protection and point-in-time recovery on, and the user pool's deletion protection on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
+| `envs/staging/` | The staging environment: uses `modules/app` once, with the `noindex` header on and the sign-in from `localhost:9000` allowed, and sets the tags | S3, `envs/staging/terraform.tfstate` |
+| `envs/prod/` | Production: uses `modules/app` once, with no `noindex` header, the table's deletion protection and point-in-time recovery on, and the user pool's deletion protection on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
 
 ## Where to find, in `modules/app/`
 
@@ -29,11 +29,12 @@ A routing map for the Terraform code. Each folder below is a separate configurat
 | The site bucket, which holds the built frontend, and its public access block | `aws_s3_bucket.site`, `aws_s3_bucket_public_access_block.site` in `site.tf` |
 | Who can read the site bucket (only the distribution, through Origin Access Control) | `aws_s3_bucket_policy.site`, `aws_cloudfront_origin_access_control.site` in `site.tf` |
 | The distribution: its origin, cache policy, viewer protocol policy and price class | `aws_cloudfront_distribution.site` in `site.tf` |
-| The `/api/*` behavior (the API as a second origin, no caching, the same function) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
-| The CloudFront Function: its runtime and `basic_auth_enabled` | `aws_cloudfront_function.viewer_request` in `site.tf` |
-| The CloudFront Function's code (the Staging Password check and the path rewrites) | `cloudfront-site-gate.js` in `modules/app/`; its test is `tests/cloudfront-site-gate.test.ts` |
-| The KeyValueStore that holds the Staging Password (only when `basic_auth_enabled` is on) | `aws_cloudfront_key_value_store.password` in `site.tf` |
-| The password check, and its KeyValueStore, on or off | `variable "basic_auth_enabled"` in `variables.tf` |
+| The `/api/*` behavior (the API as a second origin, no caching, the same functions as the default behavior) | `ordered_cache_behavior` in `aws_cloudfront_distribution.site` in `site.tf` |
+| The viewer request function, on every request in every Environment: its runtime | `aws_cloudfront_function.viewer_request` in `site.tf` |
+| The viewer request function's code (the path rewrites to `index.html`) | `cloudfront-site-gate.js` in `modules/app/`; its test is `tests/cloudfront-site-gate.test.ts` |
+| The viewer response function, on every response with a status below 400 (CloudFront skips it on 400 or higher), only where `noindex_enabled` is on (Staging): its runtime | `aws_cloudfront_function.viewer_response` in `site.tf` |
+| The viewer response function's code (adds `x-robots-tag: noindex`) | `cloudfront-noindex.js` in `modules/app/`; its test is `tests/cloudfront-noindex.test.ts` |
+| The `noindex` header on or off | `variable "noindex_enabled"` in `variables.tf`, set in `envs/staging/main.tf` |
 | The site's own domain and its Route 53 zone | `variable "domain"` in `variables.tf`, set in `envs/staging/main.tf` and `envs/prod/main.tf` |
 | The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
 | The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |

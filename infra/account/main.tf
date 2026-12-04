@@ -84,7 +84,7 @@ locals {
 
   # The services that Terraform and bin/upload-frontend.sh use, and IAM only on the app's roles (tdl-*). The policy
   # stops mistakes; the trust policy is the main protection. A new kind of resource in infra/modules/app/ needs its
-  # service here first. cloudfront-keyvaluestore stays out, so a role can't read the Staging Password (ADR 0004).
+  # service here first.
   deploy_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

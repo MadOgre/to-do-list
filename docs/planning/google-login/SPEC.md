@@ -240,7 +240,7 @@ The warning of `pnpm seed:staging` names the two owner IDs that it deletes.
 
 Why: The sign-in protects Staging, and search engines stay out. The deployed headers are verified another way.
 
-Staging's viewer response function adds `x-robots-tag: noindex` to every response, with any status and any content type. It changes nothing else in the response.
+Staging's viewer response function adds `x-robots-tag: noindex` to every response with a status below 400, with any content type. CloudFront doesn't run viewer response functions when the origin returns a status of 400 or higher, so error responses have no such header. Search engines don't index error responses. The function changes nothing else in the response.
 
 | Scenario | Given | Then |
 | --- | --- | --- |

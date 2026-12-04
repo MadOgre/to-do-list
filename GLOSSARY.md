@@ -99,16 +99,12 @@ One complete copy of the app in AWS, with its own frontend, API and todos table,
 _Avoid_: stage, deployment, site
 
 **Staging**:
-The Environment for trying the app online before production. Only people who know the Staging Password can open it.
+The Environment for trying the app online before production. Anyone can open its Sign-in Page, but only the Google accounts on the Staging Google project's test list can sign in. Search engines stay out.
 _Avoid_: dev, test, preview
 
 **Production**:
-The Environment that people use for real, at `todos.msemko.com`. Anyone can open it, with no password.
+The Environment that people use for real, at `todos.msemko.com`. Anyone with a Google account can sign in.
 _Avoid_: live, release
-
-**Staging Password**:
-The one shared password that Staging asks for before it shows anything. It keeps random people out, and it isn't a User's login.
-_Avoid_: login, credentials
 
 ## Delivery
 

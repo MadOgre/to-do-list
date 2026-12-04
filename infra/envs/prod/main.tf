@@ -38,8 +38,7 @@ provider "aws" {
 module "app" {
   source = "../../modules/app"
 
-  environment        = "prod"
-  basic_auth_enabled = false
+  environment = "prod"
   domain = {
     name      = "todos.msemko.com"
     zone_name = "msemko.com"

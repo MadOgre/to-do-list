@@ -3,10 +3,10 @@ variable "environment" {
   description = "The environment's name, such as dev. It goes into every resource's name."
 }
 
-variable "basic_auth_enabled" {
+variable "noindex_enabled" {
   type        = bool
-  default     = true
-  description = "Whether the CloudFront Function asks for the Staging Password, and whether the module creates the KeyValueStore that holds it. It never turns off the path rewrite."
+  default     = false
+  description = "Whether a second CloudFront Function adds x-robots-tag: noindex to every response with a status below 400, so that search engines stay out. CloudFront doesn't run the function on a status of 400 or higher."
 }
 
 variable "domain" {

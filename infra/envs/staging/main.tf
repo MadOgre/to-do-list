@@ -1,4 +1,4 @@
-# The staging environment: the app's module, deployed with the name staging, behind the Staging Password.
+# The staging environment: the app's module, deployed with the name staging, behind the sign-in (ADR 0013).
 # Deploy it from the repo's root with `pnpm deploy:staging`.
 
 terraform {
@@ -38,8 +38,9 @@ provider "aws" {
 module "app" {
   source = "../../modules/app"
 
-  environment        = "staging"
-  basic_auth_enabled = true
+  environment = "staging"
+  # Search engines stay out of Staging.
+  noindex_enabled = true
   domain = {
     name      = "todos-staging.msemko.com"
     zone_name = "msemko.com"
@@ -80,9 +81,4 @@ output "site_bucket_name" {
 
 output "site_distribution_id" {
   value = module.app.site_distribution_id
-}
-
-# The password commands in docs/local-development.md read this output.
-output "password_store_arn" {
-  value = module.app.password_store_arn
 }

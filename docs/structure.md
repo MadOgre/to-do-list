@@ -134,8 +134,9 @@ to-do-list/
 │   │   ├── 0003-e2e-tests-against-the-real-api.md   the e2e tests drive the real frontend, API and
 │   │                                                DynamoDB Local, in their own table, tdl-e2e-todos
 │   │   ├── 0004-staging-password-in-cloudfront-keyvaluestore.md   a CloudFront Function checks the
-│   │                                                              Staging Password, which lives in a
-│   │                                                              CloudFront KeyValueStore
+│   │   │                                                          Staging Password, which lives in a
+│   │   │                                                          CloudFront KeyValueStore; superseded
+│   │   │                                                          by ADR 0013
 │   │   ├── 0005-private-bucket-behind-one-cloudfront-url.md   a private bucket that only CloudFront
 │   │                                                          reads, with the site and the API on
 │   │                                                          one CloudFront URL
@@ -597,9 +598,10 @@ to-do-list/
     │   ├── deploy-prod-guard.test.ts   the guard of pnpm deploy:prod, run as a command against a
     │   │                   real temporary git repo with a local origin: each refusal's message and exit
     │   │                   code, and the guard's place in the package.json scripts
-    │   └── cloudfront-site-gate.test.ts   the function's Staging Password check and path rewrites,
-    │                       run in a Node vm sandbox with basic_auth_enabled filled as Terraform fills
-    │                       it, and a stand-in KeyValueStore
+    │   ├── cloudfront-site-gate.test.ts   the viewer request function's path rewrites, run in a
+    │   │                   Node vm sandbox
+    │   └── cloudfront-noindex.test.ts   the viewer response function's noindex header, run in a Node
+    │                       vm sandbox
     │
     ├── bootstrap/          the S3 bucket that holds the other configurations' state
     │   ├── main.tf                 state kept in a local file, which git ignores
@@ -623,8 +625,7 @@ to-do-list/
     │       │               snake_case, the request ID as correlation_id) and a request limit of 10 per
     │       │               second (burst 20); the permission that lets API Gateway call the
     │       │               function; and the site: a private bucket, one CloudFront distribution and
-    │       │               the CloudFront Function, with its KeyValueStore when the password check is
-    │       │               on; and, when an environment sets a domain, its certificate and its
+    │       │               its CloudFront Functions; and, when an environment sets a domain, its certificate and its
     │       │               records in an existing Route 53 zone; and the sign-in: a Cognito user
     │       │               pool with Google as its only identity provider, its app client and its
     │       │               domain auth.<domain>, and the JWT authorizer on every route
@@ -635,16 +636,16 @@ to-do-list/
     │       ├── site.tf             the site: the private bucket tdl-<environment>-site-<suffix>, which only
     │       │                       the distribution can read (Origin Access Control, s3:GetObject only);
     │       │                       the distribution (redirect-to-https, PriceClass_100, no custom error
-    │       │                       response); the CloudFront Function, made from
-    │       │                       cloudfront-site-gate.js on the viewer request; and
-    │       │                       the empty KeyValueStore for the Staging Password, only when
-    │       │                       basic_auth_enabled is on
-    │       ├── cloudfront-site-gate.js   the CloudFront Function (cloudfront-js-2.0), which runs in
-    │       │                       CloudFront, not in Lambda: when basic_auth_enabled is on, answers 401
-    │       │                       without the Staging Password from the KeyValueStore; then sends a page
-    │       │                       path without a file extension to /index.html, and passes /api/ paths
-    │       │                       and file paths on unchanged; Terraform fills ${basic_auth_enabled}
-    │       │                       with templatefile()
+    │       │                       response); the viewer request function, made from
+    │       │                       cloudfront-site-gate.js; and the viewer response function, made
+    │       │                       from cloudfront-noindex.js, only when noindex_enabled is on
+    │       ├── cloudfront-site-gate.js   the viewer request function (cloudfront-js-2.0), which runs in
+    │       │                       CloudFront, not in Lambda: sends a page path without a file
+    │       │                       extension to /index.html, and passes /api/ paths and file paths on
+    │       │                       unchanged
+    │       ├── cloudfront-noindex.js   the viewer response function (cloudfront-js-2.0), only on
+    │       │                       Staging: adds x-robots-tag: noindex to every response with a
+    │       │                       status below 400 (CloudFront skips it on 400 or higher)
     │       ├── cognito.tf          the sign-in: the user pool tdl-<environment>-users (no self sign-up,
     │       │                       deletion protection from the variable), the Google identity provider (the
     │       │                       client ID from the variable, the client secret from Parameter Store, the
@@ -655,8 +656,8 @@ to-do-list/
     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
     │       │                       its DNS validation record and the alias record to the distribution,
     │       │                       in the existing zone, which Terraform only looks up
-    │       ├── variables.tf        the module's inputs: environment, basic_auth_enabled (the
-    │       │                       password check and its KeyValueStore, on by default), domain (none
+    │       ├── variables.tf        the module's inputs: environment, noindex_enabled (the
+    │       │                       viewer response function, off by default), domain (none
     │       │                       by default), site_distribution_tags, and the todos table's
     │       │                       deletion_protection_enabled and point_in_time_recovery_enabled
     │       │                       (both off by default), google_client_id,
@@ -665,27 +666,25 @@ to-do-list/
     │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
     │                               otherwise the CloudFront URL), cognito_domain and
     │                               cognito_client_id (for the React front end's build),
-    │                               site_bucket_name, site_distribution_id and password_store_arn
-    │                               (null when there is no KeyValueStore)
+    │                               site_bucket_name and site_distribution_id
     │
     └── envs/               one folder per environment, using the app module once
-        ├── prod/           Production, open to everyone with no password
+        ├── prod/           Production, open to everyone, with no noindex header
         │   ├── main.tf             state kept in S3, under envs/prod/terraform.tfstate; the tags
         │   │                       project = to-do-list and environment = prod on every resource;
-        │   │                       basic_auth_enabled = false; the domain todos.msemko.com in the
+        │   │                       the domain todos.msemko.com in the
         │   │                       zone msemko.com; the todos table's deletion protection and
         │   │                       point-in-time recovery on; the Production Google client ID; the
         │   │                       user pool's deletion protection on; outputs the site's and the
         │   │                       API's URLs, and what bin/build-frontend.sh and
         │   │                       bin/upload-frontend.sh read
         │   └── .terraform.lock.hcl     the exact versions of the aws and archive providers
-        └── staging/        the staging environment, behind the Staging Password
+        └── staging/        the staging environment, behind the sign-in, with the noindex header
             ├── main.tf             state kept in S3, under envs/staging/terraform.tfstate; the tags
             │                       project = to-do-list and environment = staging on every resource;
-            │                       basic_auth_enabled = true; the domain todos-staging.msemko.com in the
+            │                       noindex_enabled = true; the domain todos-staging.msemko.com in the
             │                       zone msemko.com; the Staging Google client ID; the sign-in from
             │                       localhost:9000 allowed; outputs the site's and the API's URLs,
-            │                       and what bin/build-frontend.sh, bin/upload-frontend.sh and the
-            │                       password commands read
+            │                       and what bin/build-frontend.sh and bin/upload-frontend.sh read
             └── .terraform.lock.hcl     the exact versions of the aws and archive providers
 ```

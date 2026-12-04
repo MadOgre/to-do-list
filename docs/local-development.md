@@ -184,7 +184,7 @@ Try every change against the deployed Staging too (`pnpm deploy:staging`) before
 
 ## Deploying Staging
 
-Staging is the app in AWS, at `https://todos-staging.msemko.com`, behind the Staging Password. Its CloudFront URL, `https://d214kmg6sg3gm9.cloudfront.net`, works too. Its Terraform is in `infra/envs/staging/`. To deploy it, sign in with `aws login`, then run from the repo root:
+Staging is the app in AWS, at `https://todos-staging.msemko.com`, behind the sign-in: only the Google accounts on the Staging Google project's test list can sign in. Every response with a status below 400 has the header `x-robots-tag: noindex`, so search engines stay out. Error responses (400 or higher) have no such header, because CloudFront doesn't run the viewer response function on them. Its CloudFront URL, `https://d214kmg6sg3gm9.cloudfront.net`, works too. Its Terraform is in `infra/envs/staging/`. To deploy it, sign in with `aws login`, then run from the repo root:
 
 ```sh
 pnpm deploy:staging
@@ -199,21 +199,7 @@ The deploy runs four steps, and a failed step stops every later step:
 
 If the upload or the invalidation fails, run `pnpm deploy:staging` again. Terraform shows "No changes", and the script copies no file in `assets/` that the bucket already has. It uploads `index.html` and the other files outside `assets/` again, because the build wrote them again, and it clears the saved copies again.
 
-`terraform -chdir=infra/envs/staging output` prints the site URL, the API's URL, Cognito's domain and client ID, the bucket's name, the distribution's ID and the KeyValueStore's ARN.
-
-### The Staging Password
-
-The CloudFront Function reads the Staging Password from a CloudFront KeyValueStore, under the key `password`. Terraform creates the store empty and never reads or writes the password, so the password isn't in git or in the Terraform state. While the store is empty, nobody gets in.
-
-To put the password in, or to change it, run these commands from the repo root, after `aws login`. The first line reads the store's ARN from Terraform. The second gets the store's ETag, which the change needs. The third puts the key `password`:
-
-```sh
-kvs_arn="$(terraform -chdir=infra/envs/staging output -raw password_store_arn)"
-etag="$(aws cloudfront-keyvaluestore describe-key-value-store --kvs-arn "$kvs_arn" --query ETag --output text)"
-aws cloudfront-keyvaluestore put-key --kvs-arn "$kvs_arn" --key password --value '<the password>' --if-match "$etag"
-```
-
-A change takes effect within seconds, with no deploy. An open tab then shows the browser's sign-in box again. The sign-in box accepts any user name, or none.
+`terraform -chdir=infra/envs/staging output` prints the site URL, the API's URL, Cognito's domain and client ID, the bucket's name and the distribution's ID.
 
 ## Deploying Production
 
