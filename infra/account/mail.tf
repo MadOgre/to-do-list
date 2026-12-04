@@ -147,6 +147,12 @@ resource "aws_iam_role_policy" "mail_forwarder" {
           aws_sesv2_email_identity.mail_domain.arn,
           "arn:aws:ses:us-east-1:${data.aws_caller_identity.current.account_id}:identity/${var.forward_to_email}",
         ]
+        # Outside the SES sandbox, the identities above don't limit the recipients, so this condition does.
+        Condition = {
+          "ForAllValues:StringEquals" = {
+            "ses:Recipients" = [var.forward_to_email]
+          }
+        }
       }
     ]
   })
