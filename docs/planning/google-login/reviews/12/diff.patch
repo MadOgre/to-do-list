@@ -1,0 +1,878 @@
+diff --git a/docs/sign-in-setup.md b/docs/sign-in-setup.md
+index b5b1d2d..7a22a4f 100644
+--- a/docs/sign-in-setup.md
++++ b/docs/sign-in-setup.md
+@@ -60,7 +60,7 @@ To change a secret later, add `--overwrite` to the `put-parameter` command. The
+ 
+ ### Before the first deploy
+ 
+-1. Apply the account configuration, so the deploy roles may change Cognito and read the two parameters (ADR 0011). Terraform shows the plan and asks for `yes`. The plan changes only the policies `deploy` of the roles `github-deploy-staging` and `github-deploy-production`:
++1. Do steps 3 and 4 first, because the account configuration needs `forward_to_email`. Then apply the account configuration, so the deploy roles may change Cognito and read the two parameters (ADR 0011). Terraform shows the plan and asks for `yes`. The plan changes the policies `deploy` of the roles `github-deploy-staging` and `github-deploy-production`, and creates the email forwarder's resources (`infra/account/mail.tf`), if they aren't there yet:
+ 
+    ```sh
+    terraform -chdir=infra/account apply
+@@ -68,7 +68,27 @@ To change a secret later, add `--overwrite` to the `put-parameter` command. The
+ 
+ 2. Deploy Staging with `pnpm deploy:staging`, or merge into `master`. The first apply takes several minutes, because Cognito sets up its domain.
+ 
+-Steps 3 and 4 belong to the email forwarder.
++## 3. Set `forward_to_email` in the account's `terraform.tfvars`
++
++The email forwarder sends each message to `admin@todos.msemko.com` on to this address, such as your Gmail address. The address is personal, so it stays out of git.
++
++1. If `infra/account/terraform.tfvars` isn't there, copy `infra/account/terraform.tfvars.example` to it, and fill in `alert_email` too. Git ignores `terraform.tfvars`.
++2. Set `forward_to_email` to your own address, next to `alert_email`:
++
++   ```hcl
++   forward_to_email = "you@gmail.com"
++   ```
++
++## 4. Verify the forwarding address in SES
++
++SES stays in its sandbox, so it sends only to verified addresses. Terraform doesn't create this identity: it only lets the forwarder send to the address.
++
++1. Open the [SES console](https://us-east-1.console.aws.amazon.com/ses/home?region=us-east-1#/identities) in the region `us-east-1`, and open **Identities**.
++2. If the address from step 3 is in the list with the status **Verified**, skip the rest of this step.
++3. Otherwise, click **Create identity**. Choose **Email address**, type the address from step 3, and click **Create identity**.
++4. AWS sends an email to the address. Click the link in that email. The status in **Identities** changes to **Verified**.
++
++After the apply, SES verifies `todos.msemko.com` by itself, when it finds the DKIM records that Terraform writes into Route 53. That can take up to 72 hours, and mostly takes a few minutes. Mail to `admin@todos.msemko.com` works from then on.
+ 
+ ## 5. Publish the Production Google project
+ 
+diff --git a/docs/structure.md b/docs/structure.md
+index 8574296..9251ea6 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -557,8 +557,8 @@ to-do-list/
+ │                                           a change, with no pop-up message
+ │
+ └── infra/                  Terraform, one folder per separate configuration, and the package
+-    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test
+-    │                       and the deploy decision module.
++    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test,
++    │                       the email forwarder's test and the deploy decision module.
+     │                       Each has its own state and is planned and applied on its own.
+     │
+     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
+@@ -568,7 +568,9 @@ to-do-list/
+     │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
+     │                       test. It has no dev and no build
+     ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers
+-    │                       deploy-decision/, tests/ and vitest.config.ts, not the function's file
++    │                       deploy-decision/, tests/, vitest.config.ts and the email forwarder's
++    │                       forwarder.mjs (checkJs, for its JSDoc types), not the CloudFront
++    │                       Functions' files and not the forwarder's index.mjs
+     ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
+     │                       each test
+     ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
+@@ -600,20 +602,35 @@ to-do-list/
+     │   │                   code, and the guard's place in the package.json scripts
+     │   ├── cloudfront-site-gate.test.ts   the viewer request function's path rewrites, run in a
+     │   │                   Node vm sandbox
+-    │   └── cloudfront-noindex.test.ts   the viewer response function's noindex header, run in a Node
+-    │                       vm sandbox
++    │   ├── cloudfront-noindex.test.ts   the viewer response function's noindex header, run in a Node
++    │   │                   vm sandbox
++    │   └── mail-forwarder.test.ts   the email forwarder, driven through its handler with sample SES
++    │                       events and a fake bucket and SES: the rewritten From and Reply-To, the
++    │                       spam and virus verdicts, the subject and the body kept as they are
+     │
+     ├── bootstrap/          the S3 bucket that holds the other configurations' state
+     │   ├── main.tf                 state kept in a local file, which git ignores
+     │   └── .terraform.lock.hcl     the exact provider versions this folder uses
+     │
+-    ├── account/            account-wide settings: the monthly cost budget and its email alerts, and
++    ├── account/            account-wide settings: the monthly cost budget and its email alerts,
+     │                       the AWS login of the deploy workflows (the OIDC provider for GitHub and
+     │                       the roles github-deploy-staging and github-deploy-production, with one
+-    │                       shared policy); applied from the laptop only
++    │                       shared policy), and the email forwarder; applied from the laptop only
+     │   ├── main.tf                 state kept in S3, under account/terraform.tfstate
++    │   ├── mail.tf                 the email forwarder for admin@todos.msemko.com, named tdl-mail-*:
++    │   │                           SES's identity for todos.msemko.com with its DKIM records, the MX
++    │   │                           record, the receipt rule (admin@ only, spam and virus scan), the
++    │   │                           bucket of stored messages (deleted after 30 days), and the function
++    │   │                           (Node.js 26, arm64, 128 MB, 10 seconds) with its role and its log
++    │   │                           group (kept 14 days)
++    │   ├── mail-forwarder/         the forwarder function's code, zipped with no build step
++    │   │   ├── forwarder.mjs       the logic: stops on a FAIL spam or virus verdict, rewrites From
++    │   │   │                       and Reply-To, and keeps the subject and the body as they are
++    │   │   └── index.mjs           the Lambda entry point: reads the stored message from S3 and
++    │   │                           sends it through SES, with the AWS SDK from Lambda's runtime
+     │   ├── terraform.tfvars.example   the variables this folder needs, with placeholders; committed
+-    │   ├── terraform.tfvars        your own copy, with the alert email address; gitignored
++    │   ├── terraform.tfvars        your own copy, with the alert email address and the forwarding
++    │   │                           address; gitignored
+     │   └── .terraform.lock.hcl
+     │
+     ├── modules/
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index ff7a43e..db04611 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -2,16 +2,32 @@
+ 
+ A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
+ 
+-`infra/` is also the workspace package `@to-do-list/infra`, which runs the two CloudFront Functions' tests (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
++`infra/` is also the workspace package `@to-do-list/infra`, which runs the two CloudFront Functions' tests and the email forwarder's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
+ 
+ | Folder | Holds | State |
+ | --- | --- | --- |
+ | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
+-| `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
++| `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy; and the email forwarder for `admin@todos.msemko.com`. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
+ | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
+ | `envs/staging/` | The staging environment: uses `modules/app` once, with the `noindex` header on and the sign-in from `localhost:9000` allowed, and sets the tags | S3, `envs/staging/terraform.tfstate` |
+ | `envs/prod/` | Production: uses `modules/app` once, with no `noindex` header, the table's deletion protection and point-in-time recovery on, and the user pool's deletion protection on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
+ 
++## Where to find, in `account/`: the email forwarder
++
++SES receives the mail for `todos.msemko.com`. The one receipt rule stores each message for `admin@todos.msemko.com` in the bucket and starts the function, which sends the message on to `forward_to_email`. SES refuses mail to any other address. Every resource is in `mail.tf`, and each name starts with `tdl-mail`.
++
++| Task | Resource |
++| --- | --- |
++| The forwarding address (gitignored `terraform.tfvars`; its SES email identity stays outside Terraform, ruling 12) | `variable "forward_to_email"` in `main.tf` |
++| The domain's SES identity, its DKIM records and the MX record to SES | `aws_sesv2_email_identity.mail_domain`, `aws_route53_record.mail_dkim`, `aws_route53_record.mail_mx` |
++| Which address SES accepts, the spam and virus scan, and the order of the actions | `aws_ses_receipt_rule.admin`; the active rule set in `aws_ses_active_receipt_rule_set.mail` |
++| The stored messages, their 30-day lifecycle rule, and who can write them (only the receipt rule) | `aws_s3_bucket.mail`, `aws_s3_bucket_lifecycle_configuration.mail`, `aws_s3_bucket_policy.mail` |
++| The function's runtime, memory, timeout and env vars | `aws_lambda_function.mail_forwarder`; the zip of `mail-forwarder/` in `data.archive_file.mail_forwarder` |
++| The function's permissions (read the bucket, send only to `forward_to_email`) and SES's permission to start it | `aws_iam_role_policy.mail_forwarder`, `aws_lambda_permission.mail_forwarder_ses` |
++| The function's log retention | `aws_cloudwatch_log_group.mail_forwarder` |
++| The forwarder's code: the verdicts and the rewrite of From and Reply-To | `mail-forwarder/forwarder.mjs`; its test is `tests/mail-forwarder.test.ts` |
++| The Lambda entry point, which connects the code to S3 and SES | `mail-forwarder/index.mjs` |
++
+ ## Where to find, in `modules/app/`
+ 
+ | Task | Resource |
+diff --git a/infra/account/.terraform.lock.hcl b/infra/account/.terraform.lock.hcl
+index 37f85cf..27c7a4d 100644
+--- a/infra/account/.terraform.lock.hcl
++++ b/infra/account/.terraform.lock.hcl
+@@ -1,6 +1,27 @@
+ # This file is maintained automatically by "terraform init".
+ # Manual edits may be lost in future updates.
+ 
++provider "registry.terraform.io/hashicorp/archive" {
++  version     = "2.8.1"
++  constraints = "~> 2.8"
++  hashes = [
++    "h1:KfIRyazppfpvRKIW5URe4sIVRPPdcbtt4ddkYd1Bw3Y=",
++    "zh:03de290604114a89fcd45c2e5bc7787d5a1ebfc5f964fb5989306bea7a4c79ec",
++    "zh:0a7d69dc9fbbc48960bc2f04588c8fb1bd92c78a8f306566b7fb17fc4a4f2058",
++    "zh:4df1f3981379c35f1757da957470f7f7724496b57219da3485177cf1647bdf59",
++    "zh:50f0e72ba53bfe6e11b03b7fc899e1f72536354381d302a743a274ae2a3f45f4",
++    "zh:5c4e15a04c98e2a8cafb1cd9632b48ad318051e8462d105b1153006277985c35",
++    "zh:66069e604bcf5c4af0278e15997d9e6bd755c54fb3801d78885838b889729c5f",
++    "zh:78d5eefdd9e494defcb3c68d282b8f96630502cac21d1ea161f53cfe9bb483b3",
++    "zh:979765db3f42601870ab377104ba70befb029547b278337ec4ada980e3582de6",
++    "zh:b165254da774f49945a73fbccc3ef1b63d70ea00a98fa9e14716665ba80ecaad",
++    "zh:c0bb2697b525da9fec4511f569ed2bd2b42f25d5c1f9fa00f8f3645b50cfc2e9",
++    "zh:c48f6695d12df0d0fa5231f7c1b8d518a4feae91a733fdd35a5804af3a303831",
++    "zh:d589954c93f075180c9f4e2ce91780d5edcb56dfd0d3cda8ba08e13c10b52249",
++    "zh:f5792ed06da65d0daf7ca3711f5399ff78c7cb4400afe53fbce9a926fbde4477",
++  ]
++}
++
+ provider "registry.terraform.io/hashicorp/aws" {
+   version     = "6.73.0"
+   constraints = "~> 6.68"
+diff --git a/infra/account/mail-forwarder/forwarder.mjs b/infra/account/mail-forwarder/forwarder.mjs
+new file mode 100644
+index 0000000..48eba6e
+--- /dev/null
++++ b/infra/account/mail-forwarder/forwarder.mjs
+@@ -0,0 +1,132 @@
++// The email forwarder's logic: SES has stored a message for admin@todos.msemko.com in the S3 bucket, and the forwarder
++// sends it on to the developer's own address, from admin@todos.msemko.com. index.mjs connects it to S3 and SES.
++
++/**
++ * @typedef {object} SesReceiptRecord
++ * @property {string} eventSource
++ * @property {{ mail: { messageId: string, destination: string[] }, receipt: SesReceipt }} ses
++ */
++
++/**
++ * @typedef {object} SesReceipt
++ * @property {string[]} recipients
++ * @property {{ status: string }} spamVerdict
++ * @property {{ status: string }} virusVerdict
++ */
++
++/** @typedef {{ Records: SesReceiptRecord[] }} SesReceiptEvent */
++
++/**
++ * @typedef {object} ForwarderServices
++ * @property {string} forwardTo The developer's own address, which SES verified.
++ * @property {(messageId: string) => Promise<Buffer>} readStoredMessage
++ * @property {(message: { to: string, rawMessage: Buffer }) => Promise<void>} sendRawMessage
++ */
++
++export const FORWARDER_ADDRESS = "admin@todos.msemko.com";
++
++// The sender's own headers. SES sends only from a verified identity, and the sender's DKIM signature and Return-Path
++// don't fit the rewritten message.
++const SENDER_HEADERS = new Set(["from", "reply-to", "return-path", "sender", "dkim-signature"]);
++
++/**
++ * Splits the raw message into its header section and its body. The body stays as bytes, so the forwarder sends it on
++ * unchanged.
++ *
++ * @param {Buffer} rawMessage
++ */
++const splitMessage = (rawMessage) => {
++  const blankLine = rawMessage.indexOf("\r\n\r\n");
++  if (blankLine === -1) {
++    throw new Error("The stored message has no blank line after its headers");
++  }
++  // latin1 maps each byte to one character and back, so any 8-bit byte in a header survives the round trip.
++  const headerSection = rawMessage.subarray(0, blankLine).toString("latin1");
++  const body = rawMessage.subarray(blankLine);
++  return { headerSection, body };
++};
++
++/**
++ * Each header with its continuation lines, which start with a space or a tab.
++ *
++ * @param {string} headerSection
++ */
++const splitHeaders = (headerSection) => {
++  /** @type {string[]} */
++  const headers = [];
++  for (const line of headerSection.split("\r\n")) {
++    const isContinuation = line.startsWith(" ") || line.startsWith("\t");
++    if (isContinuation && headers.length > 0) {
++      headers[headers.length - 1] += `\r\n${line}`;
++    } else {
++      headers.push(line);
++    }
++  }
++  return headers;
++};
++
++/** @param {string} header */
++const headerName = (header) => header.slice(0, header.indexOf(":")).trim().toLowerCase();
++
++/** @param {string} header */
++const headerValue = (header) => header.slice(header.indexOf(":") + 1).replaceAll(/\r\n[ \t]/g, " ").trim();
++
++/**
++ * The display name and the address of a From value, such as `Ana Lima <ana@example.com>`. A quoted name, such as
++ * `"Lima, Ana"`, loses its outer quotes and keeps its escapes, so it can go inside new quotes as it is.
++ *
++ * @param {string} from
++ */
++const parseSender = (from) => {
++  const nameAndAddress = /^(.*)<([^>]+)>$/.exec(from);
++  if (nameAndAddress === null) {
++    return { name: "", address: from };
++  }
++  const [, rawName = "", address = ""] = nameAndAddress;
++  const name = rawName.trim();
++  const isQuoted = name.length >= 2 && name.startsWith("\"") && name.endsWith("\"");
++  return { name: isQuoted ? name.slice(1, -1) : name, address: address.trim() };
++};
++
++/**
++ * @param {Buffer} rawMessage
++ */
++const rewriteSender = (rawMessage) => {
++  const { headerSection, body } = splitMessage(rawMessage);
++  const headers = splitHeaders(headerSection);
++
++  const fromHeader = headers.find((header) => headerName(header) === "from");
++  if (fromHeader === undefined) {
++    throw new Error("The stored message has no From header");
++  }
++  const sender = parseSender(headerValue(fromHeader));
++  const senderName = sender.name === "" ? sender.address : sender.name;
++
++  const keptHeaders = headers.filter((header) => !SENDER_HEADERS.has(headerName(header)));
++  const newHeaders = [
++    `From: "${senderName} via TODO" <${FORWARDER_ADDRESS}>`,
++    `Reply-To: ${sender.address}`,
++    ...keptHeaders,
++  ];
++
++  return Buffer.concat([Buffer.from(newHeaders.join("\r\n"), "latin1"), body]);
++};
++
++/**
++ * The Lambda handler for the receipt rule's Lambda action, with S3 and SES passed in.
++ *
++ * @param {ForwarderServices} services
++ * @returns {(event: SesReceiptEvent) => Promise<void>}
++ */
++export const createForwarder = ({ forwardTo, readStoredMessage, sendRawMessage }) => async (event) => {
++  for (const record of event.Records) {
++    const { messageId } = record.ses.mail;
++    const { spamVerdict, virusVerdict } = record.ses.receipt;
++    if (spamVerdict.status === "FAIL" || virusVerdict.status === "FAIL") {
++      console.warn(`Not forwarded: message ${messageId} has spam verdict ${spamVerdict.status} and virus verdict ${virusVerdict.status}`);
++      continue;
++    }
++    const storedMessage = await readStoredMessage(messageId);
++    await sendRawMessage({ to: forwardTo, rawMessage: rewriteSender(storedMessage) });
++  }
++};
+diff --git a/infra/account/mail-forwarder/index.mjs b/infra/account/mail-forwarder/index.mjs
+new file mode 100644
+index 0000000..c801aa4
+--- /dev/null
++++ b/infra/account/mail-forwarder/index.mjs
+@@ -0,0 +1,42 @@
++// The forwarder's Lambda entry point: Lambda calls index.handler. The AWS SDK comes with Lambda's Node.js runtime, so
++// the zip holds only this folder's two files.
++
++import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
++import { SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
++
++import { createForwarder, FORWARDER_ADDRESS } from "./forwarder.mjs";
++
++const s3 = new S3Client();
++const ses = new SESv2Client();
++
++/** @param {string} name */
++const requiredEnv = (name) => {
++  const value = process.env[name];
++  if (value === undefined || value === "") {
++    throw new Error(`The function has no ${name} variable`);
++  }
++  return value;
++};
++
++const mailBucket = requiredEnv("MAIL_BUCKET");
++
++export const handler = createForwarder({
++  forwardTo: requiredEnv("FORWARD_TO_EMAIL"),
++
++  // The receipt rule's S3 action stores each message under its SES message ID, with no prefix.
++  readStoredMessage: async (messageId) => {
++    const storedObject = await s3.send(new GetObjectCommand({ Bucket: mailBucket, Key: messageId }));
++    if (storedObject.Body === undefined) {
++      throw new Error(`The bucket returned no content for message ${messageId}`);
++    }
++    return Buffer.from(await storedObject.Body.transformToByteArray());
++  },
++
++  sendRawMessage: async ({ to, rawMessage }) => {
++    await ses.send(new SendEmailCommand({
++      FromEmailAddress: FORWARDER_ADDRESS,
++      Destination: { ToAddresses: [to] },
++      Content: { Raw: { Data: rawMessage } },
++    }));
++  },
++});
+diff --git a/infra/account/mail.tf b/infra/account/mail.tf
+new file mode 100644
+index 0000000..8d6d7e4
+--- /dev/null
++++ b/infra/account/mail.tf
+@@ -0,0 +1,231 @@
++# The email forwarder for admin@todos.msemko.com, the privacy policy's address. SES receives the mail for
++# todos.msemko.com, stores each message for admin@ in the bucket, and starts the function, which sends the message on
++# to forward_to_email. It lives in the account configuration because one account and region have only one active
++# receipt rule set.
++
++locals {
++  mail_domain       = "todos.msemko.com"
++  mail_recipient    = "admin@${local.mail_domain}"
++  mail_name         = "tdl-mail"
++  mail_rule_set     = "${local.mail_name}-rules"
++  mail_receipt_rule = "${local.mail_name}-admin"
++
++  # Written out, not taken from the rule, because SES checks the bucket policy and the function's permission when it
++  # creates the rule.
++  mail_receipt_rule_arn = "arn:aws:ses:us-east-1:${data.aws_caller_identity.current.account_id}:receipt-rule-set/${local.mail_rule_set}:receipt-rule/${local.mail_receipt_rule}"
++}
++
++data "aws_caller_identity" "current" {}
++
++# The existing msemko.com zone, which Terraform only looks up and never owns.
++data "aws_route53_zone" "mail" {
++  name         = "msemko.com"
++  private_zone = false
++}
++
++# SES verifies the domain once it finds the three DKIM records below. The verified domain lets SES receive its mail and
++# send from admin@.
++resource "aws_sesv2_email_identity" "mail_domain" {
++  email_identity = local.mail_domain
++}
++
++resource "aws_route53_record" "mail_dkim" {
++  count = 3
++
++  zone_id = data.aws_route53_zone.mail.zone_id
++  name    = "${aws_sesv2_email_identity.mail_domain.dkim_signing_attributes[0].tokens[count.index]}._domainkey.${local.mail_domain}"
++  type    = "CNAME"
++  ttl     = 600
++  records = ["${aws_sesv2_email_identity.mail_domain.dkim_signing_attributes[0].tokens[count.index]}.dkim.amazonses.com"]
++}
++
++resource "aws_route53_record" "mail_mx" {
++  zone_id = data.aws_route53_zone.mail.zone_id
++  name    = local.mail_domain
++  type    = "MX"
++  ttl     = 600
++  records = ["10 inbound-smtp.us-east-1.amazonaws.com"]
++}
++
++# The stored messages. AWS adds a random suffix after the prefix, because bucket names are global across every AWS
++# account.
++resource "aws_s3_bucket" "mail" {
++  bucket_prefix = "${local.mail_name}-"
++}
++
++resource "aws_s3_bucket_public_access_block" "mail" {
++  bucket = aws_s3_bucket.mail.id
++
++  block_public_acls       = true
++  block_public_policy     = true
++  ignore_public_acls      = true
++  restrict_public_buckets = true
++}
++
++resource "aws_s3_bucket_lifecycle_configuration" "mail" {
++  bucket = aws_s3_bucket.mail.id
++
++  rule {
++    id     = "delete-after-30-days"
++    status = "Enabled"
++    filter {}
++
++    expiration {
++      days = 30
++    }
++  }
++}
++
++# Only the forwarder's receipt rule can store a message.
++resource "aws_s3_bucket_policy" "mail" {
++  bucket = aws_s3_bucket.mail.id
++
++  policy = jsonencode({
++    Version = "2012-10-17"
++    Statement = [
++      {
++        Sid       = "SesStoresMessages"
++        Effect    = "Allow"
++        Principal = { Service = "ses.amazonaws.com" }
++        Action    = "s3:PutObject"
++        Resource  = "${aws_s3_bucket.mail.arn}/*"
++        Condition = {
++          StringEquals = {
++            "AWS:SourceAccount" = data.aws_caller_identity.current.account_id
++            "AWS:SourceArn"     = local.mail_receipt_rule_arn
++          }
++        }
++      }
++    ]
++  })
++
++  # S3 rejects a policy change while it still applies the public access block to the same bucket.
++  depends_on = [aws_s3_bucket_public_access_block.mail]
++}
++
++resource "aws_iam_role" "mail_forwarder" {
++  name = "${local.mail_name}-forwarder-role"
++
++  assume_role_policy = jsonencode({
++    Version = "2012-10-17"
++    Statement = [
++      {
++        Effect    = "Allow"
++        Principal = { Service = "lambda.amazonaws.com" }
++        Action    = "sts:AssumeRole"
++      }
++    ]
++  })
++}
++
++resource "aws_iam_role_policy_attachment" "mail_forwarder_logs" {
++  role       = aws_iam_role.mail_forwarder.name
++  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
++}
++
++# The function reads the stored messages, and sends from todos.msemko.com to forward_to_email only. In the SES sandbox,
++# SES checks the sending permission on the recipient's identity too.
++resource "aws_iam_role_policy" "mail_forwarder" {
++  name = "forward-mail"
++  role = aws_iam_role.mail_forwarder.name
++
++  policy = jsonencode({
++    Version = "2012-10-17"
++    Statement = [
++      {
++        Sid      = "ReadStoredMessages"
++        Effect   = "Allow"
++        Action   = "s3:GetObject"
++        Resource = "${aws_s3_bucket.mail.arn}/*"
++      },
++      {
++        # The SES API v2's SendEmail with raw content needs both actions.
++        Sid    = "SendToForwardAddress"
++        Effect = "Allow"
++        Action = ["ses:SendEmail", "ses:SendRawEmail"]
++        Resource = [
++          aws_sesv2_email_identity.mail_domain.arn,
++          "arn:aws:ses:us-east-1:${data.aws_caller_identity.current.account_id}:identity/${var.forward_to_email}",
++        ]
++      }
++    ]
++  })
++}
++
++resource "aws_cloudwatch_log_group" "mail_forwarder" {
++  name              = "/aws/lambda/${local.mail_name}-forwarder"
++  retention_in_days = 14
++}
++
++# The two files of mail-forwarder/, with no build step: Lambda's Node.js runtime provides the AWS SDK.
++data "archive_file" "mail_forwarder" {
++  type        = "zip"
++  source_dir  = "${path.module}/mail-forwarder"
++  output_path = "${path.module}/dist/mail-forwarder.zip"
++}
++
++resource "aws_lambda_function" "mail_forwarder" {
++  function_name = "${local.mail_name}-forwarder"
++  role          = aws_iam_role.mail_forwarder.arn
++
++  runtime       = "nodejs26.x"
++  architectures = ["arm64"]
++  handler       = "index.handler"
++  filename      = data.archive_file.mail_forwarder.output_path
++  code_sha256   = data.archive_file.mail_forwarder.output_base64sha256
++
++  timeout     = 10
++  memory_size = 128
++
++  environment {
++    variables = {
++      MAIL_BUCKET      = aws_s3_bucket.mail.id
++      FORWARD_TO_EMAIL = var.forward_to_email
++    }
++  }
++
++  logging_config {
++    log_format = "JSON"
++    log_group  = aws_cloudwatch_log_group.mail_forwarder.name
++  }
++}
++
++resource "aws_lambda_permission" "mail_forwarder_ses" {
++  statement_id   = "AllowSesReceiptRule"
++  action         = "lambda:InvokeFunction"
++  function_name  = aws_lambda_function.mail_forwarder.function_name
++  principal      = "ses.amazonaws.com"
++  source_account = data.aws_caller_identity.current.account_id
++  source_arn     = local.mail_receipt_rule_arn
++}
++
++resource "aws_ses_receipt_rule_set" "mail" {
++  rule_set_name = local.mail_rule_set
++}
++
++resource "aws_ses_active_receipt_rule_set" "mail" {
++  rule_set_name = aws_ses_receipt_rule_set.mail.rule_set_name
++}
++
++# The only rule: SES refuses mail to any other address at todos.msemko.com. scan_enabled gives the function the spam
++# and virus verdicts. The S3 action stores each message under its SES message ID, and then the function starts.
++resource "aws_ses_receipt_rule" "admin" {
++  name          = local.mail_receipt_rule
++  rule_set_name = aws_ses_receipt_rule_set.mail.rule_set_name
++  recipients    = [local.mail_recipient]
++  enabled       = true
++  scan_enabled  = true
++
++  s3_action {
++    position    = 1
++    bucket_name = aws_s3_bucket.mail.id
++  }
++
++  lambda_action {
++    position        = 2
++    function_arn    = aws_lambda_function.mail_forwarder.arn
++    invocation_type = "Event"
++  }
++
++  depends_on = [aws_s3_bucket_policy.mail, aws_lambda_permission.mail_forwarder_ses]
++}
+diff --git a/infra/account/main.tf b/infra/account/main.tf
+index 2d158ef..68d40d1 100644
+--- a/infra/account/main.tf
++++ b/infra/account/main.tf
+@@ -1,6 +1,6 @@
+-# Settings for the whole AWS account, not for one environment: the monthly cost budget and its alerts, and the AWS
+-# login of the deploy workflows in .github/workflows/. Apply it from the laptop only, so a CI role never changes its own
+-# permissions (ADR 0011).
++# Settings for the whole AWS account, not for one environment: the monthly cost budget and its alerts, the AWS login
++# of the deploy workflows in .github/workflows/, and the email forwarder in mail.tf. Apply it from the laptop only, so
++# a CI role never changes its own permissions (ADR 0011).
+ 
+ terraform {
+   required_version = "~> 1.16"
+@@ -18,6 +18,10 @@ terraform {
+       source  = "hashicorp/aws"
+       version = "~> 6.68"
+     }
++    archive = {
++      source  = "hashicorp/archive"
++      version = "~> 2.8"
++    }
+   }
+ }
+ 
+@@ -30,6 +34,11 @@ variable "alert_email" {
+   description = "The email address that AWS Budgets sends cost alerts to"
+ }
+ 
++variable "forward_to_email" {
++  type        = string
++  description = "The email address that gets the mail to admin@todos.msemko.com. A verified SES email identity, made outside Terraform"
++}
++
+ resource "aws_budgets_budget" "monthly" {
+   name         = "monthly-cost"
+   budget_type  = "COST"
+diff --git a/infra/account/terraform.tfvars.example b/infra/account/terraform.tfvars.example
+index dcdf846..b1776a3 100644
+--- a/infra/account/terraform.tfvars.example
++++ b/infra/account/terraform.tfvars.example
+@@ -1,4 +1,7 @@
+ # Copy this file to terraform.tfvars, in this folder, and fill in your own values.
+-# Git ignores terraform.tfvars, so your email stays out of the repo.
++# Git ignores terraform.tfvars, so your email addresses stay out of the repo.
+ 
+ alert_email = "XXXXXXX"
++
++# The address that gets the mail to admin@todos.msemko.com: a verified SES email identity (docs/sign-in-setup.md, step 4).
++forward_to_email = "XXXXXXX"
+diff --git a/infra/tests/mail-forwarder.test.ts b/infra/tests/mail-forwarder.test.ts
+new file mode 100644
+index 0000000..0743341
+--- /dev/null
++++ b/infra/tests/mail-forwarder.test.ts
+@@ -0,0 +1,200 @@
++import { describe, expect, it } from "vitest";
++
++import { createForwarder, type SesReceiptEvent } from "../account/mail-forwarder/forwarder.mjs";
++
++const forwardTo = "owner@example.net";
++
++// SES's event for the Lambda action of a receipt rule, with only the fields that the forwarder reads.
++const receiptEvent = (verdicts: { spam: string; virus: string }): SesReceiptEvent => ({
++  Records: [
++    {
++      eventSource: "aws:ses",
++      ses: {
++        mail: { messageId: "o3vrnil0e2ic28trm7dfhrc2v0clambda4nbp0g1", destination: ["admin@todos.msemko.com"] },
++        receipt: {
++          recipients: ["admin@todos.msemko.com"],
++          spamVerdict: { status: verdicts.spam },
++          virusVerdict: { status: verdicts.virus },
++        },
++      },
++    },
++  ],
++});
++
++const passingEvent = receiptEvent({ spam: "PASS", virus: "PASS" });
++
++// The S3 bucket and SES, the forwarder's two outside services: the bucket holds one stored message, and every
++// message sent through SES is kept for the test to read.
++const fakeMail = (storedMessage: string) => {
++  const sent: { to: string; rawMessage: string }[] = [];
++  const forwarder = createForwarder({
++    forwardTo,
++    readStoredMessage: (messageId) => {
++      if (messageId !== "o3vrnil0e2ic28trm7dfhrc2v0clambda4nbp0g1") {
++        throw new Error(`The bucket holds no message ${messageId}`);
++      }
++      return Promise.resolve(Buffer.from(storedMessage, "latin1"));
++    },
++    sendRawMessage: ({ to, rawMessage }) => {
++      sent.push({ to, rawMessage: rawMessage.toString("latin1") });
++      return Promise.resolve();
++    },
++  });
++  return { forwarder, sent };
++};
++
++describe("The email forwarder for admin@todos.msemko.com", () => {
++  // SES refuses a message whose From isn't a verified identity, and the sender's own DKIM signature and Return-Path
++  // no longer match the rewritten message, so the forwarder drops them.
++  it("forwards a message from \"<sender's name> via TODO\", with the original sender as Reply-To", async () => {
++    const { forwarder, sent } = fakeMail(
++      "Return-Path: <ana@example.com>\r\n"
++      + "DKIM-Signature: v=1; a=rsa-sha256; d=example.com; s=mail;\r\n"
++      + "\th=From:To:Subject; b=c2lnbmF0dXJl\r\n"
++      + "From: Ana Lima <ana@example.com>\r\n"
++      + "To: admin@todos.msemko.com\r\n"
++      + "Subject: Hello\r\n"
++      + "\r\n"
++      + "Hi there.\r\n",
++    );
++
++    await forwarder(passingEvent);
++
++    expect(sent).toEqual([
++      {
++        to: "owner@example.net",
++        rawMessage:
++          "From: \"Ana Lima via TODO\" <admin@todos.msemko.com>\r\n"
++          + "Reply-To: ana@example.com\r\n"
++          + "To: admin@todos.msemko.com\r\n"
++          + "Subject: Hello\r\n"
++          + "\r\n"
++          + "Hi there.\r\n",
++      },
++    ]);
++  });
++
++  it("forwards a message from a quoted display name with the name inside the new quotes", async () => {
++    const { forwarder, sent } = fakeMail(
++      "From: \"Lima, Ana \\\"Al\\\"\" <ana@example.com>\r\n"
++      + "Subject: Hello\r\n"
++      + "\r\n"
++      + "Hi there.\r\n",
++    );
++
++    await forwarder(passingEvent);
++
++    expect(sent.map(({ rawMessage }) => rawMessage)).toEqual([
++      "From: \"Lima, Ana \\\"Al\\\" via TODO\" <admin@todos.msemko.com>\r\n"
++      + "Reply-To: ana@example.com\r\n"
++      + "Subject: Hello\r\n"
++      + "\r\n"
++      + "Hi there.\r\n",
++    ]);
++  });
++
++  it("puts the sender's address in the name's place when the sender has no display name", async () => {
++    const { forwarder, sent } = fakeMail(
++      "From: ana@example.com\r\n"
++      + "To: admin@todos.msemko.com\r\n"
++      + "Subject: Hello\r\n"
++      + "\r\n"
++      + "Hi there.\r\n",
++    );
++
++    await forwarder(passingEvent);
++
++    expect(sent.map(({ rawMessage }) => rawMessage)).toEqual([
++      "From: \"ana@example.com via TODO\" <admin@todos.msemko.com>\r\n"
++      + "Reply-To: ana@example.com\r\n"
++      + "To: admin@todos.msemko.com\r\n"
++      + "Subject: Hello\r\n"
++      + "\r\n"
++      + "Hi there.\r\n",
++    ]);
++  });
++
++  // The forwarder never deletes a stored message, so a stopped message stays in the bucket until the lifecycle rule
++  // deletes it.
++  it.each([
++    { spam: "FAIL", virus: "PASS" },
++    { spam: "PASS", virus: "FAIL" },
++  ])("doesn't forward a message with spam verdict $spam and virus verdict $virus", async (verdicts) => {
++    const { forwarder, sent } = fakeMail(
++      "From: Ana Lima <ana@example.com>\r\n"
++      + "Subject: Hello\r\n"
++      + "\r\n"
++      + "Hi there.\r\n",
++    );
++
++    await forwarder(receiptEvent(verdicts));
++
++    expect(sent).toEqual([]);
++  });
++
++  it.each([
++    { spam: "GRAY", virus: "PASS" },
++    { spam: "PASS", virus: "GRAY" },
++    { spam: "PROCESSING_FAILED", virus: "PASS" },
++    { spam: "PASS", virus: "PROCESSING_FAILED" },
++  ])("forwards a message with spam verdict $spam and virus verdict $virus", async (verdicts) => {
++    const { forwarder, sent } = fakeMail(
++      "From: Ana Lima <ana@example.com>\r\n"
++      + "Subject: Hello\r\n"
++      + "\r\n"
++      + "Hi there.\r\n",
++    );
++
++    await forwarder(receiptEvent(verdicts));
++
++    expect(sent).toEqual([
++      {
++        to: "owner@example.net",
++        rawMessage:
++          "From: \"Ana Lima via TODO\" <admin@todos.msemko.com>\r\n"
++          + "Reply-To: ana@example.com\r\n"
++          + "Subject: Hello\r\n"
++          + "\r\n"
++          + "Hi there.\r\n",
++      },
++    ]);
++  });
++
++  // "Ol\u00c3\u00a1" is the two UTF-8 bytes of "Ol\u00e1" read as latin1, the way the fake bucket and SES see bytes.
++  it("keeps the subject and the body as they are", async () => {
++    const { forwarder, sent } = fakeMail(
++      "From: Ana Lima <ana@example.com>\r\n"
++      + "Subject: =?UTF-8?B?T2zDoQ==?=\r\n"
++      + " and a folded line\r\n"
++      + "MIME-Version: 1.0\r\n"
++      + "Content-Type: multipart/alternative; boundary=\"b1\"\r\n"
++      + "\r\n"
++      + "--b1\r\n"
++      + "Content-Type: text/plain; charset=UTF-8\r\n"
++      + "Content-Transfer-Encoding: 8bit\r\n"
++      + "\r\n"
++      + "Ol\u00c3\u00a1, From: nobody\r\n"
++      + "\r\n"
++      + "--b1--\r\n",
++    );
++
++    await forwarder(passingEvent);
++
++    expect(sent.map(({ rawMessage }) => rawMessage)).toEqual([
++      "From: \"Ana Lima via TODO\" <admin@todos.msemko.com>\r\n"
++      + "Reply-To: ana@example.com\r\n"
++      + "Subject: =?UTF-8?B?T2zDoQ==?=\r\n"
++      + " and a folded line\r\n"
++      + "MIME-Version: 1.0\r\n"
++      + "Content-Type: multipart/alternative; boundary=\"b1\"\r\n"
++      + "\r\n"
++      + "--b1\r\n"
++      + "Content-Type: text/plain; charset=UTF-8\r\n"
++      + "Content-Transfer-Encoding: 8bit\r\n"
++      + "\r\n"
++      + "Ol\u00c3\u00a1, From: nobody\r\n"
++      + "\r\n"
++      + "--b1--\r\n",
++    ]);
++  });
++});
+diff --git a/infra/tsconfig.json b/infra/tsconfig.json
+index 0267df8..c342e96 100644
+--- a/infra/tsconfig.json
++++ b/infra/tsconfig.json
+@@ -4,7 +4,12 @@
+     "module": "nodenext",
+     "target": "esnext",
+     "lib": ["esnext"],
+-    "types": ["node"]
++    "types": ["node"],
++    // The email forwarder's logic is plain JavaScript with JSDoc types, so its test can import those types.
++    "allowJs": true,
++    "checkJs": true
+   },
+-  "include": ["deploy-decision", "tests", "vitest.config.ts"]
++  // Not the forwarder's index.mjs: it imports the AWS SDK, which Lambda's runtime provides and this package doesn't
++  // install.
++  "include": ["deploy-decision", "tests", "account/mail-forwarder/forwarder.mjs", "vitest.config.ts"]
+ }

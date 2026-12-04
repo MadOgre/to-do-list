@@ -358,7 +358,7 @@ Constraints that the code doesn't show:
 - A receipt rule stores each message for `admin@` in an S3 bucket and starts a small Lambda function. The function reads SES's spam and virus verdicts, and stops only on a `FAIL` in either one. It rewrites the sender, and sends the message on through SES. The rewrite: **From** `"<original sender's name> via TODO" <admin@todos.msemko.com>`, **Reply-To** the original sender's address. If the sender's address has no display name, the address takes the name's place: `"ana@example.com via TODO" <admin@todos.msemko.com>`.
 - A lifecycle rule deletes each stored message after 30 days.
 - The forwarder lives in `infra/account/`, because one account and region have only one active receipt rule set (ADR 0011: applied from the laptop).
-- The Gmail address is a new variable, such as `forward_to_email`, in the gitignored `infra/account/terraform.tfvars`, next to `alert_email`. SES stays in its sandbox. Terraform creates the verification request for the address.
+- The Gmail address is a new variable, such as `forward_to_email`, in the gitignored `infra/account/terraform.tfvars`, next to `alert_email`. SES stays in its sandbox. The SES email identity for the address stays outside Terraform, and Terraform only grants the function permission to send to the address (ruling 12).
 
 **The deploy roles.** `local.deploy_policy` in `infra/account/main.tf` gets `cognito-idp`, `ssm` (read of the Google secret parameter), `wafv2` and `pricingplanmanager`.
 
@@ -367,7 +367,7 @@ Constraints that the code doesn't show:
 1. Create the two Google Cloud projects and their OAuth clients.
 2. Put the two Google client secrets into Parameter Store.
 3. Set `forward_to_email` in `infra/account/terraform.tfvars`.
-4. Click the link in AWS's email, for the SES address verification.
+4. If the address isn't a verified SES email identity yet, verify the address in the SES console, and click the link in AWS's email (ruling 12).
 5. Publish the Production Google project.
 6. After the first Staging deploy, copy Cognito's values from `terraform output` in `infra/envs/staging/` into `frontend/.env.local`.
 7. Set `SEED_OWNER_ID` in the root `.env`.

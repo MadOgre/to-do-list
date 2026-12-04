@@ -1,6 +1,6 @@
-# Settings for the whole AWS account, not for one environment: the monthly cost budget and its alerts, and the AWS
-# login of the deploy workflows in .github/workflows/. Apply it from the laptop only, so a CI role never changes its own
-# permissions (ADR 0011).
+# Settings for the whole AWS account, not for one environment: the monthly cost budget and its alerts, the AWS login
+# of the deploy workflows in .github/workflows/, and the email forwarder in mail.tf. Apply it from the laptop only, so
+# a CI role never changes its own permissions (ADR 0011).
 
 terraform {
   required_version = "~> 1.16"
@@ -18,6 +18,10 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.68"
     }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.8"
+    }
   }
 }
 
@@ -28,6 +32,11 @@ provider "aws" {
 variable "alert_email" {
   type        = string
   description = "The email address that AWS Budgets sends cost alerts to"
+}
+
+variable "forward_to_email" {
+  type        = string
+  description = "The email address that gets the mail to admin@todos.msemko.com. A verified SES email identity, made outside Terraform"
 }
 
 resource "aws_budgets_budget" "monthly" {

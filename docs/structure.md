@@ -557,8 +557,8 @@ to-do-list/
 │                                           a change, with no pop-up message
 │
 └── infra/                  Terraform, one folder per separate configuration, and the package
-    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test
-    │                       and the deploy decision module.
+    │                       @to-do-list/infra for the CloudFront Function's test, the deploy:prod guard's test,
+    │                       the email forwarder's test and the deploy decision module.
     │                       Each has its own state and is planned and applied on its own.
     │
     ├── CLAUDE.md           for AI coding agents: each configuration, and which resource holds which
@@ -568,7 +568,9 @@ to-do-list/
     │                       (Node types, typescript-eslint, Vitest) and its scripts: typecheck, lint,
     │                       test. It has no dev and no build
     ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers
-    │                       deploy-decision/, tests/ and vitest.config.ts, not the function's file
+    │                       deploy-decision/, tests/, vitest.config.ts and the email forwarder's
+    │                       forwarder.mjs (checkJs, for its JSDoc types), not the CloudFront
+    │                       Functions' files and not the forwarder's index.mjs
     ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
     │                       each test
     ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
@@ -600,20 +602,35 @@ to-do-list/
     │   │                   code, and the guard's place in the package.json scripts
     │   ├── cloudfront-site-gate.test.ts   the viewer request function's path rewrites, run in a
     │   │                   Node vm sandbox
-    │   └── cloudfront-noindex.test.ts   the viewer response function's noindex header, run in a Node
-    │                       vm sandbox
+    │   ├── cloudfront-noindex.test.ts   the viewer response function's noindex header, run in a Node
+    │   │                   vm sandbox
+    │   └── mail-forwarder.test.ts   the email forwarder, driven through its handler with sample SES
+    │                       events and a fake bucket and SES: the rewritten From and Reply-To, the
+    │                       spam and virus verdicts, the subject and the body kept as they are
     │
     ├── bootstrap/          the S3 bucket that holds the other configurations' state
     │   ├── main.tf                 state kept in a local file, which git ignores
     │   └── .terraform.lock.hcl     the exact provider versions this folder uses
     │
-    ├── account/            account-wide settings: the monthly cost budget and its email alerts, and
+    ├── account/            account-wide settings: the monthly cost budget and its email alerts,
     │                       the AWS login of the deploy workflows (the OIDC provider for GitHub and
     │                       the roles github-deploy-staging and github-deploy-production, with one
-    │                       shared policy); applied from the laptop only
+    │                       shared policy), and the email forwarder; applied from the laptop only
     │   ├── main.tf                 state kept in S3, under account/terraform.tfstate
+    │   ├── mail.tf                 the email forwarder for admin@todos.msemko.com, named tdl-mail-*:
+    │   │                           SES's identity for todos.msemko.com with its DKIM records, the MX
+    │   │                           record, the receipt rule (admin@ only, spam and virus scan), the
+    │   │                           bucket of stored messages (deleted after 30 days), and the function
+    │   │                           (Node.js 26, arm64, 128 MB, 10 seconds) with its role and its log
+    │   │                           group (kept 14 days)
+    │   ├── mail-forwarder/         the forwarder function's code, zipped with no build step
+    │   │   ├── forwarder.mjs       the logic: stops on a FAIL spam or virus verdict, rewrites From
+    │   │   │                       and Reply-To, and keeps the subject and the body as they are
+    │   │   └── index.mjs           the Lambda entry point: reads the stored message from S3 and
+    │   │                           sends it through SES, with the AWS SDK from Lambda's runtime
     │   ├── terraform.tfvars.example   the variables this folder needs, with placeholders; committed
-    │   ├── terraform.tfvars        your own copy, with the alert email address; gitignored
+    │   ├── terraform.tfvars        your own copy, with the alert email address and the forwarding
+    │   │                           address; gitignored
     │   └── .terraform.lock.hcl
     │
     ├── modules/

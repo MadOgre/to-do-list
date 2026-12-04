@@ -2,15 +2,31 @@
 
 A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
 
-`infra/` is also the workspace package `@to-do-list/infra`, which runs the two CloudFront Functions' tests (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
+`infra/` is also the workspace package `@to-do-list/infra`, which runs the two CloudFront Functions' tests and the email forwarder's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
 
 | Folder | Holds | State |
 | --- | --- | --- |
 | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
-| `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
+| `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy; and the email forwarder for `admin@todos.msemko.com`. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
 | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
 | `envs/staging/` | The staging environment: uses `modules/app` once, with the `noindex` header on and the sign-in from `localhost:9000` allowed, and sets the tags | S3, `envs/staging/terraform.tfstate` |
 | `envs/prod/` | Production: uses `modules/app` once, with no `noindex` header, the table's deletion protection and point-in-time recovery on, and the user pool's deletion protection on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
+
+## Where to find, in `account/`: the email forwarder
+
+SES receives the mail for `todos.msemko.com`. The one receipt rule stores each message for `admin@todos.msemko.com` in the bucket and starts the function, which sends the message on to `forward_to_email`. SES refuses mail to any other address. Every resource is in `mail.tf`, and each name starts with `tdl-mail`.
+
+| Task | Resource |
+| --- | --- |
+| The forwarding address (gitignored `terraform.tfvars`; its SES email identity stays outside Terraform, ruling 12) | `variable "forward_to_email"` in `main.tf` |
+| The domain's SES identity, its DKIM records and the MX record to SES | `aws_sesv2_email_identity.mail_domain`, `aws_route53_record.mail_dkim`, `aws_route53_record.mail_mx` |
+| Which address SES accepts, the spam and virus scan, and the order of the actions | `aws_ses_receipt_rule.admin`; the active rule set in `aws_ses_active_receipt_rule_set.mail` |
+| The stored messages, their 30-day lifecycle rule, and who can write them (only the receipt rule) | `aws_s3_bucket.mail`, `aws_s3_bucket_lifecycle_configuration.mail`, `aws_s3_bucket_policy.mail` |
+| The function's runtime, memory, timeout and env vars | `aws_lambda_function.mail_forwarder`; the zip of `mail-forwarder/` in `data.archive_file.mail_forwarder` |
+| The function's permissions (read the bucket, send only to `forward_to_email`) and SES's permission to start it | `aws_iam_role_policy.mail_forwarder`, `aws_lambda_permission.mail_forwarder_ses` |
+| The function's log retention | `aws_cloudwatch_log_group.mail_forwarder` |
+| The forwarder's code: the verdicts and the rewrite of From and Reply-To | `mail-forwarder/forwarder.mjs`; its test is `tests/mail-forwarder.test.ts` |
+| The Lambda entry point, which connects the code to S3 and SES | `mail-forwarder/index.mjs` |
 
 ## Where to find, in `modules/app/`
 

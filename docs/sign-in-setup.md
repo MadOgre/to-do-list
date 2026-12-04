@@ -60,7 +60,7 @@ To change a secret later, add `--overwrite` to the `put-parameter` command. The 
 
 ### Before the first deploy
 
-1. Apply the account configuration, so the deploy roles may change Cognito and read the two parameters (ADR 0011). Terraform shows the plan and asks for `yes`. The plan changes only the policies `deploy` of the roles `github-deploy-staging` and `github-deploy-production`:
+1. Do steps 3 and 4 first, because the account configuration needs `forward_to_email`. Then apply the account configuration, so the deploy roles may change Cognito and read the two parameters (ADR 0011). Terraform shows the plan and asks for `yes`. The plan changes the policies `deploy` of the roles `github-deploy-staging` and `github-deploy-production`, and creates the email forwarder's resources (`infra/account/mail.tf`), if they aren't there yet:
 
    ```sh
    terraform -chdir=infra/account apply
@@ -68,7 +68,27 @@ To change a secret later, add `--overwrite` to the `put-parameter` command. The 
 
 2. Deploy Staging with `pnpm deploy:staging`, or merge into `master`. The first apply takes several minutes, because Cognito sets up its domain.
 
-Steps 3 and 4 belong to the email forwarder.
+## 3. Set `forward_to_email` in the account's `terraform.tfvars`
+
+The email forwarder sends each message to `admin@todos.msemko.com` on to this address, such as your Gmail address. The address is personal, so it stays out of git.
+
+1. If `infra/account/terraform.tfvars` isn't there, copy `infra/account/terraform.tfvars.example` to it, and fill in `alert_email` too. Git ignores `terraform.tfvars`.
+2. Set `forward_to_email` to your own address, next to `alert_email`:
+
+   ```hcl
+   forward_to_email = "you@gmail.com"
+   ```
+
+## 4. Verify the forwarding address in SES
+
+SES stays in its sandbox, so it sends only to verified addresses. Terraform doesn't create this identity: it only lets the forwarder send to the address.
+
+1. Open the [SES console](https://us-east-1.console.aws.amazon.com/ses/home?region=us-east-1#/identities) in the region `us-east-1`, and open **Identities**.
+2. If the address from step 3 is in the list with the status **Verified**, skip the rest of this step.
+3. Otherwise, click **Create identity**. Choose **Email address**, type the address from step 3, and click **Create identity**.
+4. AWS sends an email to the address. Click the link in that email. The status in **Identities** changes to **Verified**.
+
+After the apply, SES verifies `todos.msemko.com` by itself, when it finds the DKIM records that Terraform writes into Route 53. That can take up to 72 hours, and mostly takes a few minutes. Mail to `admin@todos.msemko.com` works from then on.
 
 ## 5. Publish the Production Google project
 
