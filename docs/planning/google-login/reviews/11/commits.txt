@@ -1,0 +1,1 @@
+f7c3a29 Add a WAF rate rule and the CloudFront Free flat-rate plan to each distribution

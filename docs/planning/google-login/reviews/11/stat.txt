@@ -1,0 +1,5 @@
+ docs/structure.md         |  4 ++++
+ infra/CLAUDE.md           |  2 ++
+ infra/modules/app/site.tf |  2 ++
+ infra/modules/app/waf.tf  | 58 +++++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 66 insertions(+)

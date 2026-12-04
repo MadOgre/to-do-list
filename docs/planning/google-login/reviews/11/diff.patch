@@ -1,0 +1,105 @@
+diff --git a/docs/structure.md b/docs/structure.md
+index 8574296..9c38217 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -656,6 +656,10 @@ to-do-list/
+     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
+     │       │                       its DNS validation record and the alias record to the distribution,
+     │       │                       in the existing zone, which Terraform only looks up
++    │       ├── waf.tf              flood protection (ADR 0016): the WAF web ACL
++    │       │                       tdl-<environment>-site-acl with one per-IP rate rule (300 requests
++    │       │                       in 5 minutes, then 403), and the CloudFront Free flat-rate plan
++    │       │                       on the distribution and the web ACL
+     │       ├── variables.tf        the module's inputs: environment, noindex_enabled (the
+     │       │                       viewer response function, off by default), domain (none
+     │       │                       by default), site_distribution_tags, and the todos table's
+diff --git a/infra/CLAUDE.md b/infra/CLAUDE.md
+index ff7a43e..f2528b2 100644
+--- a/infra/CLAUDE.md
++++ b/infra/CLAUDE.md
+@@ -39,6 +39,8 @@ A routing map for the Terraform code. Each folder below is a separate configurat
+ | The domain's certificate in ACM, and the wait until ACM issues it | `aws_acm_certificate.site`, `aws_acm_certificate_validation.site` in `domain.tf` |
+ | The certificate's DNS validation record, and the domain's alias record to the distribution | `aws_route53_record.site_certificate_validation`, `aws_route53_record.site` in `domain.tf` |
+ | The existing `msemko.com` zone, which Terraform only looks up and never owns | `data.aws_route53_zone.site` in `domain.tf` |
++| The WAF web ACL and its per-IP rate rule (300 requests in 5 minutes, then `403`; no managed rule sets) | `aws_wafv2_web_acl.site` in `waf.tf`; attached by `web_acl_id` in `aws_cloudfront_distribution.site` in `site.tf` |
++| The CloudFront Free flat-rate plan on the distribution and the web ACL (ADR 0016: no custom cache, origin request or response headers policy, no KeyValueStore) | `aws_pricingplanmanager_subscription.site` in `waf.tf` |
+ | The distribution's domain and certificate | `aliases` and `viewer_certificate` in `aws_cloudfront_distribution.site` in `site.tf` |
+ | The user pool: no self sign-up, its deletion protection | `aws_cognito_user_pool.users` in `cognito.tf`; `variable "user_pool_deletion_protection_enabled"` in `variables.tf` |
+ | Google as the identity provider: its client ID, scopes and attribute mapping | `aws_cognito_identity_provider.google` in `cognito.tf`; `variable "google_client_id"`, set in `envs/staging/main.tf` and `envs/prod/main.tf` |
+diff --git a/infra/modules/app/site.tf b/infra/modules/app/site.tf
+index 3454e0d..781105a 100644
+--- a/infra/modules/app/site.tf
++++ b/infra/modules/app/site.tf
+@@ -88,6 +88,8 @@ resource "aws_cloudfront_distribution" "site" {
+   default_root_object = "index.html"
+   price_class         = "PriceClass_100"
+   aliases             = local.has_domain ? [var.domain.name] : []
++  # The WAF web ACL with the per-IP rate rule, in waf.tf. A WAFv2 web ACL is attached by its ARN.
++  web_acl_id = aws_wafv2_web_acl.site.arn
+ 
+   origin {
+     origin_id                = "site-bucket"
+diff --git a/infra/modules/app/waf.tf b/infra/modules/app/waf.tf
+new file mode 100644
+index 0000000..2f02b6a
+--- /dev/null
++++ b/infra/modules/app/waf.tf
+@@ -0,0 +1,58 @@
++# Flood protection (ADR 0016): the distribution's WAF web ACL with one per-IP rate rule, and the CloudFront Free
++# flat-rate plan, which covers the distribution and the web ACL. The plan bills no overage, so a flood costs nothing.
++# The web ACL exists only with the plan: without the plan it costs about 6 USD a month.
++
++# No AWS managed rule sets: the Core rule set can block Todo titles that contain code, and the Free plan has no WAF
++# request logs to show why. A web ACL for CloudFront has the scope CLOUDFRONT and lives in us-east-1.
++resource "aws_wafv2_web_acl" "site" {
++  name  = "${local.prefix}-site-acl"
++  scope = "CLOUDFRONT"
++
++  default_action {
++    allow {}
++  }
++
++  # WAF counts every request from one IP address to the distribution, and answers 403 Forbidden above 300 requests in
++  # 5 minutes, until the address's count falls below the limit.
++  rule {
++    name     = "${local.prefix}-site-rate-per-ip"
++    priority = 0
++
++    action {
++      block {}
++    }
++
++    statement {
++      rate_based_statement {
++        limit                 = 300
++        evaluation_window_sec = 300
++        aggregate_key_type    = "IP"
++      }
++    }
++
++    visibility_config {
++      metric_name                = "${local.prefix}-site-rate-per-ip"
++      cloudwatch_metrics_enabled = true
++      sampled_requests_enabled   = true
++    }
++  }
++
++  visibility_config {
++    metric_name                = "${local.prefix}-site-acl"
++    cloudwatch_metrics_enabled = true
++    sampled_requests_enabled   = true
++  }
++}
++
++# The plan forbids custom cache, origin request and response headers policies, and KeyValueStore. While the plan covers
++# the distribution, AWS blocks removing the web ACL and deleting the distribution. Canceling a Free subscription takes
++# effect at once.
++resource "aws_pricingplanmanager_subscription" "site" {
++  plan_family = "CloudFront"
++  plan_tier   = "FREE"
++
++  resource_arns = [
++    aws_cloudfront_distribution.site.arn,
++    aws_wafv2_web_acl.site.arn,
++  ]
++}

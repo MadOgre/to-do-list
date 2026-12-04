@@ -1,0 +1,4 @@
+docs/structure.md
+infra/CLAUDE.md
+infra/modules/app/site.tf
+infra/modules/app/waf.tf

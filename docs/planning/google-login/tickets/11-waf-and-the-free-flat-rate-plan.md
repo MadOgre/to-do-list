@@ -1,6 +1,6 @@
 # 11 - WAF and the Free flat-rate plan
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 10
 **Model:** opus
 **Skills:** None
@@ -36,13 +36,23 @@ None: rule 20 is "Verified another way". The manual check is in Acceptance crite
 
 ## Acceptance criteria
 
-- [ ] `terraform fmt -check`, `terraform validate` and `terraform plan -lock=false` pass for Staging and Production.
-- [ ] **Rule 20, the WAF limit:** in the AWS console, the web ACL shows the rate rule with the limit 300 and the window of 5 minutes. The plan shows "Free" on both distributions. Verified by a manual check, because a test flood would cost money and lock out the developer's address.
-- [ ] If AWS refused the plan, Notes record the refusal's message, and the feature has no subscription and no web ACL.
-- [ ] The infra routing map describes the web ACL and the plan.
-- [ ] `docs/structure.md` lists each new file.
-- [ ] The commit checks in `docs/agents/verification.md` pass.
+- [x] `terraform fmt -check`, `terraform validate` and `terraform plan -lock=false` pass for Staging and Production.
+- [ ] **Rule 20, the WAF limit:** in the AWS console, the web ACL shows the rate rule with the limit 300 and the window of 5 minutes. The plan shows "Free" on both distributions. Verified by a manual check, because a test flood would cost money and lock out the developer's address. Not met: AWS refused the plan (ruling 11).
+- [x] If AWS refused the plan, Notes record the refusal's message, and the feature has no subscription and no web ACL.
+- [ ] The infra routing map describes the web ACL and the plan. Not applicable: the feature has no web ACL and no plan (ruling 11).
+- [ ] `docs/structure.md` lists each new file. Not applicable: the ticket leaves no new file (ruling 11).
+- [x] The commit checks in `docs/agents/verification.md` pass.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+- Base: 6b2e36f79705ed44483650020d145f844e3f6b97
+- Build: `f7c3a29`. `terraform fmt`, `terraform validate` and both plans pass. Staging: 2 to add, 2 to change. Production: 11 to add, 8 to change, mostly from tickets 09 and 10.
+- Builder's choice: the subscription holds the distribution and the web ACL, not the `msemko.com` zone. The zone is optional, and a zone in the subscription would protect the shared apex zone from deletion.
+- Review (round 0, `reviews/11/`): Standards 1 `judgment` (`follows-local-legacy`). Spec 1 `partial`.
+- Spec F1: the deploy and the rule 20 console check aren't done yet. The Staging deploy and the developer's check settle F1, with no code fix.
+- Out of scope: Standards F1 (long reasoning comments in `waf.tf`), added to `docs/planning/observations.md`.
+- Staging deploy (2026-12-03): the apply created the web ACL (`8eb0b19c-7e4a-4c11-af75-ec14ced56029`), attached the web ACL to the distribution `E1C3S58M7P1UN` and updated `viewer_response`. Then AWS refused the subscription, and the frontend upload didn't run. The refusal's message: `ValidationException: The following resources are not eligible for this subscription tier: arn:aws:cloudfront::491043015123:distribution/E1C3S58M7P1UN.` AWS gave no reason. The web ACL now costs about 6 USD a month at the normal WAF price.
+- Resolution (2026-12-03): the developer chose to remove the web ACL and the subscription from the feature now, as the spec's refusal rule says. The developer opens an AWS Support case to learn why the distribution isn't eligible. The plan becomes a follow-up feature.
+- Removal (2026-12-03): `6a88307` removed `waf.tf`, `web_acl_id` and the two doc entries. With the developer's yes, `pnpm deploy:staging` removed the web ACL from the distribution and deleted the web ACL (0 added, 1 changed, 1 destroyed), and the frontend upload ran. Staging answers `200` with `x-robots-tag: noindex`.
+- Close (2026-12-03): the squash leaves no code change, so the ticket's commit holds only the records. 0 blocking findings fixed. 0 accepted findings. 1 finding deferred (Standards F1, now moot, because `waf.tf` is gone). The follow-up feature is in `docs/planning/observations.md`.
+- For the next builder: the deploy roles keep `wafv2` and `pricingplanmanager` from ticket 09. Production's plan carries no WAF change.

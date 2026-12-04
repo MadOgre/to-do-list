@@ -29,3 +29,13 @@ Why deferred: "links back to the to-do screen" timed out after 30 seconds, while
 Found: 09-cognito-and-the-jwt-authorizer-in-aws @ 966bd05
 Axis: spec
 Why deferred: rule 6's manual check needs the to-do screen open for 65 minutes, then a new Todo that saves with no sign-in. The developer chose to assume that the renewal works, and to check it at a later chance. The e2e tests cover the renewal only with a fake token.
+
+## Long reasoning comments in Terraform files restate the ADRs
+Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29
+Axis: standards
+Why deferred: `waf.tf` follows the existing style of `cognito.tf` and `site.tf`. A cleanup should cover every Terraform file at once.
+
+## Follow-up feature: the CloudFront Free flat-rate plan and the WAF rate rule
+Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29
+Axis: spec
+Why deferred: AWS refused the Free plan for `E1C3S58M7P1UN` with "The following resources are not eligible for this subscription tier", and gave no reason. The developer opens an AWS Support case. Without a flat-rate plan, no AWS setting caps the CloudFront bill. A budget alert that starts a Lambda function to disable the distribution is a possible partial safeguard.
