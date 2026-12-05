@@ -18,28 +18,31 @@ Some skills name `.scratch/<feature-slug>/` as the home of local issue files. In
 
 ## The intent document
 
-`INTENT.md` is the developer's own statement of what the feature is for, in their words. Everything else in the folder (grilling rounds, spec, tickets) is derived from it.
+`INTENT.md` states what the feature is for. Everything else in the folder (grilling rounds, spec, tickets) is derived from it.
 
 - **Read it first** whenever you work on a feature, before its other planning files.
-- **When it's missing,** create it with the template below, ask the developer to fill it in, and stop. Continue the feature's work only once they have.
-- The developer owns its wording. Record later decisions in the rounds, the spec or ticket comments, and leave `INTENT.md` as written.
+- **Who writes it** depends on how the feature starts:
+  - If the developer starts the feature with `/forge:kickoff`, the developer writes `INTENT.md` in their own words. When it's missing, create it with the template below, ask the developer to fill it in, and stop. Continue the feature's work only once they have.
+  - If a grilling session starts from a description that the developer gives in the chat, Claude writes `INTENT.md`. The developer's description goes word for word under `## Brain dump`. Claude fills in the other sections from the description, and writes only what the developer said or what follows logically from it. A section that the description gives nothing for stays empty. A line under the title says that only the Brain dump is the developer's own text. If something about the intent is truly ambiguous, Claude asks one or two questions first.
+  - If the feature is Claude's proposal (for example, from an architecture review), Claude drafts `INTENT.md` from the proposal. A line under the title says that Claude wrote the whole file, and that the feature is Claude's proposal. The developer corrects the draft before the grilling starts.
+- Once `INTENT.md` exists, its wording stays as written. Record later decisions in the rounds, the spec or ticket comments.
 
-Template:
+Template, the same one that `/forge:kickoff` writes:
 
 ```markdown
-## Goal
--
+# Intent: <Feature name>
 
-## Definition Of Done
--
+## Goal (required)
 
-## Constraints
--
+## Acceptance criteria (optional)
 
-## Acceptance Criteria
-[ ]
+## Constraints (optional)
 
-## Thoughts
+## Relevant files (optional)
+
+## Technical notes (optional)
+
+## Brain dump (optional, encouraged)
 ```
 
 ## When a skill says "publish to the issue tracker"
