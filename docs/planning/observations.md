@@ -35,10 +35,10 @@ Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29
 Axis: standards
 Why deferred: `waf.tf` follows the existing style of `cognito.tf` and `site.tf`. A cleanup should cover every Terraform file at once.
 
-## Follow-up feature: the CloudFront Free flat-rate plan and the WAF rate rule
-Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29
+## Follow-up feature: turn CloudFront off automatically when the budget alert fires
+Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29; planned by the developer, 2026-12-06
 Axis: spec
-Why deferred: AWS refused the Free plan for `E1C3S58M7P1UN` with "The following resources are not eligible for this subscription tier", and gave no reason. The developer opens an AWS Support case. Without a flat-rate plan, no AWS setting caps the CloudFront bill. A budget alert that starts a Lambda function to disable the distribution is a possible partial safeguard.
+Why deferred: AWS refused the CloudFront Free flat-rate plan, and the project doesn't ask AWS Support again (ADR 0017). So nothing caps the CloudFront bill, and the monthly budget alert in `infra/account/main.tf` only sends an email. The plan: when the budget alert fires, it starts a Lambda function, and the function disables the distributions, so a flood of requests stops costing money. It is a new feature, to start with `/forge:kickoff`.
 
 ## The local todos table name is a setting in `.env`, but nobody needs to change it
 Found: the developer, 2026-12-05 @ 0736554
