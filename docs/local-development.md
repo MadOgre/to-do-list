@@ -60,7 +60,7 @@ After the sign-in, the browser keeps the stored User in `localStorage`, so a rel
 
 ### Without Staging access: `pnpm dev:offline`
 
-Without a Google account on the Staging test list, use `pnpm dev:offline` in place of `pnpm dev`, from the repo root. It runs `pnpm dev` with `DEV_AUTH=e2e` and the e2e config's fake Cognito values (`e2e/fake-cognito.ts`). So every request acts as `e2e-user`, and the React front end has no Cognito to reach. The script sets the variables with `cross-env`, so the script works in `cmd.exe` on Windows too. "Continue with Google" and "Sign out" don't work in this mode.
+Without a Google account on the Staging test list, use `pnpm dev:offline` in place of `pnpm dev`, from the repo root. It runs `pnpm dev` with `DEV_AUTH=e2e`, `DATABASE=local` and the e2e config's fake Cognito values (`e2e/fake-cognito.ts`). So every request acts as `e2e-user`, the todos routes always use DynamoDB Local, whatever `DATABASE` in `.env` says, and the React front end has no Cognito to reach. The script sets the variables with `cross-env`, so the script works in `cmd.exe` on Windows too. "Continue with Google" and "Sign out" don't work in this mode.
 
 1. Set `SEED_OWNER_ID=e2e-user` in the root `.env`, and run `pnpm db:reset`.
 2. Run `pnpm dev:offline`, and open <http://localhost:9000>. The Sign-in Page shows.
