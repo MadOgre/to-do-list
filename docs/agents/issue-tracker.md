@@ -23,9 +23,10 @@ Some skills name `.scratch/<feature-slug>/` as the home of local issue files. In
 - **Read it first** whenever you work on a feature, before its other planning files.
 - **Who writes it** depends on how the feature starts:
   - If the developer starts the feature with `/forge:kickoff`, the developer writes `INTENT.md` in their own words. When it's missing, create it with the template below, ask the developer to fill it in, and stop. Continue the feature's work only once they have.
-  - If a grilling session starts from a description that the developer gives in the chat, Claude writes `INTENT.md`. The developer's description goes word for word under `## Brain dump`. Claude fills in the other sections from the description, and writes only what the developer said or what follows logically from it. A section that the description gives nothing for stays empty. A line under the title says that only the Brain dump is the developer's own text. If something about the intent is truly ambiguous, Claude asks one or two questions first.
-  - If the feature is Claude's proposal (for example, from an architecture review), Claude drafts `INTENT.md` from the proposal. A line under the title says that Claude wrote the whole file, and that the feature is Claude's proposal. The developer corrects the draft before the grilling starts.
+  - If a grilling session starts from a description that the developer gives in the chat, Claude creates `INTENT.md` with the text `User provided description: <the description>`, word for word. The file has no template sections, so the grilling treats all of it as input.
+  - If the feature is Claude's proposal (for example, from an architecture review), Claude drafts `INTENT.md` in the template below. A line under the title says that Claude wrote the whole file, and that the feature is Claude's proposal. Claude lists each Constraint and Technical note in chat, and waits for the developer to approve them before the grilling starts.
 - Once `INTENT.md` exists, its wording stays as written. Record later decisions in the rounds, the spec or ticket comments.
+- **Each section has an authority.** Constraints and Technical notes bind: the grilling asks about an item only if the item is unclear, conflicts with something, or can't work. References point to things to read. The Brain dump is input: nothing in it is a requirement until a round confirms it.
 
 Template, the same one that `/forge:kickoff` writes:
 
@@ -33,16 +34,19 @@ Template, the same one that `/forge:kickoff` writes:
 # Intent: <Feature name>
 
 ## Goal (required)
-
-## Acceptance criteria (optional)
+_What is true when this feature ships._
 
 ## Constraints (optional)
-
-## Relevant files (optional)
+_Binding: hard limits and no-go zones. The grilling asks about one only if it is unclear or conflicts with something._
 
 ## Technical notes (optional)
+_Binding: techniques and libraries already chosen. The grilling asks about one only if it is unclear or conflicts with something._
+
+## References (optional)
+_Pointers, not rules. Designs, docs, links and examples to read first._
 
 ## Brain dump (optional, encouraged)
+_Free-form. The grilling interprets it. Nothing here is a requirement until a round confirms it._
 ```
 
 ## When a skill says "publish to the issue tracker"
