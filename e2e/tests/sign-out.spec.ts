@@ -31,6 +31,9 @@ const returnFromCognito = async (page: Page, logoutRequest: Request) => {
   if (!logoutUri) {
     throw new Error("The logout request has no logout_uri");
   }
+  // Waits until the tab shows Cognito's page, not only until it sends the request. A later page.goto in this tab that
+  // starts while this navigation is still under way is cut off when this navigation ends.
+  await page.waitForURL(LOGOUT_ENDPOINT);
   await page.goto(logoutUri);
 };
 
