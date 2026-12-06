@@ -1,5 +1,7 @@
 # Both distributions use the CloudFront Free flat-rate plan with a WAF rate rule
 
+Superseded by ADR 0017.
+
 Terraform subscribes each distribution to the CloudFront Free flat-rate plan (`aws_pricingplanmanager_subscription`). Each distribution has a WAF web ACL that blocks an IP address above 300 requests in 5 minutes. The plan costs nothing and bills no overage, so a flood can't run up CloudFront's per-request charges. Requests that WAF blocks never reach API Gateway. Behind WAF, API Gateway's throttle (rate 10, burst 20) caps what Lambda and DynamoDB can cost.
 
 ## Considered Options
