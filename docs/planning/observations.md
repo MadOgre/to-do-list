@@ -39,8 +39,3 @@ Why deferred: `waf.tf` follows the existing style of `cognito.tf` and `site.tf`.
 Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29; planned by the developer, 2026-12-06
 Axis: spec
 Why deferred: AWS refused the CloudFront Free flat-rate plan, and the project doesn't ask AWS Support again (ADR 0017). So nothing caps the CloudFront bill, and the monthly budget alert in `infra/account/main.tf` only sends an email. The plan: when the budget alert fires, it starts a Lambda function, and the function disables the distributions, so a flood of requests stops costing money. It is a new feature, to start with `/forge:kickoff`.
-
-## The local todos table name is a setting in `.env`, but nobody needs to change it
-Found: the developer, 2026-12-05 @ 0736554
-Axis: design
-Why deferred: an idea for the future, outside any current feature. `TODOS_TABLE` in the root `.env` names the local table (`tdl-dev-todos`), and no developer has a reason to change it, so the name could be a constant in code. Points to settle: the e2e run uses its own table, `tdl-e2e-todos` (it deletes every Todo in it before each test), which `e2e/playwright.config.ts` sets with `TODOS_TABLE`, so the e2e run needs another way to choose it, such as `DATABASE=e2e`. `pnpm db:reset` and `pnpm invoke` read `TODOS_TABLE` from `.env` too. The deployed Lambda keeps getting its table from `TODOS_TABLE`, which Terraform sets (`infra/modules/app/main.tf`).

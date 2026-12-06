@@ -158,6 +158,9 @@ to-do-list/
 │   │   ├── triage-labels.md   maps the agent skills' triage roles to the issue files' status labels
 │   │   └── verification.md    what to check before a commit (lint and type checks on the committed
 │   │                          files) and before a PR (pnpm verify and pnpm check:dev-start)
+│   ├── architecture-review/   one report per architecture review, and the progress record of all of them
+│   │   ├── architecture-review-2026-12-04.html   six candidates for deeper modules, with their ratings
+│   │   └── progress.md     the status of each candidate, which feature works on it, and a dated log
 │   ├── code-audit/         one file per audit of the whole repo: code-audit-<date>.md
 │   │   └── code-audit-2026-11-24.md   46 issues found: 33 fixed, 13 closed after discussion, and
 │   │                                  none left unfixed. A summary on top, then the working record
