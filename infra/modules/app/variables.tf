@@ -52,3 +52,9 @@ variable "user_pool_deletion_protection_enabled" {
   default     = false
   description = "Whether Cognito refuses to delete the user pool, so that a terraform destroy fails at the pool. A deleted pool loses every Owner (ADR 0015)."
 }
+
+variable "sign_in_allowlist_enabled" {
+  type        = bool
+  default     = false
+  description = "Whether only the Google accounts on the Staging Allowlist (the StringList parameter /tdl-<environment>/sign-in-allowlist) can sign in. A Lambda function on the user pool's pre token generation trigger refuses every other account (sign-in-allowlist.tf)."
+}

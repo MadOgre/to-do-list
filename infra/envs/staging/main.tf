@@ -54,6 +54,8 @@ module "app" {
   google_client_id = "363100231423-e13svjjf3vf4qi9n2tnpfaq57s9pphit.apps.googleusercontent.com"
   # pnpm dev signs in with Staging's user pool.
   localhost_sign_in_enabled = true
+  # Only the Google accounts on the Staging Allowlist can sign in (docs/sign-in-setup.md, step 2).
+  sign_in_allowlist_enabled = true
 }
 
 output "api_url" {

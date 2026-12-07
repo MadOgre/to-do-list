@@ -24,7 +24,7 @@ Do these steps twice: once for Staging, then once for Production. Take the value
 3. Open **Branding**. Under **Authorized domains**, add `msemko.com`. Set the home page to the Environment's site, and the privacy policy link to the site with `/privacy`, such as `https://todos.msemko.com/privacy`.
 4. Open **Data Access**, click **Add or remove scopes**, and select `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`. Google calls all three non-sensitive, so they need no review.
 5. Open **Audience**. The publishing status is **Testing**. Keep it, for both projects, until step 5.
-   - **Staging only:** under **Test users**, add each Google account that may sign in to Staging, your own too. Only these accounts can sign in to Staging (ADR 0013). Google allows 100 test users.
+   - Google lets any Google account sign in to a Testing app that asks only for `openid`, `email` and `profile`. The Staging Allowlist of step 2 decides who can sign in to Staging (ADR 0019), so the Staging project needs no test users.
 6. Open **Clients**, and click **Create client**. Choose **Web application**. Under **Authorized JavaScript origins**, add Cognito's domain. Under **Authorized redirect URIs**, add Google's redirect URI. Click **Create**.
 7. Google shows the client ID and the client secret. Copy the client ID into `google_client_id` in the Environment's `main.tf`, in place of `XXXXXXX.apps.googleusercontent.com`, and commit the change. The client ID isn't a secret.
 8. Keep the client secret for step 2. Never put it into a file in the repo. **Clients** shows it again later, if you lose it.
@@ -57,6 +57,26 @@ aws ssm get-parameter --name /tdl-staging/google-client-secret --query Parameter
 ```
 
 To change a secret later, add `--overwrite` to the `put-parameter` command. The next deploy gives the new secret to Cognito.
+
+### The Staging Allowlist
+
+Only the Google accounts whose email addresses are on the Staging Allowlist can sign in to Staging (ADR 0019). The list holds personal addresses, so it lives in Parameter Store, not in git. With no parameter, nobody can sign in to Staging.
+
+1. Put in the list, your own address too, separated by commas with no spaces:
+
+   ```sh
+   aws ssm put-parameter --name /tdl-staging/sign-in-allowlist --type StringList --value "you@gmail.com,tester@example.com"
+   ```
+
+2. To change the list later, run the same command with the whole new list, and add `--overwrite`. The change applies at the next sign-in, with no deploy.
+
+To check the result, run this command. It prints the list:
+
+```sh
+aws ssm get-parameter --name /tdl-staging/sign-in-allowlist --query Parameter.Value --output text
+```
+
+A person who is no longer on the list can't sign in again, but may stay signed in until the refresh token expires (30 days). To end the session at once, delete the person's User from Staging's user pool.
 
 ### Before the first deploy
 
@@ -100,7 +120,7 @@ Until this step, only the test users of the Production project can sign in to Pr
 
 To check the result, **Audience** shows the publishing status **In production**. Then sign in on `https://todos.msemko.com` with a Google account that isn't a test user.
 
-Never publish the Staging project: then any Google account could sign in to Staging.
+The Staging project stays in Testing mode. Publishing it changes nothing about who can sign in: the Staging Allowlist decides that.
 
 ## 6. Copy Cognito's values into `frontend/.env.local`
 

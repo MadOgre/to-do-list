@@ -85,7 +85,7 @@ test.describe("Continue with Google", () => {
   // Each test starts with no stored User. A test of a signed-in person signs in through "Continue with Google" first.
   test.use({ signedIn: false });
 
-  test("sends the browser straight to Cognito's Google sign-in, with PKCE", async ({ page }) => {
+  test("sends the browser straight to Cognito's Google sign-in, with PKCE and Google's account chooser", async ({ page }) => {
     const authorizeRequest = page.waitForRequest(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`);
     await page.route(`${FAKE_COGNITO_DOMAIN}/oauth2/authorize?*`, async (route) => {
       await route.fulfill({ contentType: "text/html", body: "Cognito" });
@@ -97,6 +97,7 @@ test.describe("Continue with Google", () => {
     const authorizeUrl = new URL((await authorizeRequest).url());
     expect(`${authorizeUrl.origin}${authorizeUrl.pathname}`).toBe("https://auth.e2e.invalid/oauth2/authorize");
     expect(authorizeUrl.searchParams.get("identity_provider")).toBe("Google");
+    expect(authorizeUrl.searchParams.get("prompt")).toBe("select_account");
     expect(authorizeUrl.searchParams.get("response_type")).toBe("code");
     expect(authorizeUrl.searchParams.get("code_challenge")).toBeTruthy();
     expect(authorizeUrl.searchParams.get("code_challenge_method")).toBe("S256");

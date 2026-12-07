@@ -2,14 +2,14 @@
 
 A routing map for the Terraform code. Each folder below is a separate configuration with its own state, planned and applied on its own. For a one-line note on each file, read the `infra/` part of `docs/structure.md`.
 
-`infra/` is also the workspace package `@to-do-list/infra`, which runs the two CloudFront Functions' tests and the email forwarder's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
+`infra/` is also the workspace package `@to-do-list/infra`, which runs the two CloudFront Functions' tests, the email forwarder's test and the Staging Allowlist function's test (`pnpm --filter @to-do-list/infra test`). The package also holds the deploy decision module in `deploy-decision/`: what a deploy run deploys, decided before AWS. The Staging deploy workflow runs `deploy-decision/decide-staging-deploy.ts` with Node, and the Promote workflow runs `deploy-decision/decide-promote.ts`.
 
 | Folder | Holds | State |
 | --- | --- | --- |
 | `bootstrap/` | The S3 bucket for the other configurations' state | Local file, gitignored |
 | `account/` | The monthly cost budget and its email alerts, and the AWS login of the deploy workflows: the OIDC identity provider for GitHub, and the deploy roles `github-deploy-staging` and `github-deploy-production`, which share one policy; and the email forwarder for `admin@todos.msemko.com`. Applied from the laptop only (ADR 0011) | S3, `account/terraform.tfstate` |
 | `modules/app/` | Every AWS resource of the app, for one environment | (a module, no state) |
-| `envs/staging/` | The staging environment: uses `modules/app` once, with the `noindex` header on and the sign-in from `localhost:9000` allowed, and sets the tags | S3, `envs/staging/terraform.tfstate` |
+| `envs/staging/` | The staging environment: uses `modules/app` once, with the `noindex` header on, the sign-in from `localhost:9000` allowed and the Staging Allowlist on, and sets the tags | S3, `envs/staging/terraform.tfstate` |
 | `envs/prod/` | Production: uses `modules/app` once, with no `noindex` header, the table's deletion protection and point-in-time recovery on, and the user pool's deletion protection on, and sets the tags | S3, `envs/prod/terraform.tfstate` |
 
 ## Where to find, in `account/`: the email forwarder
@@ -61,6 +61,10 @@ SES receives the mail for `todos.msemko.com`. The one receipt rule stores each m
 | The Google client secret, read from Parameter Store (`/tdl-<environment>/google-client-secret`) | `data.aws_ssm_parameter.google_client_secret` in `cognito.tf` |
 | The app client: callback and sign-out URLs, token lifetimes, revocation | `aws_cognito_user_pool_client.web` in `cognito.tf`; the `localhost:9000` URLs from `variable "localhost_sign_in_enabled"` |
 | Cognito's own domain `auth.<domain>`, its certificate and its records | `aws_cognito_user_pool_domain.auth`, `aws_acm_certificate.auth`, `aws_route53_record.auth_certificate_validation`, `aws_route53_record.auth` in `cognito.tf` |
+| Managed login, which passes `prompt=select_account` on to Google, and its default branding | `managed_login_version` in `aws_cognito_user_pool_domain.auth`, `aws_cognito_managed_login_branding.web` in `cognito.tf` |
+| The Staging Allowlist on or off (on in Staging only) | `variable "sign_in_allowlist_enabled"` in `variables.tf`, set in `envs/staging/main.tf`; the trigger in `lambda_config` of `aws_cognito_user_pool.users` in `cognito.tf` |
+| The Staging Allowlist function, its role (reads only `/tdl-<environment>/sign-in-allowlist`), its log group and Cognito's permission to start it | `sign-in-allowlist.tf` |
+| The Staging Allowlist function's code | `sign-in-allowlist/allowlist.mjs`, its entry point `sign-in-allowlist/index.mjs`; its test is `tests/sign-in-allowlist.test.ts` |
 | Cognito's settings for the React front end | the outputs `cognito_domain` and `cognito_client_id` in `outputs.tf` |
 
 - `pnpm deploy:staging` (repo root) builds every package, runs `terraform apply` in `envs/staging/`, then runs `bin/build-frontend.sh staging`, which builds the React front end again with Cognito's settings from the outputs, then `bin/upload-frontend.sh staging`, which writes `version.json` into `frontend/dist/`, uploads `frontend/dist/` to the site bucket and invalidates the distribution. `pnpm deploy:prod` runs the same steps in `envs/prod/`. See `docs/local-development.md`.
