@@ -1,7 +1,13 @@
 # The site: a private bucket with the built frontend, and one CloudFront distribution in front of it. A CloudFront
-# Function on every request sends page paths to index.html. When noindex_enabled is on, a second CloudFront Function on
-# every response with a status below 400 adds x-robots-tag: noindex. CloudFront doesn't run it on 400 or higher.
-# pnpm deploy:staging uploads the frontend with bin/upload-frontend.sh, not with Terraform.
+# Function on every request sends page paths to index.html. When noindex_enabled is on, a second one adds
+# x-robots-tag: noindex (ADR 0013). pnpm deploy:staging uploads the frontend with bin/upload-frontend.sh, not with
+# Terraform.
+
+locals {
+  # The CloudFront origins' names. A cache behavior names its origin with the same value.
+  site_origin_id = "site-bucket"
+  api_origin_id  = "api"
+}
 
 # AWS adds a random suffix after the prefix, because bucket names are global across every AWS account.
 resource "aws_s3_bucket" "site" {
@@ -90,7 +96,7 @@ resource "aws_cloudfront_distribution" "site" {
   aliases             = local.has_domain ? [var.domain.name] : []
 
   origin {
-    origin_id                = "site-bucket"
+    origin_id                = local.site_origin_id
     domain_name              = aws_s3_bucket.site.bucket_regional_domain_name
     origin_access_control_id = aws_cloudfront_origin_access_control.site.id
   }
@@ -98,7 +104,7 @@ resource "aws_cloudfront_distribution" "site" {
   # The API's own domain, without the https:// of api_endpoint. The origin has no path, because the API uses the
   # $default stage.
   origin {
-    origin_id   = "api"
+    origin_id   = local.api_origin_id
     domain_name = replace(aws_apigatewayv2_api.api.api_endpoint, "https://", "")
 
     custom_origin_config {
@@ -110,7 +116,7 @@ resource "aws_cloudfront_distribution" "site" {
   }
 
   default_cache_behavior {
-    target_origin_id       = "site-bucket"
+    target_origin_id       = local.site_origin_id
     allowed_methods        = ["GET", "HEAD"]
     cached_methods         = ["GET", "HEAD"]
     cache_policy_id        = data.aws_cloudfront_cache_policy.caching_optimized.id
@@ -134,7 +140,7 @@ resource "aws_cloudfront_distribution" "site" {
   # and, on Staging, the viewer response function adds the noindex header to the API's responses with a status below 400.
   ordered_cache_behavior {
     path_pattern             = "/api/*"
-    target_origin_id         = "api"
+    target_origin_id         = local.api_origin_id
     allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods           = ["GET", "HEAD"]
     cache_policy_id          = data.aws_cloudfront_cache_policy.caching_disabled.id

@@ -5,11 +5,6 @@ Found: 05-tests-for-the-theme @ c382f3a
 Axis: spec
 Why deferred: the port check stops a second `pnpm test:e2e`, but Playwright may empty `e2e/test-results/` first, which deleted the running suite's trace files once. It needs the developer to start two runs at once, and it loses only failure files.
 
-## The CloudFront origin ids are repeated literals
-Found: 04-api-through-cloudfront @ 35c2171
-Axis: standards
-Why deferred: the origin ids `"site-bucket"` and `"api"` each appear twice in `infra/modules/app/site.tf`; the pattern follows the existing code, and no behavior depends on it.
-
 ## A git tag that contains `"` makes `/version.json` invalid JSON
 Found: prod-environment, branch review @ c247ab9
 Axis: spec
@@ -29,11 +24,6 @@ Why deferred: "links back to the to-do screen" timed out after 30 seconds, while
 Found: 09-cognito-and-the-jwt-authorizer-in-aws @ 966bd05
 Axis: spec
 Why deferred: rule 6's manual check needs the to-do screen open for 65 minutes, then a new Todo that saves with no sign-in. The developer chose to assume that the renewal works, and to check it at a later chance. The e2e tests cover the renewal only with a fake token.
-
-## Long reasoning comments in Terraform files restate the ADRs
-Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29
-Axis: standards
-Why deferred: `waf.tf` follows the existing style of `cognito.tf` and `site.tf`. A cleanup should cover every Terraform file at once.
 
 ## Follow-up feature: turn CloudFront off automatically when the budget alert fires
 Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29; planned by the developer, 2026-12-06

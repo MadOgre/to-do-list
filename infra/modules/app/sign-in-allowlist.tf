@@ -1,7 +1,6 @@
-# The Staging Allowlist: a Lambda function on the user pool's pre token generation trigger, which refuses the sign-in
-# of every Google account whose email address isn't on the list. Google's Testing mode doesn't keep strangers out of an
-# app that asks only for openid, email and profile (ADR 0013). Only Environments with sign_in_allowlist_enabled have
-# these resources; the user pool's lambda_config in cognito.tf connects the function.
+# The Staging Allowlist (ADR 0019): a Lambda function on the user pool's pre token generation trigger, which refuses the
+# sign-in of every Google account whose email address isn't on the list. Only Environments with
+# sign_in_allowlist_enabled have these resources. The user pool's lambda_config in cognito.tf connects the function.
 #
 # The developer fills in the list by hand, in Parameter Store (docs/sign-in-setup.md, step 2), so the addresses never
 # reach git. The function reads the parameter on each sign-in, so a change applies with no deploy. Terraform never reads
