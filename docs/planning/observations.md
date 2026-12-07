@@ -61,3 +61,12 @@ Why deferred: the developer decided to remove offline mode as its own follow-up 
 `pnpm dev:offline` serves a contributor without a Google account on the Staging test list (`docs/planning/google-login/decisions.md`). The developer works alone and has Staging access, so the mode has no user. Its sign-in also needs a console snippet. The e2e run doesn't need it: `e2e/playwright.config.ts` sets its own fake sign-in.
 
 The removal touches the `dev:offline` script in the root `package.json`, the `pnpm dev:offline` section of `docs/local-development.md`, the mentions in `docs/structure.md` and the code maps, and invariant 8 of `docs/planning/todos-table-module/SPEC.md` for later readers. The root dev dependency `cross-env` 10.1.0 serves only this script, so it goes too, after the developer's approval. `e2e/fake-cognito.ts` says that the script repeats its values. That comment changes.
+
+## pnpm invoke should start DynamoDB Local itself
+Found: 05-no-local-todos-table-and-seed-staging @ a000669, in the end-of-feature manual check (2026-12-06)
+Axis: spec
+Why deferred: the developer asked for it as a later improvement. todos-table-module didn't change how `pnpm invoke` reaches DynamoDB Local.
+
+`pnpm invoke` runs only with `DATABASE=local`, so it always needs DynamoDB Local on port 8000. It doesn't start DynamoDB Local, so it fails with `connect ECONNREFUSED 127.0.0.1:8000` unless `pnpm dev` already runs. The developer finds it odd that the invoke depends on the dev server.
+
+Reset Local Database (`api/dev/reset-local-db.ts`) already solves this. It starts DynamoDB Local when nothing answers on port 8000, and stops it at the end, also after a failure (invariant 6 of `docs/planning/todos-table-module/SPEC.md`). `pnpm invoke` could reuse that start-and-stop step. `docs/local-development.md` (the `pnpm invoke` paragraph) would then drop the need for `pnpm dev`.
