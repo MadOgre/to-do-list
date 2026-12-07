@@ -441,24 +441,26 @@ to-do-list/
 │   │                                             Todo
 │   ├── dev/                the tools that run only on your machine, never in Lambda
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
-│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, staging
-│   │   │                   or prod, with staging or prod warns when you're not logged in to AWS, and
-│   │   │                   with prod warns at each startup that it changes Production's real data
+│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, e2e,
+│   │   │                   staging or prod, with staging or prod warns when you're not logged in to AWS
+│   │   │                   (checked with the database part's client), and with prod warns at each
+│   │   │                   startup that it changes Production's real data
 │   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
 │   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
 │   │   │                   "Not logged in to AWS" message
 │   │   ├── dev-auth.ts     the dev server's token step: readToken reads the Authorization header's
 │   │   │                   token (sub and exp, no signature check) and returns its claims or the 401
 │   │   │                   {"message":"Unauthorized"}; devAuth checks DEV_AUTH, which allows only e2e
-│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local, staging or
-│   │   │                   prod, or throws "DATABASE must be local, staging or prod (see
-│   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
-│   │   │                   throws for invoke.ts unless DATABASE is local
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
 │   │   │                   stand-in Lambda context, as the Owner SEED_OWNER_ID names; stops unless DATABASE is local
+│   │   ├── invoke-database.ts  checkInvokeDatabase: throws "pnpm invoke runs only with DATABASE=local
+│   │   │                   (see .env.example)" for invoke.ts unless DATABASE is local
 │   │   ├── invoke-event.ts  withOwner: puts SEED_OWNER_ID into a sample event's claims as sub; throws "SEED_OWNER_ID
 │   │   │                   must be set in the root .env (see .env.example)" when it is missing or empty
 │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
+│   │   ├── server-database.ts  serverDatabase: the dev server's DATABASE check; returns local, e2e,
+│   │   │                   staging or prod through readDatabase, and throws "DATABASE must be local,
+│   │   │                   e2e, staging or prod (see .env.example)" for the deployed database too
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
 │   │   │                   in DynamoDB Local, creates it again and writes the Seed under SEED_OWNER_ID (stops before
 │   │   │                   anything changes when it is missing); never AWS,
@@ -489,9 +491,8 @@ to-do-list/
 │       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
 │       │   │                 token, a non-token, and a token with no sub or exp give the 401; DEV_AUTH=e2e acts as
 │       │   │                 e2e-user; any other DEV_AUTH value throws
-│       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
-│       │   │                 server, anything else throws; staging and prod need an AWS login;
-│       │   │                 pnpm invoke accepts only local
+│       │   ├── invoke-database.test.ts   pnpm invoke accepts only local; e2e, staging, prod and a
+│       │   │                 missing DATABASE throw
 │       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing
 │       │   │                 or empty one throws
 │       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
@@ -501,6 +502,8 @@ to-do-list/
 │       │   │                 Todos), and its confirmation step: only exactly yes continues, anything else prints
 │       │   │                 "Stopped. Nothing changed."; and the whole run: the owner check comes before the
 │       │   │                 warning, the yes and any table change
+│       │   ├── server-database.test.ts   the dev server's DATABASE check: local, e2e, staging and prod
+│       │   │                 pass; no DATABASE (the deployed database) and an unknown value throw
 │       │   ├── reset-local-db.test.ts   Reset Local Database: the Seed goes under SEED_OWNER_ID's owner; a
 │       │   │                 missing or empty one stops before the table changes
 │       │   ├── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner

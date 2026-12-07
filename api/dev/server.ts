@@ -1,23 +1,24 @@
 // The local dev server: runs the real router (src/router/router.ts, through src/index.ts) on your machine.
 // Express plays API Gateway's part: it matches routes.json's routes, builds the event
 // the function would get, and turns the function's result into an HTTP response.
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { randomUUID } from "node:crypto";
 
+import { databaseClient } from "../src/database/database.ts";
 import { handler } from "../src/index.ts";
 import { type HttpMethod, routes } from "../src/router/routes.ts";
 import { isCredentialsError } from "./aws-credentials-error.ts";
 import { devAuth, readToken, type TokenClaims } from "./dev-auth.ts";
-import { devDatabase, usesAws } from "./dev-database.ts";
 import { makeLocalContext } from "./local-context.ts";
+import { serverDatabase } from "./server-database.ts";
 
 // A fixed port, as Vite's 9000 and DynamoDB Local's 8000 are. Vite's proxy (frontend/vite.config.ts) names it too.
 const API_PORT = 3000;
 
-const DATABASE = devDatabase(process.env.DATABASE);
-const NEEDS_AWS_LOGIN = usesAws(DATABASE);
+const DATABASE = serverDatabase(process.env);
+// The same client settings as the todos routes' requests, so the sign-in check sees what the requests will see.
+const { client: DATABASE_CLIENT, needsAwsSignIn: NEEDS_AWS_LOGIN } = databaseClient(DATABASE);
 // DEV_AUTH=e2e makes every request act as e2e-user, with a token or with none. Only the e2e config sets it.
 const E2E_AUTH = devAuth(process.env.DEV_AUTH);
 
@@ -33,7 +34,7 @@ const NOT_LOGGED_IN_MESSAGE =
 // This only loads them: no request goes to AWS.
 if (NEEDS_AWS_LOGIN) {
   try {
-    await new DynamoDBClient().config.credentials();
+    await DATABASE_CLIENT.config.credentials();
   } catch {
     console.error(NOT_LOGGED_IN_MESSAGE);
   }

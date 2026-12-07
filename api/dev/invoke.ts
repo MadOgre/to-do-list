@@ -4,7 +4,7 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { readFile } from "node:fs/promises";
 
 import type { handler as sourceHandler } from "../src/index.ts";
-import { checkInvokeDatabase } from "./dev-database.ts";
+import { checkInvokeDatabase } from "./invoke-database.ts";
 import { withOwner } from "./invoke-event.ts";
 import { makeLocalContext } from "./local-context.ts";
 
@@ -14,7 +14,7 @@ interface Bundle {
   handler: typeof sourceHandler;
 }
 
-checkInvokeDatabase(process.env.DATABASE);
+checkInvokeDatabase(process.env);
 
 const eventFile = process.argv[2];
 if (eventFile === undefined) {
