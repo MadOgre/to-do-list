@@ -76,7 +76,7 @@ To check the result, run this command. It prints the list:
 aws ssm get-parameter --name /tdl-staging/sign-in-allowlist --query Parameter.Value --output text
 ```
 
-A person who is no longer on the list can't sign in again, but stays signed in until the refresh token expires (30 days). To end that at once, delete the person's User from Staging's user pool.
+A person who is no longer on the list can't sign in again, but may stay signed in until the refresh token expires (30 days). To end the session at once, delete the person's User from Staging's user pool.
 
 ### Before the first deploy
 

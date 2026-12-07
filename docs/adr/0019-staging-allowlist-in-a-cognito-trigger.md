@@ -17,4 +17,4 @@ A Lambda function on Staging's user pool, on the pre token generation trigger, n
 - To share Staging, the developer adds the person's email address to the parameter. The Staging Google project stays in Testing mode, but its test list no longer decides who can sign in.
 - With no parameter, or an empty one, nobody can sign in to Staging.
 - A refused sign-in shows "Could not sign you in. Try again." on the Sign-in Page, and the function's log names the User.
-- The trigger runs on Cognito's own sign-in only. A User that existed before the check keeps a valid refresh token until it expires or the developer deletes the User.
+- AWS doesn't document whether the trigger also runs when a Google User's tokens renew. So a person removed from the list may stay signed in until the refresh token expires (30 days). To end the session at once, the developer deletes the person's User.
