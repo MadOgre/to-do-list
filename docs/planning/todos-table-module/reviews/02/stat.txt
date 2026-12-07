@@ -1,0 +1,13 @@
+ api/CLAUDE.md                                      |  6 +--
+ api/dev/dev-database.ts                            | 21 --------
+ api/dev/invoke-database.ts                         |  7 +++
+ api/dev/invoke.ts                                  |  4 +-
+ api/dev/server-database.ts                         | 11 ++++
+ api/dev/server.ts                                  | 11 ++--
+ api/tests/database/dev-database.test.ts            | 61 ----------------------
+ api/tests/database/invoke-database.test.ts         | 25 +++++++++
+ api/tests/database/server-database.test.ts         | 29 ++++++++++
+ docs/local-development.md                          |  4 +-
+ .../tickets/02-dev-server-and-invoke.md            | 20 ++++---
+ docs/structure.md                                  | 23 ++++----
+ 12 files changed, 110 insertions(+), 112 deletions(-)

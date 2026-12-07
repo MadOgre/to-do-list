@@ -27,10 +27,10 @@ export default defineConfig({
     // the e2e table, then pnpm dev starts the frontend, the API and DynamoDB Local.
     command: "node e2e/check-ports-free.ts && pnpm db:reset && pnpm dev",
     cwd: "..",
-    // A shell variable wins over the root .env: the run uses its own local table, never the developer's or AWS's.
+    // A shell variable wins over the root .env: DATABASE=e2e gives the run its own table in DynamoDB Local,
+    // tdl-e2e-todos, never the developer's or AWS's. The reset and the API both take the table from DATABASE.
     env: {
-      TODOS_TABLE: "tdl-e2e-todos",
-      DATABASE: "local",
+      DATABASE: "e2e",
       // Every request acts as e2e-user, with no token: the dev server skips the token check (api/dev/dev-auth.ts).
       DEV_AUTH: "e2e",
       // The reset writes the Demo Todos under this Owner, the one that DEV_AUTH=e2e acts as. CI has no root .env.

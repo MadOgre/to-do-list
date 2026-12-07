@@ -1,0 +1,7 @@
+api/CLAUDE.md
+api/src/database/database.ts
+api/src/resources/todos/todos-table.ts
+api/tests/database/database.test.ts
+api/tests/resources/todos/todos-table.test.ts
+docs/planning/todos-table-module/tickets/01-the-module.md
+docs/structure.md

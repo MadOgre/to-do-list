@@ -1,0 +1,14 @@
+ .github/workflows/pr-checks.yml                    |  2 +-
+ api/CLAUDE.md                                      |  7 ++-
+ api/dev/reset-local-db.ts                          | 44 +++++++++++------
+ api/src/database/todos-table-name.ts               | 16 ------
+ api/src/resources/todos/todos-repository.ts        | 22 ++++-----
+ api/tests/database/reset-local-db.test.ts          | 57 +++++++++++++++++++++-
+ api/tests/database/todos-table-name.test.ts        | 37 --------------
+ docs/adr/0003-e2e-tests-against-the-real-api.md    |  2 +
+ docs/local-development.md                          |  4 +-
+ .../tickets/03-e2e-run-repository-and-reset.md     | 35 ++++++++-----
+ docs/structure.md                                  | 44 ++++++++---------
+ e2e/CLAUDE.md                                      |  2 +-
+ e2e/playwright.config.ts                           |  6 +--
+ 13 files changed, 149 insertions(+), 129 deletions(-)

@@ -5,7 +5,7 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
 import { makeEvent } from "../../../fixtures/events.ts";
 
 // Replaces the repository for every test in this file. The route handler gets these exports in place of the real
-// ones, so no test talks to DynamoDB, and the real file's TODOS_TABLE check never runs.
+// ones, so no test talks to DynamoDB, and the real file's table lookup never runs.
 vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
   createTodo: vi.fn(),
 }));

@@ -1,0 +1,1 @@
+8aa3d96 Take Seed Staging's table from the module, and drop TODOS_TABLE from .env.example, the old client settings file and the local docs

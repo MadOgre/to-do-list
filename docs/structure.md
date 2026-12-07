@@ -131,6 +131,8 @@ to-do-list/
 │   │   ├── 0001-mantine-components-with-scss-modules.md   Mantine provides the UI components, and
 │   │                                                       custom styles stay in SCSS modules, using
 │   │                                                       Mantine's Sass helpers
+│   │   ├── 0002-dynamodb-local-for-local-work.md   local work uses DynamoDB Local, not Docker and
+│   │   │                                           not the AWS dev table
 │   │   ├── 0003-e2e-tests-against-the-real-api.md   the e2e tests drive the real frontend, API and
 │   │                                                DynamoDB Local, in their own table, tdl-e2e-todos
 │   │   ├── 0004-staging-password-in-cloudfront-keyvaluestore.md   a CloudFront Function checks the
@@ -147,8 +149,29 @@ to-do-list/
 │   │   │                                                               in infra/envs/ with its own state
 │   │   ├── 0008-database-chooses-the-aws-table.md   for AWS, DATABASE chooses the table, and the local
 │   │   │                                            tools can reach Production
-│   │   └── 0009-public-version-json.md   each deploy writes a public /version.json with the git
-│   │                                     describe value
+│   │   ├── 0009-public-version-json.md   each deploy writes a public /version.json with the git
+│   │   │                                 describe value
+│   │   ├── 0010-promote-button-rebuilds-stagings-commit.md   a Promote button deploys Production by
+│   │   │                                                     building again the commit that Staging
+│   │   │                                                     runs; Production Tags are a record
+│   │   ├── 0011-ci-signs-in-to-aws-through-oidc-roles.md   CI signs in to AWS through OIDC roles in
+│   │   │                                                   infra/account/, with no AWS key in GitHub
+│   │   ├── 0012-master-ruleset-with-no-bypass.md   the ruleset on master requires a PR and the PR
+│   │   │                                           Checks, has no bypass, and lives in the repo
+│   │   │                                           as JSON
+│   │   ├── 0013-staging-protected-by-the-sign-in.md   Staging is protected by the sign-in, not by a
+│   │   │                                              password; replaces ADR 0004
+│   │   ├── 0014-api-gateway-checks-every-token.md   API Gateway's JWT authorizer checks every
+│   │   │                                            token; Lambda has no token code
+│   │   ├── 0015-cognito-sub-is-the-owner.md   the Cognito sub is each Todo's Owner
+│   │   ├── 0016-cloudfront-free-flat-rate-plan.md   both distributions on CloudFront's Free
+│   │   │                                            flat-rate plan; superseded by ADR 0017
+│   │   ├── 0017-cloudfront-pay-as-you-go-with-a-budget-alert.md   CloudFront stays pay-as-you-go,
+│   │   │                                                          and the monthly budget alert is
+│   │   │                                                          the only cost guard
+│   │   └── 0018-local-table-names-are-constants.md   the local table names are constants, and
+│   │                                                 DATABASE=e2e chooses the e2e table; only the
+│   │                                                 deployed Lambda reads TODOS_TABLE
 │   ├── agents/
 │   │   ├── domain.md       tells AI coding agents to read GLOSSARY.md and the ADRs before exploring,
 │   │   │                   and to use the glossary's terms
@@ -158,6 +181,9 @@ to-do-list/
 │   │   ├── triage-labels.md   maps the agent skills' triage roles to the issue files' status labels
 │   │   └── verification.md    what to check before a commit (lint and type checks on the committed
 │   │                          files) and before a PR (pnpm verify and pnpm check:dev-start)
+│   ├── architecture-review/   one report per architecture review, and the progress record of all of them
+│   │   ├── architecture-review-2026-12-04.html   six candidates for deeper modules, with their ratings
+│   │   └── progress.md     the status of each candidate, which feature works on it, and a dated log
 │   ├── code-audit/         one file per audit of the whole repo: code-audit-<date>.md
 │   │   └── code-audit-2026-11-24.md   46 issues found: 33 fixed, 13 closed after discussion, and
 │   │                                  none left unfixed. A summary on top, then the working record
@@ -365,14 +391,13 @@ to-do-list/
 │   │   │   ├── handler-registry.ts   re-exports every route handler, under the name routes.json uses
 │   │   │   └── logger.ts             the one Powertools Logger the whole function writes with
 │   │   ├── database/
-│   │   │   ├── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
-│   │   │   │                         DATABASE value; DynamoDB Local on port 8000, with fake
-│   │   │   │                         credentials, for local, the real DynamoDB in us-east-1 for
-│   │   │   │                         staging and prod, and the SDK's defaults otherwise
-│   │   │   └── todos-table-name.ts   todosTableName: the todos table for DATABASE and TODOS_TABLE;
-│   │   │                             tdl-staging-todos for staging and tdl-prod-todos for prod, whatever
-│   │   │                             TODOS_TABLE says; otherwise TODOS_TABLE, or throws "TODOS_TABLE
-│   │   │                             environment variable must be set"
+│   │   │   └── database.ts       the database part, which names no Resource: readDatabase reads DATABASE
+│   │   │                         and returns local, e2e, staging or prod, deployed when DATABASE is
+│   │   │                         absent, or throws "DATABASE must be local, e2e, staging or prod (see
+│   │   │                         .env.example)"; databaseClient gives a new DynamoDBClient and whether
+│   │   │                         an AWS sign-in is needed: DynamoDB Local on port 8000, with fake
+│   │   │                         credentials, for local and e2e, us-east-1 and a sign-in for staging
+│   │   │                         and prod, the SDK's defaults for deployed
 │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
 │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
 │   │   │   │                         route handler returns)
@@ -388,8 +413,12 @@ to-do-list/
 │   │       └── todos/
 │   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
 │   │           │                         creates, lists, changes and deletes one Owner's Todos; the table
-│   │           │                         name comes from todosTableName, and the client's settings from
-│   │           │                         DATABASE
+│   │           │                         name and the client come from todosTable, for the database
+│   │           │                         that readDatabase reads, at import time
+│   │           ├── todos-table.ts        todosTable: the todos table's name, client and sign-in need for a
+│   │           │                         database; tdl-dev-todos for local, tdl-<database>-todos for the
+│   │           │                         others, and TODOS_TABLE for deployed, where a missing or empty
+│   │           │                         one throws the DATABASE message
 │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
 │   │           └── route-handlers/       one file per route
 │   │               ├── list-todos.ts             GET /api/todos: the Owner's Todos, newest first
@@ -404,29 +433,33 @@ to-do-list/
 │   │                                             Todo
 │   ├── dev/                the tools that run only on your machine, never in Lambda
 │   │   ├── server.ts       the local dev server: an Express app that plays API Gateway's part, calls
-│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, staging
-│   │   │                   or prod, with staging or prod warns when you're not logged in to AWS, and
-│   │   │                   with prod warns at each startup that it changes Production's real data
+│   │   │                   the router in src/router/router.ts, stops unless DATABASE is local, e2e,
+│   │   │                   staging or prod, with staging or prod warns when you're not logged in to AWS
+│   │   │                   (checked with the database part's client), and with prod warns at each
+│   │   │                   startup that it changes Production's real data
 │   │   ├── aws-credentials-error.ts  isCredentialsError: true for the AWS errors that say the login is
 │   │   │                   missing or rejected; server.ts and seed-staging.ts use it to print their
 │   │   │                   "Not logged in to AWS" message
 │   │   ├── dev-auth.ts     the dev server's token step: readToken reads the Authorization header's
 │   │   │                   token (sub and exp, no signature check) and returns its claims or the 401
 │   │   │                   {"message":"Unauthorized"}; devAuth checks DEV_AUTH, which allows only e2e
-│   │   ├── dev-database.ts  devDatabase: checks DATABASE for server.ts; returns local, staging or
-│   │   │                   prod, or throws "DATABASE must be local, staging or prod (see
-│   │   │                   .env.example)"; usesAws: true for staging and prod; checkInvokeDatabase:
-│   │   │                   throws for invoke.ts unless DATABASE is local
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
 │   │   │                   stand-in Lambda context, as the Owner SEED_OWNER_ID names; stops unless DATABASE is local
+│   │   ├── invoke-database.ts  checkInvokeDatabase: throws "pnpm invoke runs only with DATABASE=local
+│   │   │                   (see .env.example)" for invoke.ts unless DATABASE is local
 │   │   ├── invoke-event.ts  withOwner: puts SEED_OWNER_ID into a sample event's claims as sub; throws "SEED_OWNER_ID
 │   │   │                   must be set in the root .env (see .env.example)" when it is missing or empty
 │   │   ├── local-context.ts  the stand-in Lambda context that server.ts and invoke.ts pass
+│   │   ├── server-database.ts  serverDatabase: the dev server's DATABASE check; returns local, e2e,
+│   │   │                   staging or prod through readDatabase, and throws "DATABASE must be local,
+│   │   │                   e2e, staging or prod (see .env.example)" for the deployed database too
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
-│   │   │                   in DynamoDB Local, creates it again and writes the Seed under SEED_OWNER_ID (stops before
-│   │   │                   anything changes when it is missing); never AWS,
-│   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
-│   │   │                   isn't running; exports resetTodosTable, which a test runs with fake clients
+│   │   │                   that DATABASE chooses (tdl-e2e-todos for e2e, tdl-dev-todos for local,
+│   │   │                   staging and prod) in DynamoDB Local, creates it again and writes the Seed
+│   │   │                   under SEED_OWNER_ID; a missing SEED_OWNER_ID, then a missing or unknown
+│   │   │                   DATABASE, stops it before DynamoDB Local starts; never AWS; starts and
+│   │   │                   stops DynamoDB Local if it isn't running; exports resetTable and
+│   │   │                   resetTodosTable, which a test runs with fake clients
 │   │   ├── seed-staging.ts  Seed Staging (pnpm seed:staging): checks the AWS login and the table
 │   │   │                   tdl-staging-todos, asks for exactly yes, then deletes the Todos of SEED_OWNER_ID
 │   │   │                   and "demo-owner" and writes the Seed under SEED_OWNER_ID; exports seedStaging (with injected clients and input), the warning, the delete and the confirmation step,
@@ -446,34 +479,37 @@ to-do-list/
 │       ├── fixtures/
 │       │   └── events.ts   makeEvent: a whole API Gateway event, with the token's sub claim, from the parts a route handler reads
 │       ├── database/
+│       │   ├── database.test.ts   readDatabase refuses an old, a wrongly cased and an empty DATABASE
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
 │       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
 │       │   │                 token, a non-token, and a token with no sub or exp give the 401; DEV_AUTH=e2e acts as
 │       │   │                 e2e-user; any other DEV_AUTH value throws
-│       │   ├── dev-database.test.ts   the DATABASE checks: local, staging and prod pass for the dev
-│       │   │                 server, anything else throws; staging and prod need an AWS login;
-│       │   │                 pnpm invoke accepts only local
+│       │   ├── invoke-database.test.ts   pnpm invoke accepts only local; e2e, staging, prod and a
+│       │   │                 missing DATABASE throw
 │       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing
 │       │   │                 or empty one throws
-│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
-│       │   │                 DATABASE
 │       │   ├── seed-owner.test.ts   the Seed's Owner: SEED_OWNER_ID, and its error when missing or empty
 │       │   ├── seed-staging.test.ts   Seed Staging's warning, its delete (only SEED_OWNER_ID's and demo-owner's
 │       │   │                 Todos), and its confirmation step: only exactly yes continues, anything else prints
 │       │   │                 "Stopped. Nothing changed."; and the whole run: the owner check comes before the
 │       │   │                 warning, the yes and any table change
+│       │   ├── server-database.test.ts   the dev server's DATABASE check: local, e2e, staging and prod
+│       │   │                 pass; no DATABASE (the deployed database) and an unknown value throw
 │       │   ├── reset-local-db.test.ts   Reset Local Database: the Seed goes under SEED_OWNER_ID's owner; a
-│       │   │                 missing or empty one stops before the table changes
-│       │   ├── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner
-│       │   └── todos-table-name.test.ts   the todos table: fixed for staging and prod, whatever
-│       │                     TODOS_TABLE says; TODOS_TABLE, and its error when missing, for local and
-│       │                     no DATABASE
+│       │   │                 missing or empty one stops before the table changes; the table for
+│       │   │                 local, e2e and staging; a missing DATABASE stops it, also with a
+│       │   │                 TODOS_TABLE; a missing SEED_OWNER_ID is reported before a missing DATABASE
+│       │   └── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner
 │       ├── router/
 │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
 │       └── resources/
 │           └── todos/
 │               ├── todo-id.test.ts   isValidTodoId: the IDs it accepts and refuses
+│               ├── todos-table.test.ts   the todos table for each environment: the name, the endpoint,
+│               │                     the region and the sign-in need for local, e2e, staging, prod
+│               │                     and deployed; a leftover TODOS_TABLE is ignored; a missing or
+│               │                     empty TODOS_TABLE for deployed throws the DATABASE message
 │               └── route-handlers/   one <name>.test.ts per route handler, with the repository
 │                                     replaced by vi.mock
 │
@@ -505,8 +541,8 @@ to-do-list/
 │   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
 │   │                          test (and a video with --video), the list reporter (in CI also the
 │   │                          github and html reporters), and the
-│   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
-│   │                          tdl-e2e-todos, with DEV_AUTH=e2e and the fake Cognito values, which
+│   │                          webServer: the port check, then pnpm db:reset && pnpm dev with
+│   │                          DATABASE=e2e (tdl-e2e-todos), DEV_AUTH=e2e and the fake Cognito values, which
 │   │                          fails at once if pnpm dev already runs
 │   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
 │   │                       playwright test with the other arguments

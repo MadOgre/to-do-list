@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Architecture review for to-do-list</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+</script>
+<style>
+  .seam { border-style: dashed; }
+  .deep { background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; }
+  .lbl { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; }
+  .diagram { min-height: 300px; }
+</style>
+</head>
+<body class="bg-stone-50 text-slate-900 font-sans">
+<main class="max-w-6xl mx-auto px-6 py-12 space-y-12">
+
+<header class="space-y-3">
+  <h1 class="font-serif text-4xl">to-do-list: deepening opportunities</h1>
+  <p class="text-slate-500 text-sm">2026-12-04 · branch <code>fix/comment-rules</code> · hot spots from the last 60 commits: Sign In, the table choice, the deploy decision</p>
+  <div class="flex flex-wrap gap-4 text-xs text-slate-600">
+    <span class="flex items-center gap-1"><span class="inline-block w-5 h-3 border border-slate-500 bg-white"></span> module</span>
+    <span class="flex items-center gap-1"><span class="inline-block w-5 h-0 border-t-2 border-dashed border-slate-500"></span> seam</span>
+    <span class="flex items-center gap-1"><span class="inline-block w-5 h-0 border-t-2 border-red-600"></span> leak</span>
+    <span class="flex items-center gap-1"><span class="inline-block w-5 h-3 deep"></span> deep module</span>
+  </div>
+</header>
+
+<section id="candidates" class="space-y-10">
+
+<!-- 1 -->
+<article id="c1" class="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
+  <h2 class="font-serif text-2xl">1. One todos table module for every caller</h2>
+  <div class="flex gap-2 text-xs">
+    <span class="px-2 py-1 rounded bg-emerald-100 text-emerald-800 font-semibold">Strong</span>
+    <span class="px-2 py-1 rounded bg-slate-100 text-slate-700">local-substitutable</span>
+  </div>
+  <pre class="font-mono text-sm text-slate-600 bg-slate-50 rounded p-3">api/src/database/todos-table-name.ts
+api/src/database/dynamodb-client-config.ts
+api/dev/dev-database.ts
+api/src/resources/todos/todos-repository.ts:20-29
+api/dev/reset-local-db.ts:123-130
+api/dev/seed-staging.ts:15,21,24,111
+docs/adding-and-removing-resources.md:61-66</pre>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-2">Before: the "staging | prod | local" rule in three modules, read by six callers</div>
+      <pre class="mermaid">
+flowchart LR
+  env[(process.env<br/>DATABASE, TODOS_TABLE)]
+  R[Repository] --> N[todosTableName]
+  R --> C[dynamoDbClientConfig]
+  S[server.ts] --> D[devDatabase / usesAws]
+  RL[reset-local-db] --> C
+  RL -.own TODOS_TABLE read.-> env
+  SS[seed-staging] -.hard-coded tdl-staging-todos.-> X[(staging table)]
+  T[resource template] -.skips both.-> env
+  R --> env
+  S --> env
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class RL,SS,T leak
+      </pre>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-2">After: callers ask one module for the todos table</div>
+      <pre class="mermaid">
+flowchart LR
+  R[Repository] --> M
+  S[server.ts] --> M
+  RL[Reset Local Database] --> M
+  SS[Seed Staging] --> M
+  M["todos table module<br/>(table name + client + needs AWS sign-in)"]
+  M -.seam.-> L[(DynamoDB Local)]
+  M -.seam.-> A[(AWS table)]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a,stroke-width:3px;
+  class M deep
+      </pre>
+    </div>
+  </div>
+  <p><b>Problem:</b> the ADR 0008 rule (DATABASE picks the AWS table, TODOS_TABLE applies only to local) is spread over three small modules, and two callers copy it by hand.</p>
+  <p><b>Solution:</b> one module reads DATABASE and TODOS_TABLE once and gives each caller the table it needs, plus whether it needs an AWS sign-in.</p>
+  <ul class="list-disc pl-6 text-sm space-y-1">
+    <li>Locality: the ADR 0008 rule lives in one place</li>
+    <li>Seed Staging stops repeating the table name</li>
+    <li>The resource template copies a real interface</li>
+    <li>Two adapters make the seam real: DynamoDB Local and AWS</li>
+    <li>Enables candidate 4's integration tests</li>
+  </ul>
+</article>
+
+<!-- 2 -->
+<article id="c2" class="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
+  <h2 class="font-serif text-2xl">2. A deep Sign In status module on the frontend</h2>
+  <div class="flex gap-2 text-xs">
+    <span class="px-2 py-1 rounded bg-amber-100 text-amber-800 font-semibold">Worth exploring</span>
+    <span class="px-2 py-1 rounded bg-slate-100 text-slate-700">in-process</span>
+  </div>
+  <pre class="font-mono text-sm text-slate-600 bg-slate-50 rounded p-3">frontend/src/auth/session-end.ts · use-sign-in-status.ts · use-sign-out.ts · user-manager.ts
+frontend/src/query-client.ts:9,18-38           (the 401 rule)
+frontend/src/components/SignInRequired/SignInRequired.tsx:16-24
+frontend/src/pages/SignIn/SignIn.tsx:21-31
+frontend/src/pages/NotFound/NotFound.tsx:14-21 (uses useAuth(), not useSignInStatus)
+frontend/src/pages/SignInCallback/SignInCallback.tsx:12-39
+frontend/src/types/sign-in-page-state.ts</pre>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-3">Before: every Page combines 2-3 hooks itself (mass diagram)</div>
+      <div class="flex items-end gap-6 h-60">
+        <div class="flex flex-col items-center gap-1">
+          <div class="w-20 bg-red-200 border border-red-400" style="height:150px"></div>
+          <div class="w-20 bg-slate-300 border border-slate-400" style="height:70px"></div>
+          <div class="lbl text-slate-500 text-center">auth hooks</div>
+        </div>
+        <div class="text-xs text-slate-600 space-y-1">
+          <div><span class="inline-block w-3 h-3 bg-red-200 border border-red-400"></span> interface the Pages must learn:</div>
+          <ul class="list-disc pl-5">
+            <li>listeners run before removeUser</li>
+            <li>useSessionEnded sees only mounted ends</li>
+            <li>the SignInPageState shape (4 files)</li>
+            <li>useAuth() or useSignInStatus()?</li>
+            <li>401 = session end, in query-client</li>
+            <li>Cognito URLs in two files</li>
+          </ul>
+          <div class="pt-2"><span class="inline-block w-3 h-3 bg-slate-300 border border-slate-400"></span> implementation</div>
+        </div>
+      </div>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-3">After: Pages read one status</div>
+      <div class="flex items-end gap-6 h-60">
+        <div class="flex flex-col items-center gap-1">
+          <div class="w-20 bg-emerald-200 border border-emerald-500" style="height:30px"></div>
+          <div class="w-20 deep" style="height:190px"></div>
+          <div class="lbl text-slate-500 text-center">Sign In status</div>
+        </div>
+        <div class="text-xs text-slate-600 space-y-2">
+          <div>Interface: one status per Page, such as "signed in", "renewing", "Sign In needed (session ended)".</div>
+          <div>Hidden inside: renewal, the 401 rule, the session-end listeners, the navigation state, the Cognito URLs.</div>
+          <div class="text-slate-400">Seam: oidc-client-ts's UserManager, passed in, so a test can give a fake one.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <p><b>Problem:</b> "where does this person go, and with which message" is worked out again in each Page, and nothing below e2e tests it.</p>
+  <p><b>Solution:</b> one module owns the Sign In status, including the 401 rule, and Pages only read the result.</p>
+  <ul class="list-disc pl-6 text-sm space-y-1">
+    <li>Leverage: one status, four Pages</li>
+    <li>NotFound and SignIn can't disagree</li>
+    <li>First unit tests for Sign In</li>
+    <li>frontend/CLAUDE.md loses seven bullets</li>
+  </ul>
+  <div class="rounded border border-amber-300 bg-amber-50 p-3 text-sm">Risk: the current code handles StrictMode double runs and library ordering. Any new interface must keep that behavior. The e2e specs for renewal and Sign Out are the safety net.</div>
+</article>
+
+<!-- 3 -->
+<article id="c3" class="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
+  <h2 class="font-serif text-2xl">3. One local auth adapter, which refuses the e2e user with an AWS table</h2>
+  <div class="flex gap-2 text-xs">
+    <span class="px-2 py-1 rounded bg-emerald-100 text-emerald-800 font-semibold">Strong</span>
+    <span class="px-2 py-1 rounded bg-slate-100 text-slate-700">ports &amp; adapters</span>
+  </div>
+  <pre class="font-mono text-sm text-slate-600 bg-slate-50 rounded p-3">api/dev/dev-auth.ts:16,42-45
+api/dev/server.ts:19-22,146-148,162-166
+api/dev/invoke-event.ts:5-12 · api/tests/fixtures/events.ts:25   (claims built by hand)
+e2e/fixtures.ts:44-51 · e2e/playwright.config.ts:34-37
+package.json  "dev:offline"  (DEV_AUTH=e2e, no DATABASE)
+frontend/vitest.config.ts  (a third set of fake Cognito values)</pre>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-2">Before: two settings checked apart; "e2e-user" in 4 places</div>
+      <pre class="mermaid">
+flowchart TB
+  DA[DEV_AUTH] --> S[server.ts]
+  DB[DATABASE] --> S
+  S --> RT[readToken]
+  RT -->|e2e| U["sub: e2e-user"]
+  S -.no check of the pair.-> AWS[(staging / prod table)]
+  F[e2e/fixtures.ts] -.copies e2e-user<br/>+ oidc storage key.-> U
+  P[playwright.config] -.SEED_OWNER_ID=e2e-user.-> U
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class AWS,F,P leak
+      </pre>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-2">After: two adapters at one seam, chosen together with the table</div>
+      <pre class="mermaid">
+flowchart TB
+  S[server.ts] --> A
+  A["local authorizer<br/>(claims or 401)"]
+  A -.seam.-> J[token adapter:<br/>checks sub + exp]
+  A -.seam.-> E[e2e adapter:<br/>fixed Owner, local table only]
+  E --> O[e2e Owner, one export<br/>used by e2e + tests]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a,stroke-width:3px;
+  class A deep
+      </pre>
+    </div>
+  </div>
+  <p><b>Problem:</b> <code>DEV_AUTH=e2e</code> and <code>DATABASE=staging</code> together make every local request act as <code>e2e-user</code> on a real AWS table, and nothing stops the pair.</p>
+  <p><b>Solution:</b> one local authorizer module chooses the adapter, refuses the e2e adapter for an AWS table, and exports the e2e Owner and the claims builder that tests use.</p>
+  <ul class="list-disc pl-6 text-sm space-y-1">
+    <li>Closes the e2e-user on AWS hole</li>
+    <li>Locality: one e2e Owner definition</li>
+    <li>One claims builder for four callers</li>
+    <li>The interface is the test surface: the pair check</li>
+  </ul>
+  <div class="rounded border border-amber-300 bg-amber-50 p-3 text-sm">Keeps ADR 0014: the dev server still imitates API Gateway's JWT authorizer, and Lambda still has no token code.</div>
+</article>
+
+<!-- 4 -->
+<article id="c4" class="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
+  <h2 class="font-serif text-2xl">4. Test the Repository through its interface, against DynamoDB Local</h2>
+  <div class="flex gap-2 text-xs">
+    <span class="px-2 py-1 rounded bg-emerald-100 text-emerald-800 font-semibold">Strong</span>
+    <span class="px-2 py-1 rounded bg-slate-100 text-slate-700">local-substitutable</span>
+  </div>
+  <pre class="font-mono text-sm text-slate-600 bg-slate-50 rounded p-3">api/src/resources/todos/todos-repository.ts:20-29 (env read at import), 48-56, 79-115, 124-133
+api/tests/resources/todos/route-handlers/*.test.ts  (vi.mock the whole Repository)
+api/dev/reset-local-db.ts:101-114 · api/dev/seeds/write-todos-seed.ts:7-12 · infra/modules/app/dynamodb.tf</pre>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-3">Before: tests stop above the logic that holds the bugs</div>
+      <div class="space-y-2">
+        <div class="h-12 border-l-4 border-slate-400 bg-slate-50 px-3 flex items-center text-sm">Route Handler tests <span class="ml-auto lbl text-emerald-700">tested</span></div>
+        <div class="h-12 border-l-4 border-red-500 bg-red-50 px-3 flex items-center text-sm">vi.fn() Repository returns "not_found" <span class="ml-auto lbl text-red-700">assumed</span></div>
+        <div class="h-12 border-l-4 border-slate-300 bg-white px-3 flex items-center text-sm text-slate-500">Owner scoping · condition checks · 404 vs 409 <span class="ml-auto lbl text-red-700">untested</span></div>
+        <div class="h-12 border-l-4 border-slate-300 bg-white px-3 flex items-center text-sm text-slate-500">table keys, written 4 times <span class="ml-auto lbl text-red-700">drift</span></div>
+      </div>
+      <p class="text-xs text-slate-500 mt-3">e2e always runs as one Owner, so no test checks that one User can't see another's Todos.</p>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-3">After: the Repository takes its table; tests cross its interface</div>
+      <div class="space-y-2">
+        <div class="h-12 border-l-4 border-slate-400 bg-slate-50 px-3 flex items-center text-sm">Route Handler tests (unchanged)</div>
+        <div class="h-28 deep rounded px-3 flex flex-col justify-center text-sm">
+          <div class="font-semibold">Repository + table definition</div>
+          <div class="text-slate-300 text-xs">Owner scoping, conditional writes, 404 vs 409, newest-first order. One key definition, shared by Reset Local Database and the Seed.</div>
+        </div>
+        <div class="h-12 border border-dashed border-slate-400 px-3 flex items-center text-sm">seam: DynamoDB Local in tests · AWS in Lambda</div>
+      </div>
+    </div>
+  </div>
+  <p><b>Problem:</b> the Repository builds its table at import time from <code>process.env</code>, so tests can only mock it, and its real logic has no test below e2e.</p>
+  <p><b>Solution:</b> the Repository receives its table from candidate 1's module, and integration tests run it against DynamoDB Local with two Owners.</p>
+  <ul class="list-disc pl-6 text-sm space-y-1">
+    <li>Owner isolation gets a real test</li>
+    <li>404 vs 409 mapping tested directly</li>
+    <li>Locality: one table key definition</li>
+    <li>The Seed writes through the Entity</li>
+  </ul>
+  <div class="rounded border border-amber-300 bg-amber-50 p-3 text-sm">Fits ADR 0002 and ADR 0003: DynamoDB Local is already the local database and the e2e database.</div>
+</article>
+
+<!-- 5 -->
+<article id="c5" class="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
+  <h2 class="font-serif text-2xl">5. Move the Promote decision's GitHub reading into the tested core</h2>
+  <div class="flex gap-2 text-xs">
+    <span class="px-2 py-1 rounded bg-amber-100 text-amber-800 font-semibold">Worth exploring</span>
+    <span class="px-2 py-1 rounded bg-slate-100 text-slate-700">ports &amp; adapters</span>
+  </div>
+  <pre class="font-mono text-sm text-slate-600 bg-slate-50 rounded p-3">infra/deploy-decision/deploy-decision.ts        (pure, 532 lines of tests)
+infra/deploy-decision/decide-promote.ts:15,59-126,156   (untested)
+infra/deploy-decision/decide-staging-deploy.ts:5-11
+.github/workflows/promote.yml:69-71 · deploy-staging.yml:50-51</pre>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-2">Before: the risky choices sit in the untested shell</div>
+      <pre class="mermaid">
+flowchart LR
+  GH[(GitHub runs)] --> SH
+  GIT[(git tags)] --> SH
+  SH["decide-promote.ts<br/>run result mapping, step-name match,<br/>tag parsing, early stop"]
+  SH --> CORE[deploy-decision.ts<br/>tested]
+  Y[promote.yml choices] -.copied 3x.-> SH
+  Y -.-> CORE
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#991b1b;
+  class SH,Y leak
+      </pre>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-2">After: the shell only fetches; the core decides</div>
+      <pre class="mermaid">
+flowchart LR
+  GH[(GitHub runs)] --> F[fetch adapter]
+  GIT[(git tags)] --> F
+  F -.raw runs + raw tags.-> CORE
+  CORE["Promote decision<br/>maps run results, parses tags,<br/>owns the choice strings"]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a,stroke-width:3px;
+  class CORE deep
+      </pre>
+    </div>
+  </div>
+  <p><b>Problem:</b> the pure core is well tested, but a <code>timed_out</code> run, a renamed step or an annotated tag goes through untested code in the caller.</p>
+  <p><b>Solution:</b> the caller passes raw GitHub runs and raw tag lines, and the tested core does the mapping and the parsing.</p>
+  <ul class="list-disc pl-6 text-sm space-y-1">
+    <li>Tests reach the real risk</li>
+    <li>One copy of the choice strings</li>
+    <li>One readVariable, not two</li>
+  </ul>
+  <div class="rounded border border-amber-300 bg-amber-50 p-3 text-sm">Keeps ADR 0010: the Promote button and the Production Tags don't change.</div>
+</article>
+
+<!-- 6 -->
+<article id="c6" class="rounded-xl border border-slate-200 bg-white p-6 space-y-4 shadow-sm">
+  <h2 class="font-serif text-2xl">6. Test the router and the local API Gateway as one module</h2>
+  <div class="flex gap-2 text-xs">
+    <span class="px-2 py-1 rounded bg-slate-200 text-slate-700 font-semibold">Speculative</span>
+    <span class="px-2 py-1 rounded bg-slate-100 text-slate-700">in-process</span>
+  </div>
+  <pre class="font-mono text-sm text-slate-600 bg-slate-50 rounded p-3">api/routes.json · api/src/router/handler-registry.ts · router.ts:29-66 · routes.ts · logger.ts
+api/src/route-handler-tools/route-handler.ts · responses.ts · outcome-codes.ts · common/src/error-body.ts
+api/dev/server.ts:42-130,154-170</pre>
+  <div class="grid md:grid-cols-2 gap-4">
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-3">Before: one Outcome log line, five files, no test</div>
+      <div class="space-y-1">
+        <div class="h-9 border-l-4 border-slate-300 px-3 flex items-center text-sm">server.ts builds the event</div>
+        <div class="h-9 border-l-4 border-slate-300 px-3 flex items-center text-sm">router.ts dispatches, guesses resource_id</div>
+        <div class="h-9 border-l-4 border-slate-300 px-3 flex items-center text-sm">route-handler.ts: Result type</div>
+        <div class="h-9 border-l-4 border-slate-300 px-3 flex items-center text-sm">responses.ts + outcome-codes.ts</div>
+        <div class="h-9 border-l-4 border-slate-300 px-3 flex items-center text-sm">logger.ts (2 lines)</div>
+        <div class="h-9 border-l-4 border-red-400 bg-red-50 px-3 flex items-center text-sm">handler-registry: an unused handler goes unnoticed</div>
+      </div>
+    </div>
+    <div class="rounded-lg border border-slate-200 p-4 diagram">
+      <div class="lbl text-slate-500 mb-3">After: tests send a request in and read the response and the log line out</div>
+      <div class="deep rounded p-4 h-56 flex flex-col justify-center">
+        <div class="font-semibold">Router</div>
+        <div class="text-xs text-slate-300 mt-2">routes.json check, registry check both ways, dispatch, Outcome log line, error body</div>
+        <div class="text-xs text-slate-400 mt-4 border-t border-dashed border-slate-500 pt-2">seam: the event; adapters: API Gateway in AWS, server.ts locally</div>
+      </div>
+    </div>
+  </div>
+  <p><b>Problem:</b> the files that turn a Route Handler's result into a log line and a response have no test of their own, so a mismatched routeKey shows up only in e2e or after a deploy.</p>
+  <p><b>Solution:</b> keep the files, but test the router through its one interface (event in, response and log out), and check the registry against routes.json both ways.</p>
+  <ul class="list-disc pl-6 text-sm space-y-1">
+    <li>One test surface for five files</li>
+    <li>Unused handlers get caught</li>
+  </ul>
+</article>
+
+</section>
+
+<section class="rounded-xl border border-slate-200 bg-white p-6 space-y-2 text-sm">
+  <h2 class="font-serif text-xl">Ruled out</h2>
+  <ul class="list-disc pl-6 space-y-1 text-slate-700">
+    <li>Outcome codes in <code>common/src/error-body.ts</code> and <code>error-text.ts</code>: already a deep, tested contract across the seam.</li>
+    <li><code>readJsonBody</code>, the Route Handlers, Seed Staging's injected dependencies: deep enough and tested.</li>
+    <li>API Functions and API Hooks: thin by the glossary's design.</li>
+    <li><code>readOwnerId</code>: passes the deletion test; deleting it repeats a deep property path five times.</li>
+    <li>DynamoDB Local started in two ways (<code>dev:db</code> and <code>reset-local-db.ts</code>): real, but small. Fold it into candidate 1 if it comes up.</li>
+  </ul>
+</section>
+
+<section id="top-recommendation" class="rounded-2xl deep p-8 space-y-3">
+  <div class="lbl text-emerald-300">Top recommendation</div>
+  <h2 class="font-serif text-3xl"><a href="#c1" class="underline decoration-emerald-400">1. One todos table module for every caller</a></h2>
+  <p class="text-slate-200">It is the foundation for candidates 3 and 4: the e2e-on-AWS check needs one answer to "is this table in AWS?", and the Repository's integration tests need a table that they can pass in.</p>
+</section>
+
+</main>
+</body>
+</html>

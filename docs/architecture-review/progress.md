@@ -1,0 +1,24 @@
+# Architecture review: progress
+
+What has happened to each candidate of the architecture reviews in this folder, and how the work changes them. Each feature that comes from a candidate updates this file in its own commits.
+
+## Review of 2026-12-04
+
+The report is `architecture-review-2026-12-04.html`. `/mattpocock-skills:improve-codebase-architecture` produced it. The developer picked candidate 1 to start. The other candidates get a fresh look after candidate 1 ships.
+
+| # | Candidate | Rating | Status | Feature |
+| --- | --- | --- | --- | --- |
+| 1 | One todos table module for every caller | Strong | In progress | `docs/planning/todos-table-module/` |
+| 2 | A deep Sign In status module on the frontend | Worth exploring | Waiting for the fresh look | |
+| 3 | One local auth adapter, which refuses the e2e user with an AWS table | Strong | The risk is fixed; the adapter itself waits for the fresh look | |
+| 4 | Test the Repository through its interface, against DynamoDB Local | Strong | Waiting for candidate 1 | |
+| 5 | Move the Promote decision's GitHub reading into the tested core | Worth exploring | Waiting for the fresh look | |
+| 6 | Test the router and the local API Gateway as one module | Speculative | Waiting for the fresh look | |
+
+## Log
+
+### 2026-12-06
+
+- **Candidate 3:** PR #24 makes `pnpm dev:offline` set `DATABASE=local`, so the dev server can no longer act as `e2e-user` on an AWS table through that script. Only the risk is fixed: `api/dev/server.ts` still checks `DEV_AUTH` and `DATABASE` separately, and the one local auth adapter of the candidate doesn't exist.
+- **Candidate 1:** the feature `todos-table-module` starts. Its intent adds one change that the review didn't propose: the local table's name becomes a constant in code, and `TODOS_TABLE` leaves the root `.env`.
+- **Candidate 1:** the feature `todos-table-module` shipped. The database module and the todos table's name now live in one place for the Repository, the dev server, `pnpm invoke`, Reset Local Database, Seed Staging and the Resource template. `DATABASE` alone chooses the table, and the root `.env` and `.env.example` have no `TODOS_TABLE`. The old client settings file is gone.

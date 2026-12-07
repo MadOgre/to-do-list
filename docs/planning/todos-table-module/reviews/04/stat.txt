@@ -1,0 +1,3 @@
+ docs/adding-and-removing-resources.md              | 61 ++++++++++++++--------
+ .../tickets/04-resource-template.md                |  4 +-
+ 2 files changed, 41 insertions(+), 24 deletions(-)

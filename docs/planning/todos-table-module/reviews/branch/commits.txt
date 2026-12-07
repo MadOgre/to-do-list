@@ -1,0 +1,7 @@
+a000669 Take Seed Staging's table from the module, and drop TODOS_TABLE from .env.example, the old client settings file and the local docs
+c48ce59 Build the template's articles table name with the database part, and drop ARTICLES_TABLE from the local settings
+5b8f4cb Take the Repository's and the reset's table from the module, and run e2e with DATABASE=e2e
+4f50270 Check DATABASE in the dev server and pnpm invoke with the database module
+05d1383 Add the database module and the todos table name for each database
+015aac9 Add planning docs for todos-table-module
+db6e96c Add the intent for todos-table-module, and the 2026-12-04 architecture review with its progress record in docs/architecture-review/

@@ -1,0 +1,312 @@
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index 9ad58a9..9d225fd 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -11,6 +11,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ - `routes.json` is the one route list. `src/router/router.ts` and `src/router/routes.ts` check it at startup, and Terraform makes one API Gateway route from each entry.
+ - `src/router/handler-registry.ts` exports each route handler under the name that `routes.json` uses. The route handlers are in `src/resources/<resource>/route-handlers/`, one file per route, named after the route handler.
+ - Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local`, `staging` or `prod` (the check is `devDatabase` in `dev/dev-database.ts`). Before each Route Handler, it runs the token step in `dev/dev-auth.ts` (`readToken`): no valid token gives `401` `{"message":"Unauthorized"}`, and a valid one puts its claims in `event.requestContext.authorizer.jwt.claims`. `DEV_AUTH=e2e` (the e2e config only; `devAuth` checks it, and any other value stops the server) makes every request act as `e2e-user`. With `prod`, it warns at each startup that the todos routes change Production's real data.
++- `src/database/database.ts` is the new database part, which names no Resource. `readDatabase(env)` returns `local`, `e2e`, `staging`, `prod`, or `deployed` when `DATABASE` is absent, and throws `DATABASE must be local, e2e, staging or prod (see .env.example)` for any other value. `databaseClient(database)` gives a new `DynamoDBClient` and whether an AWS sign-in is needed. `src/resources/todos/todos-table.ts` (`todosTable(database, env)`) gives the todos table's name with them: `tdl-dev-todos` for `local`, `tdl-<database>-todos` for the others, and `TODOS_TABLE` for `deployed`. No caller uses the two files yet: the old files below still serve the Repository and the dev scripts.
+ - `src/database/dynamodb-client-config.ts` turns `DATABASE` into the DynamoDB client's settings: DynamoDB Local on port 8000 for `local`, the real DynamoDB in `us-east-1` for `staging` and `prod`, and the SDK's defaults for anything else, as in the deployed Lambda, which has no `DATABASE`.
+ - `src/database/todos-table-name.ts` chooses the todos table: `tdl-staging-todos` for `staging` and `tdl-prod-todos` for `prod`, whatever `TODOS_TABLE` says (ADR 0008), and `TODOS_TABLE` otherwise, as for `local` and the deployed Lambda.
+ - `pnpm build` writes `dist/index.mjs`. Terraform zips `dist/` and uploads it.
+diff --git a/api/src/database/database.ts b/api/src/database/database.ts
+new file mode 100644
+index 0000000..30f3d20
+--- /dev/null
++++ b/api/src/database/database.ts
+@@ -0,0 +1,46 @@
++import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
++
++// The set of tables that the API reads and writes. DATABASE names it on a developer's machine.
++// "deployed" is the Lambda's database: Terraform sets no DATABASE there, only each Resource's table name.
++export type Database = "local" | "e2e" | "staging" | "prod" | "deployed";
++
++export interface DatabaseClient {
++  client: DynamoDBClient;
++  needsAwsSignIn: boolean;
++}
++
++export const UNKNOWN_DATABASE_MESSAGE = "DATABASE must be local, e2e, staging or prod (see .env.example)";
++
++// DynamoDB Local's fixed address, where pnpm dev starts it (dev:db in api/package.json).
++const LOCAL_ENDPOINT = "http://localhost:8000";
++
++// Only an absent DATABASE means the deployed database. An empty one, the line DATABASE= in .env, is unknown.
++export const readDatabase = (env: NodeJS.ProcessEnv): Database => {
++  const { DATABASE } = env;
++  if (DATABASE === undefined) {
++    return "deployed";
++  }
++  if (DATABASE === "local" || DATABASE === "e2e" || DATABASE === "staging" || DATABASE === "prod") {
++    return DATABASE;
++  }
++  throw new Error(UNKNOWN_DATABASE_MESSAGE);
++};
++
++// local and e2e use DynamoDB Local, which accepts any credentials and region, so fake ones mean that no
++// AWS sign-in is needed. staging and prod name the region of the real DynamoDB in AWS, because a
++// developer's machine has no region of its own. The deployed Lambda gets its region and credentials from
++// its own environment, through the SDK's defaults.
++export const databaseClient = (database: Database): DatabaseClient => {
++  if (database === "local" || database === "e2e") {
++    const client = new DynamoDBClient({
++      endpoint: LOCAL_ENDPOINT,
++      region: "local",
++      credentials: { accessKeyId: "local", secretAccessKey: "local" },
++    });
++    return { client, needsAwsSignIn: false };
++  }
++  if (database === "staging" || database === "prod") {
++    return { client: new DynamoDBClient({ region: "us-east-1" }), needsAwsSignIn: true };
++  }
++  return { client: new DynamoDBClient(), needsAwsSignIn: false };
++};
+diff --git a/api/src/resources/todos/todos-table.ts b/api/src/resources/todos/todos-table.ts
+new file mode 100644
+index 0000000..c55d7b6
+--- /dev/null
++++ b/api/src/resources/todos/todos-table.ts
+@@ -0,0 +1,20 @@
++import { type Database, databaseClient, type DatabaseClient, UNKNOWN_DATABASE_MESSAGE } from "../../database/database.ts";
++
++export interface TodosTable extends DatabaseClient {
++  name: string;
++}
++
++// When DATABASE is set, it alone chooses the table (ADR 0008), so a TODOS_TABLE left over in an old .env
++// can't send a write to another table. Only the deployed Lambda reads TODOS_TABLE, which Terraform sets.
++// A missing TODOS_TABLE there gets the DATABASE message, because a developer who sees it has no DATABASE,
++// and .env.example has no TODOS_TABLE.
++export const todosTable = (database: Database, env: NodeJS.ProcessEnv): TodosTable => {
++  if (database === "deployed") {
++    if (!env.TODOS_TABLE) {
++      throw new Error(UNKNOWN_DATABASE_MESSAGE);
++    }
++    return { name: env.TODOS_TABLE, ...databaseClient(database) };
++  }
++  const tableNamePart = database === "local" ? "dev" : database;
++  return { name: `tdl-${tableNamePart}-todos`, ...databaseClient(database) };
++};
+diff --git a/api/tests/database/database.test.ts b/api/tests/database/database.test.ts
+new file mode 100644
+index 0000000..4ba7bd7
+--- /dev/null
++++ b/api/tests/database/database.test.ts
+@@ -0,0 +1,19 @@
++import { describe, expect, it } from "vitest";
++
++import { readDatabase } from "../../src/database/database.ts";
++
++describe("readDatabase", () => {
++  it("refuses the old name dev", () => {
++    expect(() => readDatabase({ DATABASE: "dev" })).toThrow("DATABASE must be local, e2e, staging or prod (see .env.example)");
++  });
++
++  it("refuses a value in the wrong case", () => {
++    expect(() => readDatabase({ DATABASE: "Local" })).toThrow("DATABASE must be local, e2e, staging or prod (see .env.example)");
++  });
++
++  it("refuses an empty DATABASE as an unknown value, even with a TODOS_TABLE", () => {
++    expect(() => readDatabase({ DATABASE: "", TODOS_TABLE: "tdl-dev-todos" })).toThrow(
++      "DATABASE must be local, e2e, staging or prod (see .env.example)",
++    );
++  });
++});
+diff --git a/api/tests/resources/todos/todos-table.test.ts b/api/tests/resources/todos/todos-table.test.ts
+new file mode 100644
+index 0000000..e91cdfc
+--- /dev/null
++++ b/api/tests/resources/todos/todos-table.test.ts
+@@ -0,0 +1,79 @@
++import { afterEach, describe, expect, it, vi } from "vitest";
++
++import { readDatabase } from "../../../src/database/database.ts";
++import { todosTable } from "../../../src/resources/todos/todos-table.ts";
++
++// The Repository's way to ask: read the database from the environment, then ask for its todos table.
++const todosTableFor = (env: NodeJS.ProcessEnv) => todosTable(readDatabase(env), env);
++
++describe("todosTable", () => {
++  afterEach(() => {
++    vi.unstubAllEnvs();
++  });
++
++  it("uses tdl-dev-todos in DynamoDB Local, with no AWS sign-in, for local", async () => {
++    const table = todosTableFor({ DATABASE: "local" });
++
++    expect(table.name).toBe("tdl-dev-todos");
++    expect(await table.client.config.endpoint?.()).toMatchObject({ protocol: "http:", hostname: "localhost", port: 8000 });
++    expect(await table.client.config.region()).toBe("local");
++    expect(table.needsAwsSignIn).toBe(false);
++  });
++
++  it("uses tdl-e2e-todos in DynamoDB Local, with no AWS sign-in, for e2e", async () => {
++    const table = todosTableFor({ DATABASE: "e2e" });
++
++    expect(table.name).toBe("tdl-e2e-todos");
++    expect(await table.client.config.endpoint?.()).toMatchObject({ protocol: "http:", hostname: "localhost", port: 8000 });
++    expect(await table.client.config.region()).toBe("local");
++    expect(table.needsAwsSignIn).toBe(false);
++  });
++
++  it("uses tdl-staging-todos in the real DynamoDB in us-east-1, with an AWS sign-in, for staging", async () => {
++    const table = todosTableFor({ DATABASE: "staging" });
++
++    expect(table.name).toBe("tdl-staging-todos");
++    expect(table.client.config.endpoint).toBeUndefined();
++    expect(await table.client.config.region()).toBe("us-east-1");
++    expect(table.needsAwsSignIn).toBe(true);
++  });
++
++  it("uses tdl-prod-todos in the real DynamoDB in us-east-1, with an AWS sign-in, for prod", async () => {
++    const table = todosTableFor({ DATABASE: "prod" });
++
++    expect(table.name).toBe("tdl-prod-todos");
++    expect(table.client.config.endpoint).toBeUndefined();
++    expect(await table.client.config.region()).toBe("us-east-1");
++    expect(table.needsAwsSignIn).toBe(true);
++  });
++
++  it("uses the table that TODOS_TABLE names, with the SDK's default settings, for the deployed database", async () => {
++    // The SDK's defaults read the region and the credentials from the Lambda's environment.
++    vi.stubEnv("AWS_REGION", "eu-west-2");
++    vi.stubEnv("AWS_ACCESS_KEY_ID", "lambda-key");
++    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "lambda-secret");
++
++    const table = todosTableFor({ TODOS_TABLE: "tdl-staging-todos" });
++
++    expect(table.name).toBe("tdl-staging-todos");
++    expect(table.client.config.endpoint).toBeUndefined();
++    expect(await table.client.config.region()).toBe("eu-west-2");
++    expect(await table.client.config.credentials()).toMatchObject({ accessKeyId: "lambda-key", secretAccessKey: "lambda-secret" });
++  });
++
++  it("stops with the DATABASE message when neither DATABASE nor TODOS_TABLE is set", () => {
++    expect(() => todosTableFor({})).toThrow("DATABASE must be local, e2e, staging or prod (see .env.example)");
++  });
++
++  it("ignores a leftover TODOS_TABLE for staging", () => {
++    expect(todosTableFor({ DATABASE: "staging", TODOS_TABLE: "tdl-prod-todos" }).name).toBe("tdl-staging-todos");
++  });
++
++  it("ignores a leftover TODOS_TABLE for local", () => {
++    expect(todosTableFor({ DATABASE: "local", TODOS_TABLE: "tdl-e2e-todos" }).name).toBe("tdl-dev-todos");
++  });
++
++  it("stops with the DATABASE message when TODOS_TABLE is empty for the deployed database", () => {
++    expect(() => todosTableFor({ TODOS_TABLE: "" })).toThrow("DATABASE must be local, e2e, staging or prod (see .env.example)");
++  });
++});
+diff --git a/docs/planning/todos-table-module/tickets/01-the-module.md b/docs/planning/todos-table-module/tickets/01-the-module.md
+index 07e8caf..e516144 100644
+--- a/docs/planning/todos-table-module/tickets/01-the-module.md
++++ b/docs/planning/todos-table-module/tickets/01-the-module.md
+@@ -1,6 +1,6 @@
+ # 01 - The module gives the table, the client and the sign-in need for each database
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** None
+ **Model:** opus
+ **Skills:** `tdd` for the test-first loop at the module's exported functions
+@@ -35,24 +35,36 @@ Seam 1 of the spec's Testing Decisions: the module's exported functions. The tes
+ 
+ ### Rules 1 to 7: the module gives the right database for each environment
+ 
+-- [ ] **Local**: given `DATABASE=local`, `TODOS_TABLE` not set; then table `tdl-dev-todos`, endpoint `http://localhost:8000`, region `local`, no AWS sign-in.
+-- [ ] **E2e**: given `DATABASE=e2e`, `TODOS_TABLE` not set; then table `tdl-e2e-todos`, endpoint `http://localhost:8000`, region `local`, no AWS sign-in.
+-- [ ] **Staging**: given `DATABASE=staging`; then table `tdl-staging-todos`, region `us-east-1`, no endpoint, AWS sign-in needed.
+-- [ ] **Prod**: given `DATABASE=prod`; then table `tdl-prod-todos`, region `us-east-1`, no endpoint, AWS sign-in needed.
+-- [ ] **Deployed**: given `DATABASE` not set, `TODOS_TABLE=tdl-staging-todos`; then table `tdl-staging-todos`, no region, no endpoint and no credentials set (the SDK's defaults).
+-- [ ] **Nothing set**: given `DATABASE` and `TODOS_TABLE` not set; then stops with `DATABASE must be local, e2e, staging or prod (see .env.example)`.
+-- [ ] **Old name**: given `DATABASE=dev`; then stops with the same message.
+-- [ ] **Wrong case**: given `DATABASE=Local`; then stops with the same message.
+-- [ ] **Empty DATABASE**: given `DATABASE` empty, `TODOS_TABLE=tdl-dev-todos`; then stops with the same message: an empty value is unknown, not missing. Only an absent `DATABASE` means the deployed database.
+-- [ ] **Leftover TODOS_TABLE, AWS**: given `DATABASE=staging`, `TODOS_TABLE=tdl-prod-todos`; then table `tdl-staging-todos`.
+-- [ ] **Leftover TODOS_TABLE, local**: given `DATABASE=local`, `TODOS_TABLE=tdl-e2e-todos`; then table `tdl-dev-todos`.
++- [x] **Local**: given `DATABASE=local`, `TODOS_TABLE` not set; then table `tdl-dev-todos`, endpoint `http://localhost:8000`, region `local`, no AWS sign-in.
++  Test: `api/tests/resources/todos/todos-table.test.ts::uses tdl-dev-todos in DynamoDB Local, with no AWS sign-in, for local`
++- [x] **E2e**: given `DATABASE=e2e`, `TODOS_TABLE` not set; then table `tdl-e2e-todos`, endpoint `http://localhost:8000`, region `local`, no AWS sign-in.
++  Test: `api/tests/resources/todos/todos-table.test.ts::uses tdl-e2e-todos in DynamoDB Local, with no AWS sign-in, for e2e`
++- [x] **Staging**: given `DATABASE=staging`; then table `tdl-staging-todos`, region `us-east-1`, no endpoint, AWS sign-in needed.
++  Test: `api/tests/resources/todos/todos-table.test.ts::uses tdl-staging-todos in the real DynamoDB in us-east-1, with an AWS sign-in, for staging`
++- [x] **Prod**: given `DATABASE=prod`; then table `tdl-prod-todos`, region `us-east-1`, no endpoint, AWS sign-in needed.
++  Test: `api/tests/resources/todos/todos-table.test.ts::uses tdl-prod-todos in the real DynamoDB in us-east-1, with an AWS sign-in, for prod`
++- [x] **Deployed**: given `DATABASE` not set, `TODOS_TABLE=tdl-staging-todos`; then table `tdl-staging-todos`, no region, no endpoint and no credentials set (the SDK's defaults).
++  Test: `api/tests/resources/todos/todos-table.test.ts::uses the table that TODOS_TABLE names, with the SDK's default settings, for the deployed database`
++- [x] **Nothing set**: given `DATABASE` and `TODOS_TABLE` not set; then stops with `DATABASE must be local, e2e, staging or prod (see .env.example)`.
++  Test: `api/tests/resources/todos/todos-table.test.ts::stops with the DATABASE message when neither DATABASE nor TODOS_TABLE is set`
++- [x] **Old name**: given `DATABASE=dev`; then stops with the same message.
++  Test: `api/tests/database/database.test.ts::refuses the old name dev`
++- [x] **Wrong case**: given `DATABASE=Local`; then stops with the same message.
++  Test: `api/tests/database/database.test.ts::refuses a value in the wrong case`
++- [x] **Empty DATABASE**: given `DATABASE` empty, `TODOS_TABLE=tdl-dev-todos`; then stops with the same message: an empty value is unknown, not missing. Only an absent `DATABASE` means the deployed database.
++  Test: `api/tests/database/database.test.ts::refuses an empty DATABASE as an unknown value, even with a TODOS_TABLE`
++- [x] **Leftover TODOS_TABLE, AWS**: given `DATABASE=staging`, `TODOS_TABLE=tdl-prod-todos`; then table `tdl-staging-todos`.
++  Test: `api/tests/resources/todos/todos-table.test.ts::ignores a leftover TODOS_TABLE for staging`
++- [x] **Leftover TODOS_TABLE, local**: given `DATABASE=local`, `TODOS_TABLE=tdl-e2e-todos`; then table `tdl-dev-todos`.
++  Test: `api/tests/resources/todos/todos-table.test.ts::ignores a leftover TODOS_TABLE for local`
+ 
+ ## Acceptance criteria
+ 
+-- [ ] For the deployed database, an empty `TODOS_TABLE` counts as missing, and gives the rule 6 message.
+-- [ ] The commit checks in the project's verification doc pass: ESLint on the committed files, and the `api` package's type check.
+-- [ ] The structure file and the API's code map list the new files.
++- [x] For the deployed database, an empty `TODOS_TABLE` counts as missing, and gives the rule 6 message.
++  Test: `api/tests/resources/todos/todos-table.test.ts::stops with the DATABASE message when TODOS_TABLE is empty for the deployed database`
++- [x] The commit checks in the project's verification doc pass: ESLint on the committed files, and the `api` package's type check.
++- [x] The structure file and the API's code map list the new files.
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++Base: 015aac9c66bd4593daa2e684588a4383323af8e1
+diff --git a/docs/structure.md b/docs/structure.md
+index e8cd969..2f3aa60 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -391,6 +391,13 @@ to-do-list/
+ │   │   │   ├── handler-registry.ts   re-exports every route handler, under the name routes.json uses
+ │   │   │   └── logger.ts             the one Powertools Logger the whole function writes with
+ │   │   ├── database/
++│   │   │   ├── database.ts       the database part, which names no Resource: readDatabase reads DATABASE
++│   │   │   │                     and returns local, e2e, staging or prod, deployed when DATABASE is
++│   │   │   │                     absent, or throws "DATABASE must be local, e2e, staging or prod (see
++│   │   │   │                     .env.example)"; databaseClient gives a new DynamoDBClient and whether
++│   │   │   │                     an AWS sign-in is needed: DynamoDB Local on port 8000, with fake
++│   │   │   │                     credentials, for local and e2e, us-east-1 and a sign-in for staging
++│   │   │   │                     and prod, the SDK's defaults for deployed. No caller uses it yet
+ │   │   │   ├── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
+ │   │   │   │                         DATABASE value; DynamoDB Local on port 8000, with fake
+ │   │   │   │                         credentials, for local, the real DynamoDB in us-east-1 for
+@@ -416,6 +423,10 @@ to-do-list/
+ │   │           │                         creates, lists, changes and deletes one Owner's Todos; the table
+ │   │           │                         name comes from todosTableName, and the client's settings from
+ │   │           │                         DATABASE
++│   │           ├── todos-table.ts        todosTable: the todos table's name, client and sign-in need for a
++│   │           │                         database; tdl-dev-todos for local, tdl-<database>-todos for the
++│   │           │                         others, and TODOS_TABLE for deployed, where a missing or empty
++│   │           │                         one throws the DATABASE message. No caller uses it yet
+ │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
+ │   │           └── route-handlers/       one file per route
+ │   │               ├── list-todos.ts             GET /api/todos: the Owner's Todos, newest first
+@@ -472,6 +483,7 @@ to-do-list/
+ │       ├── fixtures/
+ │       │   └── events.ts   makeEvent: a whole API Gateway event, with the token's sub claim, from the parts a route handler reads
+ │       ├── database/
++│       │   ├── database.test.ts   readDatabase refuses an old, a wrongly cased and an empty DATABASE
+ │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
+ │       │   │                 AWS rejects count as not logged in, other AWS errors don't
+ │       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
+@@ -500,6 +512,10 @@ to-do-list/
+ │       └── resources/
+ │           └── todos/
+ │               ├── todo-id.test.ts   isValidTodoId: the IDs it accepts and refuses
++│               ├── todos-table.test.ts   the todos table for each environment: the name, the endpoint,
++│               │                     the region and the sign-in need for local, e2e, staging, prod
++│               │                     and deployed; a leftover TODOS_TABLE is ignored; a missing or
++│               │                     empty TODOS_TABLE for deployed throws the DATABASE message
+ │               └── route-handlers/   one <name>.test.ts per route handler, with the repository
+ │                                     replaced by vi.mock
+ │

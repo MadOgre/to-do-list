@@ -13,3 +13,5 @@
 - The developer stops their own `pnpm dev` before `pnpm test:e2e`, because the ports are fixed. A running `pnpm dev` makes the run fail at once.
 - Every test uses the Demo Owner, so the tests run one at a time, with one Playwright worker.
 - Each test starts from an empty `tdl-e2e-todos` table, and creates its own Todos through the API.
+
+Update: the todos-table-module feature (`docs/planning/todos-table-module/`) changes how the run chooses its table (ADR 0018). The run now sets `DATABASE=e2e`, not `TODOS_TABLE=tdl-e2e-todos`, and `DATABASE=e2e` gives the table `tdl-e2e-todos` in DynamoDB Local.
