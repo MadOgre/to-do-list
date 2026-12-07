@@ -1,6 +1,6 @@
 # 05 - Nobody sets TODOS_TABLE locally, and Seed Staging takes its table from the module
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 03, 04
 **Model:** sonnet
 **Skills:** `tdd` for the test-first loop at Seed Staging's exported functions
@@ -37,16 +37,17 @@ Seam 2 of the spec's Testing Decisions: Seed Staging's exported functions, with 
 
 ### Rules 12 to 14: Seed Staging, the e2e run, pnpm dev:offline and the template each have one fixed place
 
-- [ ] **Seed Staging, local in `.env`**: given `pnpm seed:staging` with `DATABASE=local`; then uses `tdl-staging-todos` in `us-east-1`. The warning still reads `… in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under …`.
-- [ ] **Offline, staging in `.env`**: given `pnpm dev:offline` with `DATABASE=staging` in `.env`; then the todos routes use `tdl-dev-todos` in DynamoDB Local.
+- [x] **Seed Staging, local in `.env`**: given `pnpm seed:staging` with `DATABASE=local`; then uses `tdl-staging-todos` in `us-east-1`. The warning still reads `… in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under …`.
+  Test: `api/tests/database/seed-staging.test.ts::Seed Staging > uses tdl-staging-todos in us-east-1, whatever DATABASE and TODOS_TABLE say` and `...::Seed Staging > names tdl-staging-todos in the warning and writes to it`
+- [x] **Offline, staging in `.env`**: given `pnpm dev:offline` with `DATABASE=staging` in `.env`; then the todos routes use `tdl-dev-todos` in DynamoDB Local.
 
 "Offline, staging in `.env`" is in "Verified another way": tick it when the code review and the manual check below check it.
 
 ## Acceptance criteria
 
-- [ ] The commit checks in the project's verification doc pass: ESLint on the committed files, and the `api` package's type check.
-- [ ] `pnpm test:e2e` passes with a root `.env` copied from the new `.env.example`, as CI's e2e job does. Ask the developer to stop their `pnpm dev` first, and run it as `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`.
-- [ ] The end-of-feature manual check passes. `/forge:implement` gives the developer a numbered checklist in chat, with each step's setup and what to see. The checklist covers these scenarios from `SPEC.md`, `## Behavior`:
+- [x] The commit checks in the project's verification doc pass: ESLint on the committed files, and the `api` package's type check.
+- [x] `pnpm test:e2e` passes with a root `.env` copied from the new `.env.example`, as CI's e2e job does. Ask the developer to stop their `pnpm dev` first, and run it as `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`.
+- [x] The end-of-feature manual check passes. `/forge:implement` gives the developer a numbered checklist in chat, with each step's setup and what to see. The checklist covers these scenarios from `SPEC.md`, `## Behavior`:
   - Dev server, e2e
   - Dev server, prod
   - Dev server, staging, not signed in
@@ -55,8 +56,21 @@ Seam 2 of the spec's Testing Decisions: Seed Staging's exported functions, with 
   - Offline, staging in `.env`
 
   The steps name the messages that the server prints and the table that each run uses.
-- [ ] No mention of a local `TODOS_TABLE` remains in the code, `.env.example` or the docs, outside the planning folders, the ADR history and the audit records.
+- [x] No mention of a local `TODOS_TABLE` remains in the code, `.env.example` or the docs, outside the planning folders, the ADR history and the audit records.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: c48ce59c94eea3a04f23396bdccff044702513fc
+
+The developer confirmed on 2026-12-06 that their `pnpm dev` stays stopped until this ticket closes. For the e2e run, the developer chose: back up the root `.env` to the scratchpad, copy `.env.example` to `.env`, run `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`, then restore the root `.env` and check that it matches the backup.
+
+Review (reviews/05/): 2 blocking findings fixed in round one, 1 non-blocking finding recorded, 0 deferred.
+- Fixed: F1 (spec). The "Seed Staging, local in `.env`" test made the staging choice itself, so `DATABASE=local` never reached Seed Staging's code. `api/dev/seed-staging.ts` now exports `seedStagingTable(env)`, and the test passes `DATABASE=local` and a leftover `TODOS_TABLE` into it. The old test is now two tests, and the `Test:` line names both.
+- Fixed: S1 (standards). A comment in `api/dev/seed-staging.ts` still named `TODOS_TABLE` in the root `.env`. The ticket's criterion forbids that mention.
+- Non-blocking: S2 (standards, judgment). `deleteSeedOwnersTodos` takes two adjacent string parameters, `tableName` and `ownerId`.
+- `pnpm test:e2e` passed (76 tests) with a root `.env` from the new `.env.example`. The fix round changed no code that the e2e run uses, so the suite didn't run again.
+
+End-of-feature manual check: the developer reported on 2026-12-06 that all steps pass (Dev server e2e, prod, staging not signed in, local not signed in, Invoke local, Offline staging in `.env`).
+- The orchestrator's first checklist had two wrong steps. Step D left out the console snippet that `pnpm dev:offline` needs for its sign-in. Step F stopped `pnpm dev` before `pnpm invoke`, which needs DynamoDB Local. The developer ran corrected steps.
+- During the check, the developer's root `.env` held the `.env.example` placeholders, though the restore after the e2e run had matched the backup. The cause is unknown. The developer fixed the `.env`.
+- Two findings outside this branch went to `docs/planning/observations.md`: any Google account can sign in to Staging (against ADR 0013), and `pnpm dev:offline` should go. See `rulings.md`.

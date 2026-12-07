@@ -83,7 +83,7 @@ const stopDynamoDbLocal = async (dynamoDbLocal: ChildProcess) => {
 // that the reset never reaches AWS: tdl-e2e-todos for DATABASE=e2e, and the developer's tdl-dev-todos
 // for local, staging and prod, so that a developer who works against AWS can still reset the local table.
 // SEED_OWNER_ID is checked first, so that its message comes first, as it did before the reset read DATABASE.
-// A missing DATABASE stops the reset: the reset never resets the table that TODOS_TABLE names.
+// A missing DATABASE stops the reset: the reset never resets a table that the environment names.
 export const resetTable = (env: NodeJS.ProcessEnv) => {
   seedOwnerId(env.SEED_OWNER_ID);
   const database = readDatabase(env);

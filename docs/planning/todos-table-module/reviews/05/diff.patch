@@ -1,0 +1,496 @@
+diff --git a/.env.example b/.env.example
+index 45d5318..5b19229 100644
+--- a/.env.example
++++ b/.env.example
+@@ -7,15 +7,12 @@ POWERTOOLS_DEV=true
+ # The Powertools Logger's level. INFO logs each request. Switch it to WARN to hide the INFO lines.
+ POWERTOOLS_LOG_LEVEL=INFO
+ 
+-# local: DynamoDB Local, which pnpm dev starts on port 8000
++# local: DynamoDB Local, which pnpm dev starts on port 8000 (the table tdl-dev-todos)
++# e2e: DynamoDB Local's table for the e2e run. pnpm test:e2e sets it, so don't set it here.
+ # staging: the Staging table in AWS (tdl-staging-todos)
+ # prod: the Production table in AWS (tdl-prod-todos)
+ DATABASE=local
+ 
+-# The todos table in DynamoDB Local, named in infra/modules/app/dynamodb.tf.
+-# TODOS_TABLE is ignored for anything that isn't local.
+-TODOS_TABLE=tdl-dev-todos
+-
+ # The sub of your own Staging User, the Owner of the Demo Todos. To find it: sign in to the Staging app with Google,
+ # then copy your User's sub from the Cognito console (the Staging user pool, Users).
+ SEED_OWNER_ID=XXXXXXX
+diff --git a/api/CLAUDE.md b/api/CLAUDE.md
+index f3cf230..16d994a 100644
+--- a/api/CLAUDE.md
++++ b/api/CLAUDE.md
+@@ -12,7 +12,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
+ - `src/router/handler-registry.ts` exports each route handler under the name that `routes.json` uses. The route handlers are in `src/resources/<resource>/route-handlers/`, one file per route, named after the route handler.
+ - Locally, `dev/server.ts` (Express) plays API Gateway's part and calls the same `handler`. It listens on the fixed port 3000, reads `DATABASE` from the root `.env`, and stops unless `DATABASE` is `local`, `e2e`, `staging` or `prod` (the check is `serverDatabase` in `dev/server-database.ts`, which refuses the deployed database that `readDatabase` returns for an absent `DATABASE`). With `staging` or `prod`, it checks the AWS sign-in at startup with the client from `databaseClient`, the same settings as the requests. Before each Route Handler, it runs the token step in `dev/dev-auth.ts` (`readToken`): no valid token gives `401` `{"message":"Unauthorized"}`, and a valid one puts its claims in `event.requestContext.authorizer.jwt.claims`. `DEV_AUTH=e2e` (the e2e config only; `devAuth` checks it, and any other value stops the server) makes every request act as `e2e-user`. With `prod`, it warns at each startup that the todos routes change Production's real data.
+ - `src/database/database.ts` is the new database part, which names no Resource. `readDatabase(env)` returns `local`, `e2e`, `staging`, `prod`, or `deployed` when `DATABASE` is absent, and throws `DATABASE must be local, e2e, staging or prod (see .env.example)` for any other value. `databaseClient(database)` gives a new `DynamoDBClient` and whether an AWS sign-in is needed. `src/resources/todos/todos-table.ts` (`todosTable(database, env)`) gives the todos table's name with them: `tdl-dev-todos` for `local`, `tdl-<database>-todos` for the others, and `TODOS_TABLE` for `deployed`. The Repository (`src/resources/todos/todos-repository.ts`) calls `todosTable(readDatabase(process.env), process.env)` at import time. The dev server uses `readDatabase` and `databaseClient`. Reset Local Database (`resetTable` in `dev/reset-local-db.ts`) checks `SEED_OWNER_ID`, then reads `DATABASE`: `e2e` resets `tdl-e2e-todos`, and `local`, `staging` and `prod` reset `tdl-dev-todos`. `resetTable` returns the todos table of `e2e` or `local`, so its client is always DynamoDB Local. A missing `DATABASE` stops the reset with the message above, also when `TODOS_TABLE` is set.
+-- `src/database/dynamodb-client-config.ts` is the old client settings file: `DATABASE` to the DynamoDB client's settings. Only Seed Staging still uses it.
++- Seed Staging (`dev/seed-staging.ts`) calls `todosTable("staging", process.env)`, so `.env` can't change its table or client, and its messages name the table that the module gives.
+ - `pnpm build` writes `dist/index.mjs`. Terraform zips `dist/` and uploads it.
+ - `pnpm test` runs the unit tests in `tests/` (Vitest, `vitest.config.ts`). `tests/` has the same folders as `src/`. A route handler's test replaces the repository with `vi.mock` and builds its event with `makeEvent` from `tests/fixtures/events.ts`, so no test reaches DynamoDB.
+ 
+diff --git a/api/dev/reset-local-db.ts b/api/dev/reset-local-db.ts
+index 6e89575..0231244 100644
+--- a/api/dev/reset-local-db.ts
++++ b/api/dev/reset-local-db.ts
+@@ -83,7 +83,7 @@ const stopDynamoDbLocal = async (dynamoDbLocal: ChildProcess) => {
+ // that the reset never reaches AWS: tdl-e2e-todos for DATABASE=e2e, and the developer's tdl-dev-todos
+ // for local, staging and prod, so that a developer who works against AWS can still reset the local table.
+ // SEED_OWNER_ID is checked first, so that its message comes first, as it did before the reset read DATABASE.
+-// A missing DATABASE stops the reset: the reset never resets the table that TODOS_TABLE names.
++// A missing DATABASE stops the reset: the reset never resets a table that the environment names.
+ export const resetTable = (env: NodeJS.ProcessEnv) => {
+   seedOwnerId(env.SEED_OWNER_ID);
+   const database = readDatabase(env);
+diff --git a/api/dev/seed-staging.ts b/api/dev/seed-staging.ts
+index 2e4e608..8ff8bc7 100644
+--- a/api/dev/seed-staging.ts
++++ b/api/dev/seed-staging.ts
+@@ -2,26 +2,23 @@
+ // Other Users' Todos stay.
+ // It asks for yes first, because it changes Staging's real data. It never reaches DynamoDB Local.
+ // Usage, from the repo root: pnpm seed:staging
+-import { DescribeTableCommand, DynamoDBClient, ResourceNotFoundException } from "@aws-sdk/client-dynamodb";
++import { DescribeTableCommand, ResourceNotFoundException } from "@aws-sdk/client-dynamodb";
+ import { DeleteCommand, DynamoDBDocumentClient, paginateScan } from "@aws-sdk/lib-dynamodb";
+ import { createInterface } from "node:readline";
+ 
+-import { dynamoDbClientConfig } from "../src/database/dynamodb-client-config.ts";
++import { type TodosTable, todosTable } from "../src/resources/todos/todos-table.ts";
+ import { isCredentialsError } from "./aws-credentials-error.ts";
+ import { seedOwnerId } from "./seeds/seed-owner.ts";
+ import { writeTodosSeed } from "./seeds/write-todos-seed.ts";
+ 
+-// Named here, not read from TODOS_TABLE in the root .env: that setting usually names the local table.
+-const STAGING_TABLE = "tdl-staging-todos";
+-
+ // The Demo Owner's ID, from before Sign In existed: Seed Staging still clears its old Todos.
+ const DEMO_OWNER_ID = "demo-owner";
+ 
+-export const seedStagingWarning = (ownerId: string) =>
+-  `This deletes the Todos of the owner IDs ${ownerId} and "${DEMO_OWNER_ID}" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under ${ownerId}. Type yes to continue:`;
++export const seedStagingWarning = (ownerId: string, tableName: string) =>
++  `This deletes the Todos of the owner IDs ${ownerId} and "${DEMO_OWNER_ID}" in the AWS table ${tableName}, then writes the 6 Demo Todos under ${ownerId}. Type yes to continue:`;
+ 
+ const NOT_LOGGED_IN_MESSAGE = "Not logged in to AWS. Run aws login, then run pnpm seed:staging again.";
+-const NO_TABLE_MESSAGE = "The table tdl-staging-todos doesn't exist. Run pnpm deploy:staging first.";
++const noTableMessage = (tableName: string) => `The table ${tableName} doesn't exist. Run pnpm deploy:staging first.`;
+ 
+ // Takes the typed line without its line ending, or undefined when the input closed with no line.
+ // Returns the message that stops Seed Staging, or undefined to continue.
+@@ -30,13 +27,13 @@ export const seedStagingStopMessage = (typedLine: string | undefined) =>
+   typedLine === "yes" ? undefined : "Stopped. Nothing changed.";
+ 
+ // Runs before the warning, so that a missing login or table stops Seed Staging before anything is deleted.
+-const checkLoginAndTable = async (client: DynamoDBClient) => {
++const checkLoginAndTable = async ({ client, name }: TodosTable) => {
+   try {
+     await client.config.credentials();
+-    await client.send(new DescribeTableCommand({ TableName: STAGING_TABLE }));
++    await client.send(new DescribeTableCommand({ TableName: name }));
+   } catch (error) {
+     if (error instanceof ResourceNotFoundException) {
+-      throw new Error(NO_TABLE_MESSAGE, { cause: error });
++      throw new Error(noTableMessage(name), { cause: error });
+     }
+     if (isCredentialsError(error)) {
+       throw new Error(NOT_LOGGED_IN_MESSAGE, { cause: error });
+@@ -59,11 +56,11 @@ const readOneLine = async () => {
+ };
+ 
+ // Reads every page of the scan before the first delete, so that the deletes don't change the pages still to read.
+-export const deleteSeedOwnersTodos = async (documentClient: DynamoDBDocumentClient, ownerId: string) => {
++export const deleteSeedOwnersTodos = async (documentClient: DynamoDBDocumentClient, tableName: string, ownerId: string) => {
+   const keys: Record<string, unknown>[] = [];
+   const pages = paginateScan(
+     { client: documentClient },
+-    { TableName: STAGING_TABLE, ProjectionExpression: "owner_id, todo_id" },
++    { TableName: tableName, ProjectionExpression: "owner_id, todo_id" },
+   );
+   for await (const page of pages) {
+     for (const item of page.Items ?? []) {
+@@ -73,7 +70,7 @@ export const deleteSeedOwnersTodos = async (documentClient: DynamoDBDocumentClie
+     }
+   }
+   for (const key of keys) {
+-    await documentClient.send(new DeleteCommand({ TableName: STAGING_TABLE, Key: key }));
++    await documentClient.send(new DeleteCommand({ TableName: tableName, Key: key }));
+   }
+   return keys.length;
+ };
+@@ -81,38 +78,39 @@ export const deleteSeedOwnersTodos = async (documentClient: DynamoDBDocumentClie
+ // The boundaries of Seed Staging, passed in so that a test can run it without AWS, a terminal or a console.
+ export type SeedStagingDependencies = {
+   seedOwnerIdValue: string | undefined;
+-  client: DynamoDBClient;
++  table: TodosTable;
+   documentClient: DynamoDBDocumentClient;
+   readLine: () => Promise<string | undefined>;
+   log: (message: string) => void;
+ };
+ 
+-export const seedStaging = async ({ seedOwnerIdValue, client, documentClient, readLine, log }: SeedStagingDependencies) => {
++export const seedStaging = async ({ seedOwnerIdValue, table, documentClient, readLine, log }: SeedStagingDependencies) => {
+   // First, so that a missing SEED_OWNER_ID stops Seed Staging before the login check, the warning and the yes.
+   const ownerId = seedOwnerId(seedOwnerIdValue);
+ 
+-  await checkLoginAndTable(client);
++  await checkLoginAndTable(table);
+ 
+-  log(seedStagingWarning(ownerId));
++  log(seedStagingWarning(ownerId, table.name));
+   const stopMessage = seedStagingStopMessage(await readLine());
+   if (stopMessage !== undefined) {
+     log(stopMessage);
+     return;
+   }
+ 
+-  const todosDeleted = await deleteSeedOwnersTodos(documentClient, ownerId);
+-  const todosWritten = await writeTodosSeed(documentClient, STAGING_TABLE, ownerId);
++  const todosDeleted = await deleteSeedOwnersTodos(documentClient, table.name, ownerId);
++  const todosWritten = await writeTodosSeed(documentClient, table.name, ownerId);
+   log(`Deleted ${todosDeleted} Todos. Wrote ${todosWritten} Todos.`);
+ };
+ 
+ // Only when run as a script: the test imports the functions above without an AWS call.
+ if (import.meta.main) {
+   try {
+-    const client = new DynamoDBClient(dynamoDbClientConfig("staging"));
++    // The staging database, whatever DATABASE and TODOS_TABLE in the root .env say.
++    const table = todosTable("staging", process.env);
+     await seedStaging({
+       seedOwnerIdValue: process.env.SEED_OWNER_ID,
+-      client,
+-      documentClient: DynamoDBDocumentClient.from(client),
++      table,
++      documentClient: DynamoDBDocumentClient.from(table.client),
+       readLine: readOneLine,
+       log: console.log,
+     });
+diff --git a/api/src/database/dynamodb-client-config.ts b/api/src/database/dynamodb-client-config.ts
+deleted file mode 100644
+index ebf969f..0000000
+--- a/api/src/database/dynamodb-client-config.ts
++++ /dev/null
+@@ -1,23 +0,0 @@
+-import type { DynamoDBClientConfig } from "@aws-sdk/client-dynamodb";
+-
+-// DynamoDB Local's fixed address, where pnpm dev starts it (dev:db in api/package.json).
+-const LOCAL_ENDPOINT = "http://localhost:8000";
+-
+-// The DynamoDB client's settings for a DATABASE value, from the root .env.
+-// "local" sends the client to DynamoDB Local, which accepts any credentials and region, so fake ones
+-// mean that no AWS login is needed. "staging" and "prod" name the region of the real DynamoDB in AWS,
+-// because a developer's machine has no region of its own. Every other value, and no value, as in the
+-// deployed Lambda, gives the SDK's defaults. Only the dev server refuses an unknown value.
+-export const dynamoDbClientConfig = (database: string | undefined): DynamoDBClientConfig => {
+-  if (database === "local") {
+-    return {
+-      endpoint: LOCAL_ENDPOINT,
+-      region: "local",
+-      credentials: { accessKeyId: "local", secretAccessKey: "local" },
+-    };
+-  }
+-  if (database === "staging" || database === "prod") {
+-    return { region: "us-east-1" };
+-  }
+-  return {};
+-};
+diff --git a/api/tests/database/dynamodb-client-config.test.ts b/api/tests/database/dynamodb-client-config.test.ts
+deleted file mode 100644
+index 94e7ccc..0000000
+--- a/api/tests/database/dynamodb-client-config.test.ts
++++ /dev/null
+@@ -1,25 +0,0 @@
+-import { describe, expect, it } from "vitest";
+-
+-import { dynamoDbClientConfig } from "../../src/database/dynamodb-client-config.ts";
+-
+-describe("dynamoDbClientConfig", () => {
+-  it("sends the client to DynamoDB Local, with fake credentials and region, for local", () => {
+-    expect(dynamoDbClientConfig("local")).toEqual({
+-      endpoint: "http://localhost:8000",
+-      region: "local",
+-      credentials: { accessKeyId: "local", secretAccessKey: "local" },
+-    });
+-  });
+-
+-  it("sends the client to the real DynamoDB in us-east-1 for staging", () => {
+-    expect(dynamoDbClientConfig("staging")).toEqual({ region: "us-east-1" });
+-  });
+-
+-  it("sends the client to the real DynamoDB in us-east-1 for prod", () => {
+-    expect(dynamoDbClientConfig("prod")).toEqual({ region: "us-east-1" });
+-  });
+-
+-  it("leaves the client on the real DynamoDB in AWS when no database is set, as in the deployed Lambda", () => {
+-    expect(dynamoDbClientConfig(undefined)).toEqual({});
+-  });
+-});
+diff --git a/api/tests/database/seed-staging.test.ts b/api/tests/database/seed-staging.test.ts
+index d9d5f4a..9d5a886 100644
+--- a/api/tests/database/seed-staging.test.ts
++++ b/api/tests/database/seed-staging.test.ts
+@@ -3,10 +3,11 @@ import { DynamoDBDocumentClient, ScanCommand } from "@aws-sdk/lib-dynamodb";
+ import { describe, expect, it } from "vitest";
+ 
+ import { deleteSeedOwnersTodos, seedStaging, seedStagingStopMessage, seedStagingWarning } from "../../dev/seed-staging.ts";
++import { todosTable } from "../../src/resources/todos/todos-table.ts";
+ 
+ describe("Seed Staging's confirmation step", () => {
+   it("warns that it deletes the Todos of both owner IDs in tdl-staging-todos and asks for yes", () => {
+-    expect(seedStagingWarning("7c1e9a52-0000-4000-8000-000000000000")).toBe(
++    expect(seedStagingWarning("7c1e9a52-0000-4000-8000-000000000000", "tdl-staging-todos")).toBe(
+       'This deletes the Todos of the owner IDs 7c1e9a52-0000-4000-8000-000000000000 and "demo-owner" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under 7c1e9a52-0000-4000-8000-000000000000. Type yes to continue:',
+     );
+   });
+@@ -31,12 +32,12 @@ describe("Seed Staging's confirmation step", () => {
+ const fakeStagingTable = (keys: { owner_id: string; todo_id: string }[]) => {
+   const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient({ region: "us-east-1" }));
+   const putItems: Record<string, unknown>[] = [];
+-  documentClient.send = (command: { input: { Key?: { owner_id: string; todo_id: string }; Item?: Record<string, unknown> } }) => {
++  documentClient.send = (command: { input: { TableName?: string; Key?: { owner_id: string; todo_id: string }; Item?: Record<string, unknown> } }) => {
+     if (command instanceof ScanCommand) {
+       return Promise.resolve({ Items: keys.map((key) => ({ ...key })) });
+     }
+     if (command.input.Item) {
+-      putItems.push(command.input.Item);
++      putItems.push({ ...command.input.Item, TableName: command.input.TableName });
+       return Promise.resolve({});
+     }
+     const deleted = command.input.Key;
+@@ -67,7 +68,7 @@ describe("Seed Staging's delete", () => {
+   it("deletes the Todos of the Seed's Owner and of demo-owner, and keeps other Users' Todos", async () => {
+     const { documentClient, keys } = fakeStagingTable(stagingKeys());
+ 
+-    const todosDeleted = await deleteSeedOwnersTodos(documentClient, OWNER);
++    const todosDeleted = await deleteSeedOwnersTodos(documentClient, "tdl-staging-todos", OWNER);
+ 
+     expect(todosDeleted).toBe(6);
+     expect(keys).toEqual([
+@@ -86,6 +87,12 @@ const fakeLoggedInClient = () => {
+   return client;
+ };
+ 
++// The module's staging table, as Seed Staging's script asks for it, with the login fake as its client.
++const fakeStagingTodosTable = (env: NodeJS.ProcessEnv) => ({
++  ...todosTable("staging", env),
++  client: fakeLoggedInClient(),
++});
++
+ describe("Seed Staging", () => {
+   it("clears the two owners' Todos and writes the six Demo Todos under the Owner, after yes", async () => {
+     const { documentClient, keys, putItems } = fakeStagingTable(stagingKeys());
+@@ -93,7 +100,7 @@ describe("Seed Staging", () => {
+ 
+     await seedStaging({
+       seedOwnerIdValue: OWNER,
+-      client: fakeLoggedInClient(),
++      table: fakeStagingTodosTable({}),
+       documentClient,
+       readLine: () => Promise.resolve("yes"),
+       log: (message) => logged.push(message),
+@@ -104,6 +111,26 @@ describe("Seed Staging", () => {
+     expect(logged.at(-1)).toBe("Deleted 6 Todos. Wrote 6 Todos.");
+   });
+ 
++  it("uses tdl-staging-todos in us-east-1 and names it in the warning, whatever DATABASE and TODOS_TABLE say", async () => {
++    const { documentClient, putItems } = fakeStagingTable(stagingKeys());
++    const logged: string[] = [];
++    const env = { DATABASE: "local", TODOS_TABLE: "tdl-dev-todos" };
++
++    await seedStaging({
++      seedOwnerIdValue: OWNER,
++      table: fakeStagingTodosTable(env),
++      documentClient,
++      readLine: () => Promise.resolve("yes"),
++      log: (message) => logged.push(message),
++    });
++
++    expect(await todosTable("staging", env).client.config.region()).toBe("us-east-1");
++    expect(logged[0]).toBe(
++      `This deletes the Todos of the owner IDs ${OWNER} and "demo-owner" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under ${OWNER}. Type yes to continue:`,
++    );
++    expect(putItems.map((item) => item.TableName)).toEqual(Array(6).fill("tdl-staging-todos"));
++  });
++
+   it.each([undefined, ""])(
+     "stops with a message before the warning, the yes and any table change when SEED_OWNER_ID is %j",
+     async (value) => {
+@@ -114,7 +141,7 @@ describe("Seed Staging", () => {
+       await expect(
+         seedStaging({
+           seedOwnerIdValue: value,
+-          client: fakeLoggedInClient(),
++          table: fakeStagingTodosTable({}),
+           documentClient,
+           readLine: () => {
+             linesRead += 1;
+diff --git a/api/tests/resources/todos/route-handlers/create-todo.test.ts b/api/tests/resources/todos/route-handlers/create-todo.test.ts
+index c7d448b..2a276d5 100644
+--- a/api/tests/resources/todos/route-handlers/create-todo.test.ts
++++ b/api/tests/resources/todos/route-handlers/create-todo.test.ts
+@@ -5,7 +5,7 @@ import * as todosRepository from "../../../../src/resources/todos/todos-reposito
+ import { makeEvent } from "../../../fixtures/events.ts";
+ 
+ // Replaces the repository for every test in this file. The route handler gets these exports in place of the real
+-// ones, so no test talks to DynamoDB, and the real file's TODOS_TABLE check never runs.
++// ones, so no test talks to DynamoDB, and the real file's table lookup never runs.
+ vi.mock("../../../../src/resources/todos/todos-repository.ts", () => ({
+   createTodo: vi.fn(),
+ }));
+diff --git a/docs/adr/0008-database-chooses-the-aws-table.md b/docs/adr/0008-database-chooses-the-aws-table.md
+index 205471a..78a42c6 100644
+--- a/docs/adr/0008-database-chooses-the-aws-table.md
++++ b/docs/adr/0008-database-chooses-the-aws-table.md
+@@ -1,3 +1,5 @@
++> Update (ADR 0018): `TODOS_TABLE` no longer chooses among DynamoDB Local's tables. `DATABASE` alone chooses the table, also locally: `local` uses `tdl-dev-todos`, and `e2e` uses `tdl-e2e-todos`.
++
+ # For AWS, `DATABASE` chooses the table, and the local tools can reach Production
+ 
+ The dev server (`pnpm dev`) takes the AWS table from `DATABASE`: `staging` uses `tdl-staging-todos`, and `prod` uses `tdl-prod-todos`. `TODOS_TABLE` applies only to `DATABASE=local`, where one DynamoDB Local holds more than one table (`tdl-dev-todos`, and `tdl-e2e-todos` for the end-to-end tests). Before, `DATABASE` set only the AWS region, and `TODOS_TABLE` alone decided whose data changed. So `DATABASE=staging` with `TODOS_TABLE=tdl-prod-todos` changed Production's real data with no Production warning. `DATABASE=prod` exists for emergency debugging, and the dev server prints a warning at each startup with it. `pnpm invoke` never reaches AWS: it accepts only `DATABASE=local`, because it runs the built bundle before a deploy, and DynamoDB Local is enough for that.
+diff --git a/docs/architecture-review/progress.md b/docs/architecture-review/progress.md
+index 7f3b9fb..a55a517 100644
+--- a/docs/architecture-review/progress.md
++++ b/docs/architecture-review/progress.md
+@@ -21,3 +21,4 @@ The report is `architecture-review-2026-12-04.html`. `/mattpocock-skills:improve
+ 
+ - **Candidate 3:** PR #24 makes `pnpm dev:offline` set `DATABASE=local`, so the dev server can no longer act as `e2e-user` on an AWS table through that script. Only the risk is fixed: `api/dev/server.ts` still checks `DEV_AUTH` and `DATABASE` separately, and the one local auth adapter of the candidate doesn't exist.
+ - **Candidate 1:** the feature `todos-table-module` starts. Its intent adds one change that the review didn't propose: the local table's name becomes a constant in code, and `TODOS_TABLE` leaves the root `.env`.
++- **Candidate 1:** the feature `todos-table-module` shipped. The database module and the todos table's name now live in one place for the Repository, the dev server, `pnpm invoke`, Reset Local Database, Seed Staging and the Resource template. `DATABASE` alone chooses the table, and the root `.env` and `.env.example` have no `TODOS_TABLE`. The old client settings file is gone.
+diff --git a/docs/local-development.md b/docs/local-development.md
+index cf368d2..677b3a8 100644
+--- a/docs/local-development.md
++++ b/docs/local-development.md
+@@ -32,7 +32,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
+ 6. **Set `SEED_OWNER_ID` in `.env`** to the `sub` of your own Staging User: sign in to the Staging app with your Google account, then open the Cognito console, the Staging user pool, Users, and copy your User's `sub`. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it.
+ 7. **Set Cognito's values in `frontend/.env.local`,** after the first Staging deploy: copy `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID` from `terraform output` in `infra/envs/staging/`, as step 6 of [`sign-in-setup.md`](sign-in-setup.md#6-copy-cognitos-values-into-frontendenvlocal) shows. Git ignores the file. `frontend/.env` lists the two names in a comment. Without them, the app stops at load with `VITE_COGNITO_DOMAIN must be set in frontend/.env.local (see docs/local-development.md)` in the browser's console. Without access to Staging, skip steps 6 and 7, and use [`pnpm dev:offline`](#without-staging-access-pnpm-devoffline).
+ 8. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
+-9. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and the server ignores `TODOS_TABLE`. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
++9. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and `.env` has no table name. A `TODOS_TABLE` left over in an old `.env` is no longer used: delete it. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
+ 
+ ## Running it
+ 
+@@ -91,7 +91,7 @@ The frontend calls the API at `/api` on its own origin (`VITE_API_BASE_URL=/api`
+ 
+ `api/dev/server.ts` plays API Gateway's part: it matches each request against `api/routes.json`, builds the event API Gateway would send, calls the function's own router (`api/src/router/router.ts`), and turns the result into an HTTP response. A request that matches no route gets API Gateway's own answer: a 404 and `{"message":"Not Found"}`.
+ 
+-`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `staging`, they use the real Staging table in AWS, `tdl-staging-todos`, and change Staging's real data, with your own credentials. With `prod`, they use the real Production table in AWS, `tdl-prod-todos`, and change Production's real data: the server prints `DATABASE=prod: the todos routes read and change Production's real data.` at each startup, and keeps running. Use `prod` only to debug Production in an emergency. With `staging` or `prod`, the server ignores `TODOS_TABLE`, and needs none. If you're not signed in, the server says so when it starts and when a request fails for that reason. The server also accepts `e2e`, the value for the e2e run's own table in DynamoDB Local. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local, e2e, staging or prod (see .env.example)`, and waits until you save `.env` with a valid value.
++`DATABASE` in `.env` selects the database that the todos routes read and write. With `local`, they use DynamoDB Local, with fake credentials, and the server never checks your AWS login. With `staging`, they use the real Staging table in AWS, `tdl-staging-todos`, and change Staging's real data, with your own credentials. With `prod`, they use the real Production table in AWS, `tdl-prod-todos`, and change Production's real data: the server prints `DATABASE=prod: the todos routes read and change Production's real data.` at each startup, and keeps running. Use `prod` only to debug Production in an emergency. If you're not signed in, the server says so when it starts and when a request fails for that reason. The server also accepts `e2e`, the value for the e2e run's own table in DynamoDB Local. With no `DATABASE`, or any other value, the server stops at startup with `DATABASE must be local, e2e, staging or prod (see .env.example)`, and waits until you save `.env` with a valid value.
+ 
+ Send requests from another terminal:
+ 
+@@ -103,7 +103,7 @@ Saving a `.ts` or `.json` file in `api/src/` or `api/dev/` (except the sample ev
+ 
+ The function's log lines print in the terminal, indented (`POWERTOOLS_DEV=true` in `.env`), with the same keys as in CloudWatch. Each response's `apigw-requestid` header is the `correlation_id` of its lines, as in AWS (see [logging.md](logging.md)).
+ 
+-`pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`. `pnpm invoke` runs the event as the Owner that `SEED_OWNER_ID` names: it puts that value into the event's claims as `sub`, as API Gateway's JWT authorizer would, and the sample events carry no `sub`. Without `SEED_OWNER_ID`, or with an empty one, it stops with `SEED_OWNER_ID must be set in the root .env (see .env.example)`. It runs only with `DATABASE=local`, so it reads and writes only DynamoDB Local, in the table that `TODOS_TABLE` names. With any other `DATABASE`, or none, it stops with `pnpm invoke runs only with DATABASE=local (see .env.example)` before it runs the function. To debug with real data, use the dev server.
++`pnpm invoke` (from `api/`) runs the built function, `api/dist/index.mjs`, with a sample event: `pnpm invoke dev/sample-events/<resource>/<name>.json`. It reads `.env` too. Build first with `pnpm build`. `pnpm invoke` runs the event as the Owner that `SEED_OWNER_ID` names: it puts that value into the event's claims as `sub`, as API Gateway's JWT authorizer would, and the sample events carry no `sub`. Without `SEED_OWNER_ID`, or with an empty one, it stops with `SEED_OWNER_ID must be set in the root .env (see .env.example)`. It runs only with `DATABASE=local`, so it reads and writes only DynamoDB Local, in the table `tdl-dev-todos`. With any other `DATABASE`, or none, it stops with `pnpm invoke runs only with DATABASE=local (see .env.example)` before it runs the function. To debug with real data, use the dev server.
+ 
+ The dev server also plays API Gateway's JWT authorizer (`api/dev/dev-auth.ts`). A request with no valid access token in its `Authorization: Bearer <token>` header gets `401` with `{"message":"Unauthorized"}`, and the Route Handler doesn't run. A valid token runs the Route Handler with the token's claims in `event.requestContext.authorizer.jwt.claims`. The server reads the token's payload and checks that `sub` is a non-empty string and `exp` is in the future. It checks no signature, because a check on localhost protects nothing. With `DEV_AUTH=e2e` (see [Settings](#settings)), the server skips the token check.
+ 
+@@ -119,7 +119,7 @@ The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials,
+ 
+ `pnpm seed:staging`, from the repo root, deletes the Todos of two owner IDs in the AWS table `tdl-staging-todos`: `SEED_OWNER_ID` and `"demo-owner"`. Other Users' Todos stay. Then it writes the six Demo Todos from `api/dev/seeds/todos.ts` under `SEED_OWNER_ID`, with their fixed IDs. It changes Staging's real data, so it asks first. Each run leaves the same six Todos, with the same IDs.
+ 
+-1. Run `aws login` first. Seed Staging uses your AWS login and the real DynamoDB in `us-east-1`, whatever `DATABASE` and `TODOS_TABLE` in `.env` say. It names `tdl-staging-todos` itself.
++1. Run `aws login` first. Seed Staging uses your AWS login and the real DynamoDB in `us-east-1`, whatever `DATABASE` in `.env` says. It takes the table `tdl-staging-todos` from the same module as the dev server, so `.env` can't change it.
+ 2. Run `pnpm seed:staging`. It prints "This deletes the Todos of the owner IDs <SEED_OWNER_ID> and "demo-owner" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under <SEED_OWNER_ID>. Type yes to continue:".
+ 3. Type `yes`, then press Enter. Seed Staging prints "Deleted N Todos. Wrote 6 Todos.", where N is the number of Todos that it deleted.
+ 
+@@ -161,7 +161,6 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
+ | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server also accepts `e2e`, for the e2e run, and refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
+ | `DEV_AUTH` | Only the e2e config and `pnpm dev:offline` set it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
+ | `SEED_OWNER_ID` | The Owner of the Demo Todos, and the Owner that `pnpm invoke` runs a sample event as: the `sub` claim of your own Staging User. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it. The e2e config sets `e2e-user`. |
+-| `TODOS_TABLE` | The todos table's name in DynamoDB Local: use `tdl-dev-todos`, the table that `pnpm db:reset` fills. `TODOS_TABLE` is ignored for anything that isn't local. The deployed Lambda gets its `TODOS_TABLE` from Terraform. |
+ 
+ When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.
+ 
+diff --git a/docs/planning/todos-table-module/tickets/05-no-local-todos-table-and-seed-staging.md b/docs/planning/todos-table-module/tickets/05-no-local-todos-table-and-seed-staging.md
+index b8ca253..953a8ae 100644
+--- a/docs/planning/todos-table-module/tickets/05-no-local-todos-table-and-seed-staging.md
++++ b/docs/planning/todos-table-module/tickets/05-no-local-todos-table-and-seed-staging.md
+@@ -1,6 +1,6 @@
+ # 05 - Nobody sets TODOS_TABLE locally, and Seed Staging takes its table from the module
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** 03, 04
+ **Model:** sonnet
+ **Skills:** `tdd` for the test-first loop at Seed Staging's exported functions
+@@ -37,15 +37,16 @@ Seam 2 of the spec's Testing Decisions: Seed Staging's exported functions, with
+ 
+ ### Rules 12 to 14: Seed Staging, the e2e run, pnpm dev:offline and the template each have one fixed place
+ 
+-- [ ] **Seed Staging, local in `.env`**: given `pnpm seed:staging` with `DATABASE=local`; then uses `tdl-staging-todos` in `us-east-1`. The warning still reads `… in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under …`.
++- [x] **Seed Staging, local in `.env`**: given `pnpm seed:staging` with `DATABASE=local`; then uses `tdl-staging-todos` in `us-east-1`. The warning still reads `… in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under …`.
++  Test: `api/tests/database/seed-staging.test.ts::Seed Staging > uses tdl-staging-todos in us-east-1 and names it in the warning, whatever DATABASE and TODOS_TABLE say`
+ - [ ] **Offline, staging in `.env`**: given `pnpm dev:offline` with `DATABASE=staging` in `.env`; then the todos routes use `tdl-dev-todos` in DynamoDB Local.
+ 
+ "Offline, staging in `.env`" is in "Verified another way": tick it when the code review and the manual check below check it.
+ 
+ ## Acceptance criteria
+ 
+-- [ ] The commit checks in the project's verification doc pass: ESLint on the committed files, and the `api` package's type check.
+-- [ ] `pnpm test:e2e` passes with a root `.env` copied from the new `.env.example`, as CI's e2e job does. Ask the developer to stop their `pnpm dev` first, and run it as `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`.
++- [x] The commit checks in the project's verification doc pass: ESLint on the committed files, and the `api` package's type check.
++- [x] `pnpm test:e2e` passes with a root `.env` copied from the new `.env.example`, as CI's e2e job does. Ask the developer to stop their `pnpm dev` first, and run it as `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`.
+ - [ ] The end-of-feature manual check passes. `/forge:implement` gives the developer a numbered checklist in chat, with each step's setup and what to see. The checklist covers these scenarios from `SPEC.md`, `## Behavior`:
+   - Dev server, e2e
+   - Dev server, prod
+@@ -55,8 +56,10 @@ Seam 2 of the spec's Testing Decisions: Seed Staging's exported functions, with
+   - Offline, staging in `.env`
+ 
+   The steps name the messages that the server prints and the table that each run uses.
+-- [ ] No mention of a local `TODOS_TABLE` remains in the code, `.env.example` or the docs, outside the planning folders, the ADR history and the audit records.
++- [x] No mention of a local `TODOS_TABLE` remains in the code, `.env.example` or the docs, outside the planning folders, the ADR history and the audit records.
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++Base: c48ce59c94eea3a04f23396bdccff044702513fc
++
++The developer confirmed on 2026-12-06 that their `pnpm dev` stays stopped until this ticket closes. For the e2e run, the developer chose: back up the root `.env` to the scratchpad, copy `.env.example` to `.env`, run `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`, then restore the root `.env` and check that it matches the backup.
+diff --git a/docs/structure.md b/docs/structure.md
+index 97bf5d2..beb7444 100644
+--- a/docs/structure.md
++++ b/docs/structure.md
+@@ -391,18 +391,13 @@ to-do-list/
+ │   │   │   ├── handler-registry.ts   re-exports every route handler, under the name routes.json uses
+ │   │   │   └── logger.ts             the one Powertools Logger the whole function writes with
+ │   │   ├── database/
+-│   │   │   ├── database.ts       the database part, which names no Resource: readDatabase reads DATABASE
+-│   │   │   │                     and returns local, e2e, staging or prod, deployed when DATABASE is
+-│   │   │   │                     absent, or throws "DATABASE must be local, e2e, staging or prod (see
+-│   │   │   │                     .env.example)"; databaseClient gives a new DynamoDBClient and whether
+-│   │   │   │                     an AWS sign-in is needed: DynamoDB Local on port 8000, with fake
+-│   │   │   │                     credentials, for local and e2e, us-east-1 and a sign-in for staging
+-│   │   │   │                     and prod, the SDK's defaults for deployed
+-│   │   │   └── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
+-│   │   │                             DATABASE value; DynamoDB Local on port 8000, with fake
+-│   │   │                             credentials, for local, the real DynamoDB in us-east-1 for
+-│   │   │                             staging and prod, and the SDK's defaults otherwise; only Seed
+-│   │   │                             Staging still uses it
++│   │   │   └── database.ts       the database part, which names no Resource: readDatabase reads DATABASE
++│   │   │                         and returns local, e2e, staging or prod, deployed when DATABASE is
++│   │   │                         absent, or throws "DATABASE must be local, e2e, staging or prod (see
++│   │   │                         .env.example)"; databaseClient gives a new DynamoDBClient and whether
++│   │   │                         an AWS sign-in is needed: DynamoDB Local on port 8000, with fake
++│   │   │                         credentials, for local and e2e, us-east-1 and a sign-in for staging
++│   │   │                         and prod, the SDK's defaults for deployed
+ │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
+ │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
+ │   │   │   │                         route handler returns)
+@@ -494,8 +489,6 @@ to-do-list/
+ │       │   │                 missing DATABASE throw
+ │       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing
+ │       │   │                 or empty one throws
+-│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
+-│       │   │                 DATABASE
+ │       │   ├── seed-owner.test.ts   the Seed's Owner: SEED_OWNER_ID, and its error when missing or empty
+ │       │   ├── seed-staging.test.ts   Seed Staging's warning, its delete (only SEED_OWNER_ID's and demo-owner's
+ │       │   │                 Todos), and its confirmation step: only exactly yes continues, anything else prints

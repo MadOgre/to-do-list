@@ -1,0 +1,14 @@
+ .env.example                                       |  7 +---
+ api/CLAUDE.md                                      |  2 +-
+ api/dev/reset-local-db.ts                          |  2 +-
+ api/dev/seed-staging.ts                            | 44 +++++++++++-----------
+ api/src/database/dynamodb-client-config.ts         | 23 -----------
+ api/tests/database/dynamodb-client-config.test.ts  | 25 ------------
+ api/tests/database/seed-staging.test.ts            | 39 ++++++++++++++++---
+ .../todos/route-handlers/create-todo.test.ts       |  2 +-
+ docs/adr/0008-database-chooses-the-aws-table.md    |  2 +
+ docs/architecture-review/progress.md               |  1 +
+ docs/local-development.md                          |  9 ++---
+ .../05-no-local-todos-table-and-seed-staging.md    | 15 +++++---
+ docs/structure.md                                  | 21 ++++-------
+ 13 files changed, 82 insertions(+), 110 deletions(-)

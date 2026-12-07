@@ -391,18 +391,13 @@ to-do-list/
 │   │   │   ├── handler-registry.ts   re-exports every route handler, under the name routes.json uses
 │   │   │   └── logger.ts             the one Powertools Logger the whole function writes with
 │   │   ├── database/
-│   │   │   ├── database.ts       the database part, which names no Resource: readDatabase reads DATABASE
-│   │   │   │                     and returns local, e2e, staging or prod, deployed when DATABASE is
-│   │   │   │                     absent, or throws "DATABASE must be local, e2e, staging or prod (see
-│   │   │   │                     .env.example)"; databaseClient gives a new DynamoDBClient and whether
-│   │   │   │                     an AWS sign-in is needed: DynamoDB Local on port 8000, with fake
-│   │   │   │                     credentials, for local and e2e, us-east-1 and a sign-in for staging
-│   │   │   │                     and prod, the SDK's defaults for deployed
-│   │   │   └── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
-│   │   │                             DATABASE value; DynamoDB Local on port 8000, with fake
-│   │   │                             credentials, for local, the real DynamoDB in us-east-1 for
-│   │   │                             staging and prod, and the SDK's defaults otherwise; only Seed
-│   │   │                             Staging still uses it
+│   │   │   └── database.ts       the database part, which names no Resource: readDatabase reads DATABASE
+│   │   │                         and returns local, e2e, staging or prod, deployed when DATABASE is
+│   │   │                         absent, or throws "DATABASE must be local, e2e, staging or prod (see
+│   │   │                         .env.example)"; databaseClient gives a new DynamoDBClient and whether
+│   │   │                         an AWS sign-in is needed: DynamoDB Local on port 8000, with fake
+│   │   │                         credentials, for local and e2e, us-east-1 and a sign-in for staging
+│   │   │                         and prod, the SDK's defaults for deployed
 │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
 │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
 │   │   │   │                         route handler returns)
@@ -494,8 +489,6 @@ to-do-list/
 │       │   │                 missing DATABASE throw
 │       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing
 │       │   │                 or empty one throws
-│       │   ├── dynamodb-client-config.test.ts   the client's settings for local, staging, prod and no
-│       │   │                 DATABASE
 │       │   ├── seed-owner.test.ts   the Seed's Owner: SEED_OWNER_ID, and its error when missing or empty
 │       │   ├── seed-staging.test.ts   Seed Staging's warning, its delete (only SEED_OWNER_ID's and demo-owner's
 │       │   │                 Todos), and its confirmation step: only exactly yes continues, anything else prints

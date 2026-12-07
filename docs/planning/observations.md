@@ -39,3 +39,25 @@ Why deferred: `waf.tf` follows the existing style of `cognito.tf` and `site.tf`.
 Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29; planned by the developer, 2026-12-06
 Axis: spec
 Why deferred: AWS refused the CloudFront Free flat-rate plan, and the project doesn't ask AWS Support again (ADR 0017). So nothing caps the CloudFront bill, and the monthly budget alert in `infra/account/main.tf` only sends an email. The plan: when the budget alert fires, it starts a Lambda function, and the function disables the distributions, so a flood of requests stops costing money. It is a new feature, to start with `/forge:kickoff`.
+
+## Any Google account can sign in to Staging, so ADR 0013 doesn't hold
+Found: 05-no-local-todos-table-and-seed-staging @ 8d7ef80, in the end-of-feature manual check (2026-12-06)
+Axis: spec
+Why deferred: the gap comes from the google-login feature, not from todos-table-module. The developer chose to fix it later as its own feature.
+
+ADR 0013 says that only the accounts on the Staging Google project's test list can sign in, because the project stays in Testing status. The developer signed in to Staging with a Google account that isn't on the test list. The console showed Testing status with one test user.
+
+Google's "Manage App Audience" page (https://support.google.com/cloud/answer/15549945) explains the result. In Testing status, an app that requests only `openid`, `email` and `profile` needs no test users: "For such requests, your users do not need to be in the trusted user list, they will not see a warning message, and their authorizations will not expire after 7 days." The app requests exactly `openid email profile` (`frontend/src/auth/user-manager.ts`).
+
+Impact: any Google account can sign in to Staging, and Cognito creates a User for it in the Staging user pool. The account can read and change only its own Todos, because each Todo's Owner is the token's `sub` (ADR 0015). It can't see other Users' Todos. It can write data into `tdl-staging-todos`. `docs/sign-in-setup.md` (step 5, "Only these accounts can sign in to Staging") and `docs/local-development.md` (the Staging section) repeat the wrong claim.
+
+A fix needs a real allow-list, for example a Cognito trigger that refuses every email address outside a list, and an ADR that replaces ADR 0013.
+
+## Remove pnpm dev:offline, which has no user
+Found: 05-no-local-todos-table-and-seed-staging @ 8d7ef80, in the end-of-feature manual check (2026-12-06)
+Axis: spec
+Why deferred: the developer decided to remove offline mode as its own follow-up feature, not in todos-table-module.
+
+`pnpm dev:offline` serves a contributor without a Google account on the Staging test list (`docs/planning/google-login/decisions.md`). The developer works alone and has Staging access, so the mode has no user. Its sign-in also needs a console snippet. The e2e run doesn't need it: `e2e/playwright.config.ts` sets its own fake sign-in.
+
+The removal touches the `dev:offline` script in the root `package.json`, the `pnpm dev:offline` section of `docs/local-development.md`, the mentions in `docs/structure.md` and the code maps, and invariant 8 of `docs/planning/todos-table-module/SPEC.md` for later readers. The root dev dependency `cross-env` 10.1.0 serves only this script, so it goes too, after the developer's approval. `e2e/fake-cognito.ts` says that the script repeats its values. That comment changes.

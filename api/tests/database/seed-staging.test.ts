@@ -2,11 +2,12 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, ScanCommand } from "@aws-sdk/lib-dynamodb";
 import { describe, expect, it } from "vitest";
 
-import { deleteSeedOwnersTodos, seedStaging, seedStagingStopMessage, seedStagingWarning } from "../../dev/seed-staging.ts";
+import { deleteSeedOwnersTodos, seedStaging, seedStagingStopMessage, seedStagingTable, seedStagingWarning } from "../../dev/seed-staging.ts";
+import { todosTable } from "../../src/resources/todos/todos-table.ts";
 
 describe("Seed Staging's confirmation step", () => {
   it("warns that it deletes the Todos of both owner IDs in tdl-staging-todos and asks for yes", () => {
-    expect(seedStagingWarning("7c1e9a52-0000-4000-8000-000000000000")).toBe(
+    expect(seedStagingWarning("7c1e9a52-0000-4000-8000-000000000000", "tdl-staging-todos")).toBe(
       'This deletes the Todos of the owner IDs 7c1e9a52-0000-4000-8000-000000000000 and "demo-owner" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under 7c1e9a52-0000-4000-8000-000000000000. Type yes to continue:',
     );
   });
@@ -31,12 +32,12 @@ describe("Seed Staging's confirmation step", () => {
 const fakeStagingTable = (keys: { owner_id: string; todo_id: string }[]) => {
   const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient({ region: "us-east-1" }));
   const putItems: Record<string, unknown>[] = [];
-  documentClient.send = (command: { input: { Key?: { owner_id: string; todo_id: string }; Item?: Record<string, unknown> } }) => {
+  documentClient.send = (command: { input: { TableName?: string; Key?: { owner_id: string; todo_id: string }; Item?: Record<string, unknown> } }) => {
     if (command instanceof ScanCommand) {
       return Promise.resolve({ Items: keys.map((key) => ({ ...key })) });
     }
     if (command.input.Item) {
-      putItems.push(command.input.Item);
+      putItems.push({ ...command.input.Item, TableName: command.input.TableName });
       return Promise.resolve({});
     }
     const deleted = command.input.Key;
@@ -67,7 +68,7 @@ describe("Seed Staging's delete", () => {
   it("deletes the Todos of the Seed's Owner and of demo-owner, and keeps other Users' Todos", async () => {
     const { documentClient, keys } = fakeStagingTable(stagingKeys());
 
-    const todosDeleted = await deleteSeedOwnersTodos(documentClient, OWNER);
+    const todosDeleted = await deleteSeedOwnersTodos(documentClient, "tdl-staging-todos", OWNER);
 
     expect(todosDeleted).toBe(6);
     expect(keys).toEqual([
@@ -86,6 +87,12 @@ const fakeLoggedInClient = () => {
   return client;
 };
 
+// The module's staging table, as Seed Staging's script asks for it, with the login fake as its client.
+const fakeStagingTodosTable = (env: NodeJS.ProcessEnv) => ({
+  ...todosTable("staging", env),
+  client: fakeLoggedInClient(),
+});
+
 describe("Seed Staging", () => {
   it("clears the two owners' Todos and writes the six Demo Todos under the Owner, after yes", async () => {
     const { documentClient, keys, putItems } = fakeStagingTable(stagingKeys());
@@ -93,7 +100,7 @@ describe("Seed Staging", () => {
 
     await seedStaging({
       seedOwnerIdValue: OWNER,
-      client: fakeLoggedInClient(),
+      table: fakeStagingTodosTable({}),
       documentClient,
       readLine: () => Promise.resolve("yes"),
       log: (message) => logged.push(message),
@@ -102,6 +109,31 @@ describe("Seed Staging", () => {
     expect(keys).toHaveLength(3);
     expect(putItems.map((item) => item.owner_id)).toEqual(Array(6).fill(OWNER));
     expect(logged.at(-1)).toBe("Deleted 6 Todos. Wrote 6 Todos.");
+  });
+
+  it("uses tdl-staging-todos in us-east-1, whatever DATABASE and TODOS_TABLE say", async () => {
+    const table = seedStagingTable({ DATABASE: "local", TODOS_TABLE: "tdl-dev-todos" });
+
+    expect(table.name).toBe("tdl-staging-todos");
+    expect(await table.client.config.region()).toBe("us-east-1");
+  });
+
+  it("names tdl-staging-todos in the warning and writes to it", async () => {
+    const { documentClient, putItems } = fakeStagingTable(stagingKeys());
+    const logged: string[] = [];
+
+    await seedStaging({
+      seedOwnerIdValue: OWNER,
+      table: fakeStagingTodosTable({}),
+      documentClient,
+      readLine: () => Promise.resolve("yes"),
+      log: (message) => logged.push(message),
+    });
+
+    expect(logged[0]).toBe(
+      `This deletes the Todos of the owner IDs ${OWNER} and "demo-owner" in the AWS table tdl-staging-todos, then writes the 6 Demo Todos under ${OWNER}. Type yes to continue:`,
+    );
+    expect(putItems.map((item) => item.TableName)).toEqual(Array(6).fill("tdl-staging-todos"));
   });
 
   it.each([undefined, ""])(
@@ -114,7 +146,7 @@ describe("Seed Staging", () => {
       await expect(
         seedStaging({
           seedOwnerIdValue: value,
-          client: fakeLoggedInClient(),
+          table: fakeStagingTodosTable({}),
           documentClient,
           readLine: () => {
             linesRead += 1;
