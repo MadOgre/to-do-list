@@ -113,7 +113,7 @@ The dev server also plays API Gateway's JWT authorizer (`api/dev/dev-auth.ts`). 
 
 The reset works whether `pnpm dev` runs or not. If DynamoDB Local runs already, the reset uses it and leaves it running. If DynamoDB Local isn't running, the reset starts it, prints `DynamoDB Local isn't running. Starting it…`, resets the table, and stops DynamoDB Local again with `Stopped DynamoDB Local.` If DynamoDB Local doesn't answer within 10 seconds, for example because it isn't installed, the reset stops with an error and exits with code 1. The reset checks only that a program answers on port 8000. If a foreign program uses the port, the reset fails: free the port.
 
-The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials, whatever `DATABASE` says. So the reset never changes a table in AWS. It reads the table's name from `TODOS_TABLE` in `.env`.
+The reset always uses DynamoDB Local on `localhost:8000`, with fake credentials, whatever `DATABASE` says. So the reset never changes a table in AWS. It takes the table from `DATABASE` in `.env`: `e2e` resets `tdl-e2e-todos`, and `local`, `staging` and `prod` reset your `tdl-dev-todos`. With no `DATABASE`, the reset stops with `DATABASE must be local, e2e, staging or prod (see .env.example)` before it starts DynamoDB Local.
 
 ## Seed Staging
 
@@ -137,7 +137,7 @@ On any other error, Seed Staging prints the AWS SDK's message, prints no counts,
 
 ## End-to-end tests
 
-`pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `TODOS_TABLE=tdl-e2e-todos`, `DATABASE=local`, `DEV_AUTH=e2e` and fake Cognito values (`e2e/fake-cognito.ts`). Each test starts with a stored User in `localStorage`, so it is signed in, and no request reaches Cognito (`e2e/fixtures.ts`). So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
+`pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `DATABASE=e2e`, `DEV_AUTH=e2e` and fake Cognito values (`e2e/fake-cognito.ts`). Each test starts with a stored User in `localStorage`, so it is signed in, and no request reaches Cognito (`e2e/fixtures.ts`). `DATABASE=e2e` gives the reset and the API the table `tdl-e2e-todos` in DynamoDB Local. So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.
 
 Do this once, after the [First-time setup](#first-time-setup):
 

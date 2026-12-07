@@ -1,0 +1,13 @@
+.github/workflows/pr-checks.yml
+api/CLAUDE.md
+api/dev/reset-local-db.ts
+api/src/database/todos-table-name.ts
+api/src/resources/todos/todos-repository.ts
+api/tests/database/reset-local-db.test.ts
+api/tests/database/todos-table-name.test.ts
+docs/adr/0003-e2e-tests-against-the-real-api.md
+docs/local-development.md
+docs/planning/todos-table-module/tickets/03-e2e-run-repository-and-reset.md
+docs/structure.md
+e2e/CLAUDE.md
+e2e/playwright.config.ts

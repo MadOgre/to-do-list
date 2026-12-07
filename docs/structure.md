@@ -397,15 +397,12 @@ to-do-list/
 │   │   │   │                     .env.example)"; databaseClient gives a new DynamoDBClient and whether
 │   │   │   │                     an AWS sign-in is needed: DynamoDB Local on port 8000, with fake
 │   │   │   │                     credentials, for local and e2e, us-east-1 and a sign-in for staging
-│   │   │   │                     and prod, the SDK's defaults for deployed. No caller uses it yet
-│   │   │   ├── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
-│   │   │   │                         DATABASE value; DynamoDB Local on port 8000, with fake
-│   │   │   │                         credentials, for local, the real DynamoDB in us-east-1 for
-│   │   │   │                         staging and prod, and the SDK's defaults otherwise
-│   │   │   └── todos-table-name.ts   todosTableName: the todos table for DATABASE and TODOS_TABLE;
-│   │   │                             tdl-staging-todos for staging and tdl-prod-todos for prod, whatever
-│   │   │                             TODOS_TABLE says; otherwise TODOS_TABLE, or throws "TODOS_TABLE
-│   │   │                             environment variable must be set"
+│   │   │   │                     and prod, the SDK's defaults for deployed
+│   │   │   └── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
+│   │   │                             DATABASE value; DynamoDB Local on port 8000, with fake
+│   │   │                             credentials, for local, the real DynamoDB in us-east-1 for
+│   │   │                             staging and prod, and the SDK's defaults otherwise; only Seed
+│   │   │                             Staging still uses it
 │   │   ├── route-handler-tools/      what a route handler uses to read the request and write the response
 │   │   │   ├── route-handler.ts      RouteHandler (the shape every route handler has) and Result (what a
 │   │   │   │                         route handler returns)
@@ -421,12 +418,12 @@ to-do-list/
 │   │       └── todos/
 │   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
 │   │           │                         creates, lists, changes and deletes one Owner's Todos; the table
-│   │           │                         name comes from todosTableName, and the client's settings from
-│   │           │                         DATABASE
+│   │           │                         name and the client come from todosTable, for the database
+│   │           │                         that readDatabase reads, at import time
 │   │           ├── todos-table.ts        todosTable: the todos table's name, client and sign-in need for a
 │   │           │                         database; tdl-dev-todos for local, tdl-<database>-todos for the
 │   │           │                         others, and TODOS_TABLE for deployed, where a missing or empty
-│   │           │                         one throws the DATABASE message. No caller uses it yet
+│   │           │                         one throws the DATABASE message
 │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
 │   │           └── route-handlers/       one file per route
 │   │               ├── list-todos.ts             GET /api/todos: the Owner's Todos, newest first
@@ -462,10 +459,12 @@ to-do-list/
 │   │   │                   staging or prod through readDatabase, and throws "DATABASE must be local,
 │   │   │                   e2e, staging or prod (see .env.example)" for the deployed database too
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
-│   │   │                   in DynamoDB Local, creates it again and writes the Seed under SEED_OWNER_ID (stops before
-│   │   │                   anything changes when it is missing); never AWS,
-│   │   │                   whatever DATABASE says; starts and stops DynamoDB Local if it
-│   │   │                   isn't running; exports resetTodosTable, which a test runs with fake clients
+│   │   │                   that DATABASE chooses (tdl-e2e-todos for e2e, tdl-dev-todos for local,
+│   │   │                   staging and prod) in DynamoDB Local, creates it again and writes the Seed
+│   │   │                   under SEED_OWNER_ID; a missing SEED_OWNER_ID, then a missing or unknown
+│   │   │                   DATABASE, stops it before DynamoDB Local starts; never AWS; starts and
+│   │   │                   stops DynamoDB Local if it isn't running; exports resetTable and
+│   │   │                   resetTodosTable, which a test runs with fake clients
 │   │   ├── seed-staging.ts  Seed Staging (pnpm seed:staging): checks the AWS login and the table
 │   │   │                   tdl-staging-todos, asks for exactly yes, then deletes the Todos of SEED_OWNER_ID
 │   │   │                   and "demo-owner" and writes the Seed under SEED_OWNER_ID; exports seedStaging (with injected clients and input), the warning, the delete and the confirmation step,
@@ -505,11 +504,10 @@ to-do-list/
 │       │   ├── server-database.test.ts   the dev server's DATABASE check: local, e2e, staging and prod
 │       │   │                 pass; no DATABASE (the deployed database) and an unknown value throw
 │       │   ├── reset-local-db.test.ts   Reset Local Database: the Seed goes under SEED_OWNER_ID's owner; a
-│       │   │                 missing or empty one stops before the table changes
-│       │   ├── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner
-│       │   └── todos-table-name.test.ts   the todos table: fixed for staging and prod, whatever
-│       │                     TODOS_TABLE says; TODOS_TABLE, and its error when missing, for local and
-│       │                     no DATABASE
+│       │   │                 missing or empty one stops before the table changes; the table for
+│       │   │                 local, e2e and staging; a missing DATABASE stops it, also with a
+│       │   │                 TODOS_TABLE; a missing SEED_OWNER_ID is reported before a missing DATABASE
+│       │   └── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner
 │       ├── router/
 │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
 │       └── resources/
@@ -550,8 +548,8 @@ to-do-list/
 │   ├── playwright.config.ts   WebKit only, one worker, no retries, a trace and a screenshot for a failed
 │   │                          test (and a video with --video), the list reporter (in CI also the
 │   │                          github and html reporters), and the
-│   │                          webServer: the port check, then pnpm db:reset && pnpm dev on
-│   │                          tdl-e2e-todos, with DEV_AUTH=e2e and the fake Cognito values, which
+│   │                          webServer: the port check, then pnpm db:reset && pnpm dev with
+│   │                          DATABASE=e2e (tdl-e2e-todos), DEV_AUTH=e2e and the fake Cognito values, which
 │   │                          fails at once if pnpm dev already runs
 │   ├── run-tests.ts        the test:e2e script: turns --video into E2E_VIDEO for the config, then runs
 │   │                       playwright test with the other arguments

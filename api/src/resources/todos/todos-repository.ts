@@ -1,4 +1,3 @@
-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { Entity } from "dynamodb-toolbox/entity";
 import { DeleteItemCommand } from "dynamodb-toolbox/entity/actions/delete";
@@ -14,25 +13,24 @@ import { QueryCommand } from "dynamodb-toolbox/table/actions/query";
 
 import type { Todo } from "@to-do-list/common";
 
-import { dynamoDbClientConfig } from "../../database/dynamodb-client-config.ts";
-import { todosTableName } from "../../database/todos-table-name.ts";
+import { readDatabase } from "../../database/database.ts";
+import { todosTable } from "./todos-table.ts";
 
-const { DATABASE, TODOS_TABLE } = process.env;
+// The module chooses the table and its client from DATABASE, or from TODOS_TABLE in the deployed Lambda.
+const { name, client } = todosTable(readDatabase(process.env), process.env);
 
-const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient(dynamoDbClientConfig(DATABASE)));
-
-const todosTable = new Table({
-  name: todosTableName(DATABASE, TODOS_TABLE),
+const table = new Table({
+  name,
   partitionKey: { name: "owner_id", type: "string" },
   sortKey: { name: "todo_id", type: "string" },
-  documentClient,
+  documentClient: DynamoDBDocumentClient.from(client),
 });
 
 // The table holds only Todos, so Toolbox's _et attribute adds nothing.
 // Without _et, _ct and _md, items that the CLI writes read the same as items that this code writes.
 const TodoEntity = new Entity({
   name: "Todo",
-  table: todosTable,
+  table,
   entityAttribute: false,
   timestamps: false,
   schema: item({
@@ -57,7 +55,7 @@ export const createTodo = async (ownerId: string, todoId: string, title: string)
 
 // Every Todo of one owner, newest first: a version 7 UUID starts with its creation time.
 export const listTodos = async (ownerId: string): Promise<Todo[]> => {
-  const result = await todosTable
+  const result = await table
     .build(QueryCommand)
     .entities(TodoEntity)
     .query({ partition: ownerId })
@@ -122,7 +120,7 @@ export const deleteTodo = async (ownerId: string, todoId: string) => {
 // Deletes every Completed Todo of one owner, and returns how many.
 // DeletePartitionCommand queries the owner's Todos, then deletes them in batches of 25.
 export const clearCompletedTodos = async (ownerId: string) => {
-  const result = await todosTable
+  const result = await table
     .build(DeletePartitionCommand)
     .entities(TodoEntity)
     .query({ partition: ownerId })

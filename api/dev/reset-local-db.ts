@@ -1,7 +1,7 @@
-// Reset Local Database: deletes the local todos table, creates it again, and writes the Seed.
+// Reset Local Database: deletes the local todos table that DATABASE chooses, creates it again, and writes the Seed.
 // If DynamoDB Local isn't running, the reset starts it first and stops it at the end.
 // Usage, in api/: pnpm db:reset
-import { CreateTableCommand, DeleteTableCommand, DynamoDBClient, ResourceNotFoundException } from "@aws-sdk/client-dynamodb";
+import { CreateTableCommand, DeleteTableCommand, type DynamoDBClient, ResourceNotFoundException } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -9,7 +9,8 @@ import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import { dynamoDbClientConfig } from "../src/database/dynamodb-client-config.ts";
+import { readDatabase, UNKNOWN_DATABASE_MESSAGE } from "../src/database/database.ts";
+import { type TodosTable, todosTable } from "../src/resources/todos/todos-table.ts";
 import { seedOwnerId } from "./seeds/seed-owner.ts";
 import { writeTodosSeed } from "./seeds/write-todos-seed.ts";
 
@@ -78,6 +79,20 @@ const stopDynamoDbLocal = async (dynamoDbLocal: ChildProcess) => {
   }
 };
 
+// The table that the reset resets, and its client, always in DynamoDB Local with fake credentials, so
+// that the reset never reaches AWS: tdl-e2e-todos for DATABASE=e2e, and the developer's tdl-dev-todos
+// for local, staging and prod, so that a developer who works against AWS can still reset the local table.
+// SEED_OWNER_ID is checked first, so that its message comes first, as it did before the reset read DATABASE.
+// A missing DATABASE stops the reset: the reset never resets the table that TODOS_TABLE names.
+export const resetTable = (env: NodeJS.ProcessEnv) => {
+  seedOwnerId(env.SEED_OWNER_ID);
+  const database = readDatabase(env);
+  if (database === "deployed") {
+    throw new Error(UNKNOWN_DATABASE_MESSAGE);
+  }
+  return todosTable(database === "e2e" ? "e2e" : "local", env);
+};
+
 // The clients are passed in so that a test can run the reset without DynamoDB.
 export const resetTodosTable = async (
   client: DynamoDBClient,
@@ -118,19 +133,12 @@ export const resetTodosTable = async (
   console.log(`Reset ${tableName}: ${todosWritten} Todos written.`);
 };
 
-// Always DynamoDB Local, with fake credentials, whatever DATABASE says: the reset never reaches AWS.
-const resetLocalTodosTable = (tableName: string) => {
-  const client = new DynamoDBClient(dynamoDbClientConfig("local"));
-  return resetTodosTable(client, DynamoDBDocumentClient.from(client), tableName, process.env.SEED_OWNER_ID);
-};
+const resetLocalTodosTable = ({ client, name }: TodosTable) =>
+  resetTodosTable(client, DynamoDBDocumentClient.from(client), name, process.env.SEED_OWNER_ID);
 
-const resetLocalDb = async () => {
-  const { TODOS_TABLE } = process.env;
-  if (!TODOS_TABLE) {
-    throw new Error("TODOS_TABLE environment variable must be set");
-  }
+const resetLocalDb = async (table: TodosTable) => {
   if (await isPortAnswering()) {
-    await resetLocalTodosTable(TODOS_TABLE);
+    await resetLocalTodosTable(table);
   } else {
     console.log("DynamoDB Local isn't running. Starting it…");
     const dynamoDbLocal = startDynamoDbLocal();
@@ -139,7 +147,7 @@ const resetLocalDb = async () => {
     // a left-over java process would hold port 8000 and break the next pnpm dev.
     try {
       if (answered) {
-        await resetLocalTodosTable(TODOS_TABLE);
+        await resetLocalTodosTable(table);
       }
     } finally {
       await stopDynamoDbLocal(dynamoDbLocal);
@@ -155,9 +163,9 @@ const resetLocalDb = async () => {
   }
 };
 
-// Only when run as a script: the test imports resetTodosTable without DynamoDB.
+// Only when run as a script: the test imports resetTable and resetTodosTable without DynamoDB.
 if (import.meta.main) {
-  // Before DynamoDB Local starts, so that a missing SEED_OWNER_ID starts nothing.
-  seedOwnerId(process.env.SEED_OWNER_ID);
-  await resetLocalDb();
+  // Before DynamoDB Local starts, so that a missing SEED_OWNER_ID or DATABASE starts nothing.
+  const table = resetTable(process.env);
+  await resetLocalDb(table);
 }

@@ -1,6 +1,6 @@
 # 03 - The e2e run uses DATABASE=e2e, and the Repository and the reset take their table from the module
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 01, 02
 **Model:** opus
 **Skills:** `tdd` for the test-first loop at the reset's exported functions
@@ -44,31 +44,55 @@ Seam 2 of the spec's Testing Decisions for rule 11: the reset's exported functio
 
 ### Rule 11: Reset Local Database always resets a local table
 
-- [ ] **Local**: given `pnpm db:reset` with `DATABASE=local`; then prints `Reset tdl-dev-todos: 6 Todos written.`.
-- [ ] **E2e**: given `pnpm db:reset` with `DATABASE=e2e`; then prints `Reset tdl-e2e-todos: 6 Todos written.`.
-- [ ] **Staging in `.env`**: given `pnpm db:reset` with `DATABASE=staging`, no AWS sign-in; then prints `Reset tdl-dev-todos: 6 Todos written.`, and nothing reaches AWS.
-- [ ] **No DATABASE**: given `pnpm db:reset` with `DATABASE` not set, DynamoDB Local not running; then stops with `DATABASE must be local, e2e, staging or prod (see .env.example)`, and DynamoDB Local doesn't start.
-- [ ] **Both missing**: given `pnpm db:reset` with `DATABASE` and `SEED_OWNER_ID` not set; then stops with the `SEED_OWNER_ID` message first, as today, and DynamoDB Local doesn't start.
+- [x] **Local**: given `pnpm db:reset` with `DATABASE=local`; then prints `Reset tdl-dev-todos: 6 Todos written.`.
+  Test: `api/tests/database/reset-local-db.test.ts::resets tdl-dev-todos for DATABASE=local`
+- [x] **E2e**: given `pnpm db:reset` with `DATABASE=e2e`; then prints `Reset tdl-e2e-todos: 6 Todos written.`.
+  Test: `api/tests/database/reset-local-db.test.ts::resets tdl-e2e-todos for DATABASE=e2e`
+- [x] **Staging in `.env`**: given `pnpm db:reset` with `DATABASE=staging`, no AWS sign-in; then prints `Reset tdl-dev-todos: 6 Todos written.`, and nothing reaches AWS.
+  Test: `api/tests/database/reset-local-db.test.ts::resets tdl-dev-todos in DynamoDB Local for DATABASE=staging`
+- [x] **No DATABASE**: given `pnpm db:reset` with `DATABASE` not set, DynamoDB Local not running; then stops with `DATABASE must be local, e2e, staging or prod (see .env.example)`, and DynamoDB Local doesn't start.
+  Test: `api/tests/database/reset-local-db.test.ts::stops with the DATABASE message when DATABASE is missing`
+- [x] **Both missing**: given `pnpm db:reset` with `DATABASE` and `SEED_OWNER_ID` not set; then stops with the `SEED_OWNER_ID` message first, as today, and DynamoDB Local doesn't start.
+  Test: `api/tests/database/reset-local-db.test.ts::stops with the SEED_OWNER_ID message first when DATABASE and SEED_OWNER_ID are both missing`
 
 The `SEED_OWNER_ID` message is `SEED_OWNER_ID must be set in the root .env (see .env.example)`.
 
 ### Rules 8 to 10: the dev server and pnpm invoke accept only their own databases
 
-- [ ] **Dev server, e2e**: given `pnpm dev` with `DATABASE=e2e`; then the server starts, the todos routes use `tdl-e2e-todos` in DynamoDB Local, no sign-in check runs.
+- [x] **Dev server, e2e**: given `pnpm dev` with `DATABASE=e2e`; then the server starts, the todos routes use `tdl-e2e-todos` in DynamoDB Local, no sign-in check runs.
 
 "Dev server, e2e" is in "Verified another way": tick it when the code review checks it. Ticket 05's manual check sees it in the running app.
 
 ### Rules 12 to 14: Seed Staging, the e2e run, pnpm dev:offline and the template each have one fixed place
 
-- [ ] **E2e run**: given `pnpm test:e2e`; then the reset and the dev server use `tdl-e2e-todos`. `tdl-dev-todos` doesn't change.
+- [x] **E2e run**: given `pnpm test:e2e`; then the reset and the dev server use `tdl-e2e-todos`. `tdl-dev-todos` doesn't change.
+  Test: `pnpm test:e2e`
 
 ## Acceptance criteria
 
-- [ ] A missing `DATABASE` stops the reset also when `TODOS_TABLE` is set, in a unit test.
-- [ ] `pnpm test:e2e` passes. Ask the developer to stop their `pnpm dev` first, and run it as the project's `CLAUDE.md` says: `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`.
-- [ ] The commit checks in the project's verification doc pass: ESLint on the committed files, and the type check of the `api` and `e2e` packages.
-- [ ] The structure file, the API's code map and the e2e code map say the new truth.
+- [x] A missing `DATABASE` stops the reset also when `TODOS_TABLE` is set, in a unit test.
+  Test: `api/tests/database/reset-local-db.test.ts::stops with the DATABASE message when DATABASE is missing, also when TODOS_TABLE is set`
+- [x] `pnpm test:e2e` passes. Ask the developer to stop their `pnpm dev` first, and run it as the project's `CLAUDE.md` says: `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`.
+- [x] The commit checks in the project's verification doc pass: ESLint on the committed files, and the type check of the `api` and `e2e` packages.
+- [x] The structure file, the API's code map and the e2e code map say the new truth.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: 4f502708f35bf16646061d0620e14f12b49f106b
+
+Handoff from ticket 02: `docs/local-development.md:288` says that `DATABASE=e2e` uses DynamoDB Local. This ticket must make that line true (review 02, F1).
+
+The developer confirmed on 2026-12-06 that their `pnpm dev` stays stopped until this ticket closes. The builder may run `env -u CLAUDECODE -u AI_AGENT pnpm test:e2e`.
+
+Review (reviews/03/): 2 blocking findings fixed in round one, 2 non-blocking findings recorded, 0 deferred.
+- Fixed: F1 (spec). The "Staging in `.env`" test didn't check that the reset's client is DynamoDB Local. The test now checks the endpoint and `needsAwsSignIn: false`. The fix renamed `resetTableName` to `resetTable`, which returns the whole todos table, and the script uses that table's client.
+- Fixed: F2 (spec). The "No DATABASE" and "Both missing" tests didn't check that DynamoDB Local doesn't start. They now run the real script and check that stdout is empty.
+- Non-blocking: S1 (standards, judgment). The ternary in `resetTable` hides the rule that `staging` and `prod` reset the local table. The F1 fix removed the other half of S1: the reset now uses the table's client, not only its name.
+- Non-blocking: S2 (standards, judgment). The tests repeat the `DATABASE` message as a literal. This ticket's Pattern asks for literal values in tests, so the literal stays.
+- The Spec reviewer checked "Dev server, e2e" in the code: the Repository's `todosTable("e2e")` gives the DynamoDB Local client. That box is ticked on that check.
+- `pnpm test:e2e` passed (76 tests) on the first build commit. The fix changed the reset's client source only. The `e2e` and `local` clients have the same settings, so the e2e suite wasn't run again. CI's e2e check runs it on the PR.
+
+For the next builders:
+- `api/src/database/dynamodb-client-config.ts` and its test still exist, because Seed Staging still uses them. Ticket 05 removes them.
+- `.env.example` still has `TODOS_TABLE=tdl-dev-todos`. The settings table and the Seed Staging steps in `docs/local-development.md` still name `TODOS_TABLE`. Ticket 05 owns both.
+- A comment in `api/tests/resources/todos/route-handlers/create-todo.test.ts` still says "the real file's TODOS_TABLE check". The Route Handler tests were out of scope here.

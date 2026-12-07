@@ -6,7 +6,7 @@ Playwright tests that drive the real app in headless WebKit at `http://localhost
 
 ## Run path
 
-`pnpm test:e2e` (repo root) → the package's `test:e2e` → `run-tests.ts`, which handles `--video` and then runs `playwright test` → the `webServer` in `playwright.config.ts` runs `node e2e/check-ports-free.ts && pnpm db:reset && pnpm dev` from the repo root, with `TODOS_TABLE=tdl-e2e-todos`, `DATABASE=local`, `DEV_AUTH=e2e` and the fake Cognito values of `fake-cognito.ts` → Playwright waits for `/api/todos` → the tests run one at a time → Playwright stops the servers.
+`pnpm test:e2e` (repo root) → the package's `test:e2e` → `run-tests.ts`, which handles `--video` and then runs `playwright test` → the `webServer` in `playwright.config.ts` runs `node e2e/check-ports-free.ts && pnpm db:reset && pnpm dev` from the repo root, with `DATABASE=e2e` (the reset and the API then use `tdl-e2e-todos`, ADR 0018), `DEV_AUTH=e2e` and the fake Cognito values of `fake-cognito.ts` → Playwright waits for `/api/todos` → the tests run one at a time → Playwright stops the servers.
 
 - `reuseExistingServer: false`: a running `pnpm dev` stops the run before the reset, so the tests never write to the developer's Todos.
 - `check-ports-free.ts`: a server on port 9000, 3000 or 8000 stops the run before the reset. It stops a `pnpm dev` that is still starting, or whose API is down: that one answers `/api/todos` with a 502, which `reuseExistingServer` lets through.

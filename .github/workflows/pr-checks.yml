@@ -77,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-workspace
-      # pnpm db:reset and pnpm dev read the root .env. The e2e run sets its own table and DATABASE=local over it.
+      # pnpm db:reset and pnpm dev read the root .env. The e2e run sets DATABASE=e2e over it, which chooses its own table, and no table name.
       - run: cp .env.example .env
       - run: bin/setup-local-deps.sh
       - id: e2e-tests

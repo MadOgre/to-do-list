@@ -1,8 +1,13 @@
 import type { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
-import { describe, expect, it } from "vitest";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { resetTodosTable } from "../../dev/reset-local-db.ts";
+import { resetTable, resetTodosTable } from "../../dev/reset-local-db.ts";
+
+const SEED_OWNER_ID = "7c1e9a52-0000-4000-8000-000000000000";
 
 const MISSING_MESSAGE = "SEED_OWNER_ID must be set in the root .env (see .env.example)";
 
@@ -42,5 +47,81 @@ describe("Reset Local Database", () => {
 
     expect(tableCommands).toEqual([]);
     expect(items).toEqual([]);
+  });
+});
+
+// The script's own steps, without DynamoDB Local: the checks of the environment, then the reset.
+// Returns the table that the script would reset, with the client that it would use.
+const resetWith = async (env: NodeJS.ProcessEnv) => {
+  const { client, documentClient } = fakeClients();
+  const table = resetTable(env);
+  await resetTodosTable(client, documentClient, table.name, env.SEED_OWNER_ID);
+  return table;
+};
+
+// Runs the script as pnpm db:reset does, but with only the given variables, and returns what it printed.
+const runResetScript = async (env: NodeJS.ProcessEnv) => {
+  const apiFolder = fileURLToPath(new URL("../..", import.meta.url));
+  try {
+    await promisify(execFile)(process.execPath, ["dev/reset-local-db.ts"], { cwd: apiFolder, env: { PATH: process.env.PATH, ...env } });
+    return { failed: false, stdout: "", stderr: "" };
+  } catch (error) {
+    const { stdout, stderr } = error as { stdout: string; stderr: string };
+    return { failed: true, stdout, stderr };
+  }
+};
+
+describe("Reset Local Database's table", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("resets tdl-dev-todos for DATABASE=local", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await resetWith({ DATABASE: "local", SEED_OWNER_ID });
+
+    expect(log).toHaveBeenCalledWith("Reset tdl-dev-todos: 6 Todos written.");
+  });
+
+  it("resets tdl-e2e-todos for DATABASE=e2e", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await resetWith({ DATABASE: "e2e", SEED_OWNER_ID });
+
+    expect(log).toHaveBeenCalledWith("Reset tdl-e2e-todos: 6 Todos written.");
+  });
+
+  it("resets tdl-dev-todos in DynamoDB Local for DATABASE=staging", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const table = await resetWith({ DATABASE: "staging", SEED_OWNER_ID });
+
+    expect(log).toHaveBeenCalledWith("Reset tdl-dev-todos: 6 Todos written.");
+    expect(await table.client.config.endpoint?.()).toMatchObject({ protocol: "http:", hostname: "localhost", port: 8000 });
+    expect(table.needsAwsSignIn).toBe(false);
+  });
+
+  it("stops with the DATABASE message when DATABASE is missing", async () => {
+    const { failed, stdout, stderr } = await runResetScript({ SEED_OWNER_ID });
+
+    expect(failed).toBe(true);
+    expect(stderr).toContain("DATABASE must be local, e2e, staging or prod (see .env.example)");
+    expect(stdout).toBe("");
+  });
+
+  it("stops with the SEED_OWNER_ID message first when DATABASE and SEED_OWNER_ID are both missing", async () => {
+    const { failed, stdout, stderr } = await runResetScript({});
+
+    expect(failed).toBe(true);
+    expect(stderr).toContain(MISSING_MESSAGE);
+    expect(stderr).not.toContain("DATABASE must be");
+    expect(stdout).toBe("");
+  });
+
+  it("stops with the DATABASE message when DATABASE is missing, also when TODOS_TABLE is set", () => {
+    expect(() => resetTable({ SEED_OWNER_ID, TODOS_TABLE: "tdl-dev-todos" })).toThrow(
+      "DATABASE must be local, e2e, staging or prod (see .env.example)",
+    );
   });
 });
