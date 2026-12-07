@@ -106,6 +106,10 @@ _Avoid_: dev, test, preview
 The Environment that people use for real, at `todos.msemko.com`. Anyone with a Google account can sign in.
 _Avoid_: live, release
 
+**Database**:
+The set of tables that the API reads and writes: the dev or the e2e tables in DynamoDB Local, or the tables of an Environment in AWS. Locally, `DATABASE` names it.
+_Avoid_: backend, store, target
+
 ## Delivery
 
 **PR Checks**:

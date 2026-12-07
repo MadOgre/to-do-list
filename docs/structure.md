@@ -131,6 +131,8 @@ to-do-list/
 │   │   ├── 0001-mantine-components-with-scss-modules.md   Mantine provides the UI components, and
 │   │                                                       custom styles stay in SCSS modules, using
 │   │                                                       Mantine's Sass helpers
+│   │   ├── 0002-dynamodb-local-for-local-work.md   local work uses DynamoDB Local, not Docker and
+│   │   │                                           not the AWS dev table
 │   │   ├── 0003-e2e-tests-against-the-real-api.md   the e2e tests drive the real frontend, API and
 │   │                                                DynamoDB Local, in their own table, tdl-e2e-todos
 │   │   ├── 0004-staging-password-in-cloudfront-keyvaluestore.md   a CloudFront Function checks the
@@ -147,8 +149,29 @@ to-do-list/
 │   │   │                                                               in infra/envs/ with its own state
 │   │   ├── 0008-database-chooses-the-aws-table.md   for AWS, DATABASE chooses the table, and the local
 │   │   │                                            tools can reach Production
-│   │   └── 0009-public-version-json.md   each deploy writes a public /version.json with the git
-│   │                                     describe value
+│   │   ├── 0009-public-version-json.md   each deploy writes a public /version.json with the git
+│   │   │                                 describe value
+│   │   ├── 0010-promote-button-rebuilds-stagings-commit.md   a Promote button deploys Production by
+│   │   │                                                     building again the commit that Staging
+│   │   │                                                     runs; Production Tags are a record
+│   │   ├── 0011-ci-signs-in-to-aws-through-oidc-roles.md   CI signs in to AWS through OIDC roles in
+│   │   │                                                   infra/account/, with no AWS key in GitHub
+│   │   ├── 0012-master-ruleset-with-no-bypass.md   the ruleset on master requires a PR and the PR
+│   │   │                                           Checks, has no bypass, and lives in the repo
+│   │   │                                           as JSON
+│   │   ├── 0013-staging-protected-by-the-sign-in.md   Staging is protected by the sign-in, not by a
+│   │   │                                              password; replaces ADR 0004
+│   │   ├── 0014-api-gateway-checks-every-token.md   API Gateway's JWT authorizer checks every
+│   │   │                                            token; Lambda has no token code
+│   │   ├── 0015-cognito-sub-is-the-owner.md   the Cognito sub is each Todo's Owner
+│   │   ├── 0016-cloudfront-free-flat-rate-plan.md   both distributions on CloudFront's Free
+│   │   │                                            flat-rate plan; superseded by ADR 0017
+│   │   ├── 0017-cloudfront-pay-as-you-go-with-a-budget-alert.md   CloudFront stays pay-as-you-go,
+│   │   │                                                          and the monthly budget alert is
+│   │   │                                                          the only cost guard
+│   │   └── 0018-local-table-names-are-constants.md   the local table names are constants, and
+│   │                                                 DATABASE=e2e chooses the e2e table; only the
+│   │                                                 deployed Lambda reads TODOS_TABLE
 │   ├── agents/
 │   │   ├── domain.md       tells AI coding agents to read GLOSSARY.md and the ADRs before exploring,
 │   │   │                   and to use the glossary's terms
