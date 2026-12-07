@@ -1,6 +1,6 @@
 # 01 - The module gives the table, the client and the sign-in need for each database
 
-**Status:** todo
+**Status:** done
 **Blocked by:** None
 **Model:** opus
 **Skills:** `tdd` for the test-first loop at the module's exported functions
@@ -35,24 +35,49 @@ Seam 1 of the spec's Testing Decisions: the module's exported functions. The tes
 
 ### Rules 1 to 7: the module gives the right database for each environment
 
-- [ ] **Local**: given `DATABASE=local`, `TODOS_TABLE` not set; then table `tdl-dev-todos`, endpoint `http://localhost:8000`, region `local`, no AWS sign-in.
-- [ ] **E2e**: given `DATABASE=e2e`, `TODOS_TABLE` not set; then table `tdl-e2e-todos`, endpoint `http://localhost:8000`, region `local`, no AWS sign-in.
-- [ ] **Staging**: given `DATABASE=staging`; then table `tdl-staging-todos`, region `us-east-1`, no endpoint, AWS sign-in needed.
-- [ ] **Prod**: given `DATABASE=prod`; then table `tdl-prod-todos`, region `us-east-1`, no endpoint, AWS sign-in needed.
-- [ ] **Deployed**: given `DATABASE` not set, `TODOS_TABLE=tdl-staging-todos`; then table `tdl-staging-todos`, no region, no endpoint and no credentials set (the SDK's defaults).
-- [ ] **Nothing set**: given `DATABASE` and `TODOS_TABLE` not set; then stops with `DATABASE must be local, e2e, staging or prod (see .env.example)`.
-- [ ] **Old name**: given `DATABASE=dev`; then stops with the same message.
-- [ ] **Wrong case**: given `DATABASE=Local`; then stops with the same message.
-- [ ] **Empty DATABASE**: given `DATABASE` empty, `TODOS_TABLE=tdl-dev-todos`; then stops with the same message: an empty value is unknown, not missing. Only an absent `DATABASE` means the deployed database.
-- [ ] **Leftover TODOS_TABLE, AWS**: given `DATABASE=staging`, `TODOS_TABLE=tdl-prod-todos`; then table `tdl-staging-todos`.
-- [ ] **Leftover TODOS_TABLE, local**: given `DATABASE=local`, `TODOS_TABLE=tdl-e2e-todos`; then table `tdl-dev-todos`.
+- [x] **Local**: given `DATABASE=local`, `TODOS_TABLE` not set; then table `tdl-dev-todos`, endpoint `http://localhost:8000`, region `local`, no AWS sign-in.
+  Test: `api/tests/resources/todos/todos-table.test.ts::uses tdl-dev-todos in DynamoDB Local, with no AWS sign-in, for local`
+- [x] **E2e**: given `DATABASE=e2e`, `TODOS_TABLE` not set; then table `tdl-e2e-todos`, endpoint `http://localhost:8000`, region `local`, no AWS sign-in.
+  Test: `api/tests/resources/todos/todos-table.test.ts::uses tdl-e2e-todos in DynamoDB Local, with no AWS sign-in, for e2e`
+- [x] **Staging**: given `DATABASE=staging`; then table `tdl-staging-todos`, region `us-east-1`, no endpoint, AWS sign-in needed.
+  Test: `api/tests/resources/todos/todos-table.test.ts::uses tdl-staging-todos in the real DynamoDB in us-east-1, with an AWS sign-in, for staging`
+- [x] **Prod**: given `DATABASE=prod`; then table `tdl-prod-todos`, region `us-east-1`, no endpoint, AWS sign-in needed.
+  Test: `api/tests/resources/todos/todos-table.test.ts::uses tdl-prod-todos in the real DynamoDB in us-east-1, with an AWS sign-in, for prod`
+- [x] **Deployed**: given `DATABASE` not set, `TODOS_TABLE=tdl-staging-todos`; then table `tdl-staging-todos`, no region, no endpoint and no credentials set (the SDK's defaults).
+  Test: `api/tests/resources/todos/todos-table.test.ts::uses the table that TODOS_TABLE names, with the SDK's default settings, for the deployed database`
+- [x] **Nothing set**: given `DATABASE` and `TODOS_TABLE` not set; then stops with `DATABASE must be local, e2e, staging or prod (see .env.example)`.
+  Test: `api/tests/resources/todos/todos-table.test.ts::stops with the DATABASE message when neither DATABASE nor TODOS_TABLE is set`
+- [x] **Old name**: given `DATABASE=dev`; then stops with the same message.
+  Test: `api/tests/database/database.test.ts::refuses the old name dev`
+- [x] **Wrong case**: given `DATABASE=Local`; then stops with the same message.
+  Test: `api/tests/database/database.test.ts::refuses a value in the wrong case`
+- [x] **Empty DATABASE**: given `DATABASE` empty, `TODOS_TABLE=tdl-dev-todos`; then stops with the same message: an empty value is unknown, not missing. Only an absent `DATABASE` means the deployed database.
+  Test: `api/tests/database/database.test.ts::refuses an empty DATABASE as an unknown value, even with a TODOS_TABLE`
+- [x] **Leftover TODOS_TABLE, AWS**: given `DATABASE=staging`, `TODOS_TABLE=tdl-prod-todos`; then table `tdl-staging-todos`.
+  Test: `api/tests/resources/todos/todos-table.test.ts::ignores a leftover TODOS_TABLE for staging`
+- [x] **Leftover TODOS_TABLE, local**: given `DATABASE=local`, `TODOS_TABLE=tdl-e2e-todos`; then table `tdl-dev-todos`.
+  Test: `api/tests/resources/todos/todos-table.test.ts::ignores a leftover TODOS_TABLE for local`
 
 ## Acceptance criteria
 
-- [ ] For the deployed database, an empty `TODOS_TABLE` counts as missing, and gives the rule 6 message.
-- [ ] The commit checks in the project's verification doc pass: ESLint on the committed files, and the `api` package's type check.
-- [ ] The structure file and the API's code map list the new files.
+- [x] For the deployed database, an empty `TODOS_TABLE` counts as missing, and gives the rule 6 message.
+  Test: `api/tests/resources/todos/todos-table.test.ts::stops with the DATABASE message when TODOS_TABLE is empty for the deployed database`
+- [x] The commit checks in the project's verification doc pass: ESLint on the committed files, and the `api` package's type check.
+- [x] The structure file and the API's code map list the new files.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: 015aac9c66bd4593daa2e684588a4383323af8e1
+
+Review (reviews/01/): 1 blocking finding fixed in round one, 2 non-blocking findings recorded, 0 deferred.
+- Fixed: F1 (spec). The local and e2e tests didn't check the fake credentials `local`/`local`. Invariant 2 and the seam require that check.
+- Non-blocking: S1 (standards, judgment). The client settings and the table names duplicate the old files. Ticket 02 or a later ticket removes the old files, and the duplication goes away with them.
+- Non-blocking: S2 (standards, judgment). `todosTable` branches on the Database value more than once. The function is small, so the code stays as it is.
+
+For the next builders:
+- `todosTable(database, env)` takes the environment as a parameter. The Repository calls `todosTable(readDatabase(process.env), process.env)`. Seed Staging can call `todosTable("staging", process.env)`.
+- The sign-in need is `false` for the deployed database. Rule 9 checks the sign-in only for staging and prod.
+- The Repository already has a local variable named `todosTable` (the DynamoDB Toolbox `Table`). Rename one of the two when the Repository imports the function.
+- A caller that needs a document client wraps the client: `DynamoDBDocumentClient.from(table.client)`.
+- `database.ts` exports `UNKNOWN_DATABASE_MESSAGE`. The template can reuse it for a missing `ARTICLES_TABLE`.
+- The old files `dynamodb-client-config.ts` and `todos-table-name.ts`, and their tests, still exist. Their entries in `docs/structure.md` and `api/CLAUDE.md` still exist too.

@@ -391,6 +391,13 @@ to-do-list/
 │   │   │   ├── handler-registry.ts   re-exports every route handler, under the name routes.json uses
 │   │   │   └── logger.ts             the one Powertools Logger the whole function writes with
 │   │   ├── database/
+│   │   │   ├── database.ts       the database part, which names no Resource: readDatabase reads DATABASE
+│   │   │   │                     and returns local, e2e, staging or prod, deployed when DATABASE is
+│   │   │   │                     absent, or throws "DATABASE must be local, e2e, staging or prod (see
+│   │   │   │                     .env.example)"; databaseClient gives a new DynamoDBClient and whether
+│   │   │   │                     an AWS sign-in is needed: DynamoDB Local on port 8000, with fake
+│   │   │   │                     credentials, for local and e2e, us-east-1 and a sign-in for staging
+│   │   │   │                     and prod, the SDK's defaults for deployed. No caller uses it yet
 │   │   │   ├── dynamodb-client-config.ts  dynamoDbClientConfig: the DynamoDB client's settings for a
 │   │   │   │                         DATABASE value; DynamoDB Local on port 8000, with fake
 │   │   │   │                         credentials, for local, the real DynamoDB in us-east-1 for
@@ -416,6 +423,10 @@ to-do-list/
 │   │           │                         creates, lists, changes and deletes one Owner's Todos; the table
 │   │           │                         name comes from todosTableName, and the client's settings from
 │   │           │                         DATABASE
+│   │           ├── todos-table.ts        todosTable: the todos table's name, client and sign-in need for a
+│   │           │                         database; tdl-dev-todos for local, tdl-<database>-todos for the
+│   │           │                         others, and TODOS_TABLE for deployed, where a missing or empty
+│   │           │                         one throws the DATABASE message. No caller uses it yet
 │   │           ├── todo-id.ts            checks a Todo ID: 1 to 64 letters, digits or hyphens
 │   │           └── route-handlers/       one file per route
 │   │               ├── list-todos.ts             GET /api/todos: the Owner's Todos, newest first
@@ -472,6 +483,7 @@ to-do-list/
 │       ├── fixtures/
 │       │   └── events.ts   makeEvent: a whole API Gateway event, with the token's sub claim, from the parts a route handler reads
 │       ├── database/
+│       │   ├── database.test.ts   readDatabase refuses an old, a wrongly cased and an empty DATABASE
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
 │       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
@@ -500,6 +512,10 @@ to-do-list/
 │       └── resources/
 │           └── todos/
 │               ├── todo-id.test.ts   isValidTodoId: the IDs it accepts and refuses
+│               ├── todos-table.test.ts   the todos table for each environment: the name, the endpoint,
+│               │                     the region and the sign-in need for local, e2e, staging, prod
+│               │                     and deployed; a leftover TODOS_TABLE is ignored; a missing or
+│               │                     empty TODOS_TABLE for deployed throws the DATABASE message
 │               └── route-handlers/   one <name>.test.ts per route handler, with the repository
 │                                     replaced by vi.mock
 │

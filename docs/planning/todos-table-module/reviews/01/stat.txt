@@ -1,0 +1,8 @@
+ api/CLAUDE.md                                      |  1 +
+ api/src/database/database.ts                       | 46 +++++++++++++
+ api/src/resources/todos/todos-table.ts             | 20 ++++++
+ api/tests/database/database.test.ts                | 19 ++++++
+ api/tests/resources/todos/todos-table.test.ts      | 79 ++++++++++++++++++++++
+ .../todos-table-module/tickets/01-the-module.md    | 44 +++++++-----
+ docs/structure.md                                  | 16 +++++
+ 7 files changed, 209 insertions(+), 16 deletions(-)
