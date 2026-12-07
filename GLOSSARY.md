@@ -99,8 +99,11 @@ One complete copy of the app in AWS, with its own frontend, API and todos table,
 _Avoid_: stage, deployment, site
 
 **Staging**:
-The Environment for trying the app online before production. Anyone can open its Sign-in Page, but only the Google accounts on the Staging Google project's test list can sign in. Search engines stay out.
+The Environment for trying the app online before production. Anyone can open its Sign-in Page, but only the Google accounts on the Staging Allowlist can sign in. Search engines stay out.
 _Avoid_: dev, test, preview
+
+**Staging Allowlist**:
+The email addresses of the Google accounts that may sign in to Staging. They live in Parameter Store, not in git (ADR 0019).
 
 **Production**:
 The Environment that people use for real, at `todos.msemko.com`. Anyone with a Google account can sign in.

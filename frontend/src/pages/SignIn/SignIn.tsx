@@ -30,9 +30,11 @@ export const SignIn: FC = () => {
     }
   }, [location, navigate, status]);
 
-  // With identity_provider, Cognito sends the browser straight on to Google, with no Cognito page in between.
+  // With identity_provider, Cognito sends the browser straight on to Google, with no Cognito page in between. Cognito
+  // passes prompt=select_account on to Google, which then always shows its account chooser: without it, Google can
+  // sign the last account in again with no screen after "Sign out", because "Sign out" doesn't end Google's session.
   const continueWithGoogle = () => {
-    void auth.signinRedirect({ extraQueryParams: { identity_provider: "Google" } });
+    void auth.signinRedirect({ extraQueryParams: { identity_provider: "Google" }, prompt: "select_account" });
   };
 
   if (status === "loading") {

@@ -26,6 +26,19 @@ resource "aws_cognito_user_pool" "users" {
   admin_create_user_config {
     allow_admin_create_user_only = true
   }
+
+  # The Staging Allowlist check (sign-in-allowlist.tf), only where sign_in_allowlist_enabled is on. A change here
+  # updates the pool in place.
+  dynamic "lambda_config" {
+    for_each = var.sign_in_allowlist_enabled ? [1] : []
+
+    content {
+      pre_token_generation_config {
+        lambda_arn     = aws_lambda_function.sign_in_allowlist[0].arn
+        lambda_version = "V1_0"
+      }
+    }
+  }
 }
 
 # The developer puts the secret in by hand, once per Environment (docs/sign-in-setup.md, step 2), so it never reaches
@@ -125,11 +138,20 @@ resource "aws_cognito_user_pool_domain" "auth" {
   domain          = local.auth_domain
   user_pool_id    = aws_cognito_user_pool.users.id
   certificate_arn = aws_acm_certificate_validation.auth.certificate_arn
-  # The classic hosted UI, which needs no branding style. The sign-in goes straight to Google, so no Cognito page shows.
-  managed_login_version = 1
+  # Managed login, not the classic hosted UI: only managed login passes prompt=select_account on to Google, so that
+  # Google shows its account chooser after "Sign out". The sign-in goes straight to Google, so no Cognito sign-in page
+  # shows; the branding below styles Cognito's remaining pages, such as its error page.
+  managed_login_version = 2
 
   # Cognito refuses a custom domain whose parent domain has no A record.
   depends_on = [aws_route53_record.site]
+}
+
+# Managed login needs a branding for the app client. Cognito's own default style is enough.
+resource "aws_cognito_managed_login_branding" "web" {
+  user_pool_id                = aws_cognito_user_pool.users.id
+  client_id                   = aws_cognito_user_pool_client.web.id
+  use_cognito_provided_values = true
 }
 
 resource "aws_route53_record" "auth" {

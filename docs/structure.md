@@ -160,7 +160,8 @@ to-do-list/
 │   │   │                                           Checks, has no bypass, and lives in the repo
 │   │   │                                           as JSON
 │   │   ├── 0013-staging-protected-by-the-sign-in.md   Staging is protected by the sign-in, not by a
-│   │   │                                              password; replaces ADR 0004
+│   │   │                                              password; replaces ADR 0004; changed by
+│   │   │                                              ADR 0019
 │   │   ├── 0014-api-gateway-checks-every-token.md   API Gateway's JWT authorizer checks every
 │   │   │                                            token; Lambda has no token code
 │   │   ├── 0015-cognito-sub-is-the-owner.md   the Cognito sub is each Todo's Owner
@@ -169,9 +170,13 @@ to-do-list/
 │   │   ├── 0017-cloudfront-pay-as-you-go-with-a-budget-alert.md   CloudFront stays pay-as-you-go,
 │   │   │                                                          and the monthly budget alert is
 │   │   │                                                          the only cost guard
-│   │   └── 0018-local-table-names-are-constants.md   the local table names are constants, and
-│   │                                                 DATABASE=e2e chooses the e2e table; only the
-│   │                                                 deployed Lambda reads TODOS_TABLE
+│   │   ├── 0018-local-table-names-are-constants.md   the local table names are constants, and
+│   │   │                                             DATABASE=e2e chooses the e2e table; only the
+│   │   │                                             deployed Lambda reads TODOS_TABLE
+│   │   └── 0019-staging-allowlist-in-a-cognito-trigger.md   a Cognito trigger checks the Staging
+│   │                                                        Allowlist, because Google's Testing
+│   │                                                        mode lets any account in; changes
+│   │                                                        ADR 0013
 │   ├── agents/
 │   │   ├── domain.md       tells AI coding agents to read GLOSSARY.md and the ADRs before exploring,
 │   │   │                   and to use the glossary's terms
@@ -640,9 +645,11 @@ to-do-list/
     │   │                   Node vm sandbox
     │   ├── cloudfront-noindex.test.ts   the viewer response function's noindex header, run in a Node
     │   │                   vm sandbox
-    │   └── mail-forwarder.test.ts   the email forwarder, driven through its handler with sample SES
-    │                       events and a fake bucket and SES: the rewritten From and Reply-To, the
-    │                       spam and virus verdicts, the subject and the body kept as they are
+    │   ├── mail-forwarder.test.ts   the email forwarder, driven through its handler with sample SES
+    │   │                   events and a fake bucket and SES: the rewritten From and Reply-To, the
+    │   │                   spam and virus verdicts, the subject and the body kept as they are
+    │   └── sign-in-allowlist.test.ts   the Staging Allowlist check, driven through its handler with
+    │                       sample Cognito events and a fake parameter: who gets in and who doesn't
     │
     ├── bootstrap/          the S3 bucket that holds the other configurations' state
     │   ├── main.tf                 state kept in a local file, which git ignores
@@ -704,8 +711,19 @@ to-do-list/
     │       │                       client ID from the variable, the client secret from Parameter Store, the
     │       │                       scopes openid email profile, email and name mapped), the app client
     │       │                       tdl-<environment>-web (public, code grant, the callback and sign-out URLs,
-    │       │                       Cognito's default token lifetimes), and the domain auth.<domain> with its
-    │       │                       ACM certificate, its validation record and its alias record
+    │       │                       Cognito's default token lifetimes), the domain auth.<domain> (managed
+    │       │                       login, with Cognito's default branding) with its ACM certificate, its
+    │       │                       validation record and its alias record, and the Staging Allowlist
+    │       │                       trigger when sign_in_allowlist_enabled is on
+    │       ├── sign-in-allowlist.tf   the Staging Allowlist, only when sign_in_allowlist_enabled is on:
+    │       │                       the function tdl-<environment>-sign-in-allowlist (Node.js 26, arm64,
+    │       │                       128 MB, 5 seconds), its role (reads only the parameter
+    │       │                       /tdl-<environment>/sign-in-allowlist), its log group (kept 14 days)
+    │       │                       and Cognito's permission to start it
+    │       ├── sign-in-allowlist/  the Staging Allowlist function's code, zipped with no build step
+    │       │   ├── allowlist.mjs   the logic: refuses an email address that isn't on the list
+    │       │   └── index.mjs       the Lambda entry point: reads the list from Parameter Store, with
+    │       │                       the AWS SDK from Lambda's runtime
     │       ├── domain.tf           the site's own domain, only when domain is set: the ACM certificate,
     │       │                       its DNS validation record and the alias record to the distribution,
     │       │                       in the existing zone, which Terraform only looks up
@@ -714,8 +732,9 @@ to-do-list/
     │       │                       by default), site_distribution_tags, and the todos table's
     │       │                       deletion_protection_enabled and point_in_time_recovery_enabled
     │       │                       (both off by default), google_client_id,
-    │       │                       localhost_sign_in_enabled and
-    │       │                       user_pool_deletion_protection_enabled (both off by default)
+    │       │                       localhost_sign_in_enabled,
+    │       │                       user_pool_deletion_protection_enabled and
+    │       │                       sign_in_allowlist_enabled (all three off by default)
     │       └── outputs.tf          the module's outputs: api_url, site_url (the domain when set,
     │                               otherwise the CloudFront URL), cognito_domain and
     │                               cognito_client_id (for the React front end's build),

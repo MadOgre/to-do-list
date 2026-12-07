@@ -5,11 +5,18 @@
     "target": "esnext",
     "lib": ["esnext"],
     "types": ["node"],
-    // The email forwarder's logic is plain JavaScript with JSDoc types, so its test can import those types.
+    // The email forwarder's and the Staging Allowlist check's logic is plain JavaScript with JSDoc types, so their tests
+    // can import those types.
     "allowJs": true,
     "checkJs": true
   },
-  // Not the forwarder's index.mjs: it imports the AWS SDK, which Lambda's runtime provides and this package doesn't
+  // Not the two index.mjs files: they import the AWS SDK, which Lambda's runtime provides and this package doesn't
   // install.
-  "include": ["deploy-decision", "tests", "account/mail-forwarder/forwarder.mjs", "vitest.config.ts"]
+  "include": [
+    "deploy-decision",
+    "tests",
+    "account/mail-forwarder/forwarder.mjs",
+    "modules/app/sign-in-allowlist/allowlist.mjs",
+    "vitest.config.ts"
+  ]
 }
