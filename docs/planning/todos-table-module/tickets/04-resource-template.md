@@ -1,6 +1,6 @@
 # 04 - The template for a new Resource uses the module's pattern
 
-**Status:** todo
+**Status:** done
 **Blocked by:** 01
 **Model:** opus
 **Skills:** None
@@ -32,16 +32,22 @@ None: rule 14 has no seam. The template's code lives in a Markdown file, so no a
 
 ### Rules 12 to 14: Seed Staging, the e2e run, pnpm dev:offline and the template each have one fixed place
 
-- [ ] **Template, local**: given an articles Resource built from the template, `DATABASE=local`; then table `tdl-dev-articles` in DynamoDB Local.
-- [ ] **Template, deployed**: given the same Resource, `DATABASE` not set, `ARTICLES_TABLE=tdl-prod-articles`; then table `tdl-prod-articles`, the SDK's defaults.
+- [x] **Template, local**: given an articles Resource built from the template, `DATABASE=local`; then table `tdl-dev-articles` in DynamoDB Local.
+- [x] **Template, deployed**: given the same Resource, `DATABASE` not set, `ARTICLES_TABLE=tdl-prod-articles`; then table `tdl-prod-articles`, the SDK's defaults.
 
 Both scenarios are in "Verified another way": tick each one when the code review checks it.
 
 ## Acceptance criteria
 
-- [ ] The code review compares the template's articles table name with the todos table name file, line by line. Only the Resource's name and variable differ.
-- [ ] No commit checks apply: the commit holds only Markdown.
+- [x] The code review compares the template's articles table name with the todos table name file, line by line. Only the Resource's name and variable differ.
+- [x] No commit checks apply: the commit holds only Markdown.
 
 ## Notes
 
-(Empty. `/forge:implement` adds notes here.)
+Base: 5b8f4cb621b2815a9b4f546b88e9238aa25dc0b9
+
+Review (reviews/04/): 0 blocking findings, 2 non-blocking findings recorded, 0 deferred.
+- Non-blocking: S1 (standards, judgment). The guide's `api/dev/reset-local-db.ts` row doesn't say that the reset takes its table name from the new Resource's table name. Ticket 03 changed the reset to `resetTable`, so the row may need a later update.
+- Non-blocking: S2 (standards, judgment). The template Repository's comment "The table name chooses the table" could name `articles-table.ts`.
+- The Spec reviewer compared the template's `articles-table.ts` with `todos-table.ts` line by line. Only the Resource's names and variable differ. The reviewer also checked both template scenarios in the code. Those boxes are ticked on that check.
+- The builder put both template blocks into a temporary `api/src/resources/articles/` folder. The `api` type check and ESLint passed. The builder then deleted the folder.

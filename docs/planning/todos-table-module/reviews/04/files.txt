@@ -1,0 +1,2 @@
+docs/adding-and-removing-resources.md
+docs/planning/todos-table-module/tickets/04-resource-template.md

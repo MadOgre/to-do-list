@@ -1,0 +1,150 @@
+diff --git a/docs/adding-and-removing-resources.md b/docs/adding-and-removing-resources.md
+index 2566d9a..a8e0c91 100644
+--- a/docs/adding-and-removing-resources.md
++++ b/docs/adding-and-removing-resources.md
+@@ -9,7 +9,7 @@ The examples add a resource called `articles`, with one route, `GET /api/article
+ | Place | What the resource has there |
+ | --- | --- |
+ | `api/package.json` | Nothing new: the DynamoDB packages are already there, for the todos resource. |
+-| `api/src/resources/<resource>/` | Its repository and its ID rule, and `route-handlers/`, with one file per route. |
++| `api/src/resources/<resource>/` | Its table name, its repository and its ID rule, and `route-handlers/`, with one file per route. |
+ | `common/src/<resource>.ts` | Its schemas: the item and each request body. `common/src/index.ts` exports them. |
+ | `api/routes.json` | One entry per route. |
+ | `api/src/router/handler-registry.ts` | One export line per route handler. |
+@@ -18,7 +18,6 @@ The examples add a resource called `articles`, with one route, `GET /api/article
+ | `api/dev/seeds/<resource>.ts` | Its Seed: each Owner's ID, and that Owner's items, which `pnpm db:reset` writes to the local table. |
+ | `api/dev/reset-local-db.ts` | About 10 lines: delete its local table, create it again with its keys, and write its Seed. |
+ | `api/tests/resources/<resource>/` | One test file per route handler, in `route-handlers/`, and a test of its ID rule. |
+-| `.env.example` | Its table's variable. |
+ | `infra/modules/app/dynamodb.tf` | Its table. |
+ | `infra/modules/app/main.tf` | Its table's policy, and its table's variable in the function. |
+ | `docs/structure.md` | Its folders and its table. |
+@@ -47,10 +46,34 @@ export const isValidArticleId = (id: string | undefined): id is string =>
+   typeof id === "string" && ARTICLE_ID_REGEX.test(id);
+ ```
+ 
+-The repository, `articles-repository.ts`: the only file that touches the articles table. It reads the table's name from `ARTICLES_TABLE`, and imports from Toolbox's separate paths (`dynamodb-toolbox/entity` and so on), which keep the bundle smaller than the root import.
++The table name, `articles-table.ts`: it builds the table's name and asks the database part, `api/src/database/database.ts`, for the client. `DATABASE` alone chooses the table (ADR 0008 and ADR 0018). `local` uses `tdl-dev-articles`. `e2e`, `staging` and `prod` use `tdl-e2e-articles`, `tdl-staging-articles` and `tdl-prod-articles`. Only the deployed Lambda, which has no `DATABASE`, reads `ARTICLES_TABLE`, which Terraform sets. The file copies `api/src/resources/todos/todos-table.ts`, with the resource's name and variable changed.
++
++```ts
++import { type Database, databaseClient, type DatabaseClient, UNKNOWN_DATABASE_MESSAGE } from "../../database/database.ts";
++
++export interface ArticlesTable extends DatabaseClient {
++  name: string;
++}
++
++// When DATABASE is set, it alone chooses the table (ADR 0008), so an ARTICLES_TABLE left over in an old .env
++// can't send a write to another table. Only the deployed Lambda reads ARTICLES_TABLE, which Terraform sets.
++// A missing ARTICLES_TABLE there gets the DATABASE message, because a developer who sees it has no DATABASE,
++// and .env.example has no ARTICLES_TABLE.
++export const articlesTable = (database: Database, env: NodeJS.ProcessEnv): ArticlesTable => {
++  if (database === "deployed") {
++    if (!env.ARTICLES_TABLE) {
++      throw new Error(UNKNOWN_DATABASE_MESSAGE);
++    }
++    return { name: env.ARTICLES_TABLE, ...databaseClient(database) };
++  }
++  const tableNamePart = database === "local" ? "dev" : database;
++  return { name: `tdl-${tableNamePart}-articles`, ...databaseClient(database) };
++};
++```
++
++The repository, `articles-repository.ts`: the only file that touches the articles table. It gets the table's name and client from `articles-table.ts`, and imports from Toolbox's separate paths (`dynamodb-toolbox/entity` and so on), which keep the bundle smaller than the root import.
+ 
+ ```ts
+-import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+ import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+ import { Entity } from "dynamodb-toolbox/entity";
+ import { GetItemCommand } from "dynamodb-toolbox/entity/actions/get";
+@@ -58,24 +81,23 @@ import { item } from "dynamodb-toolbox/schema/item";
+ import { string } from "dynamodb-toolbox/schema/string";
+ import { Table } from "dynamodb-toolbox/table";
+ 
+-const { ARTICLES_TABLE } = process.env;
+-if (!ARTICLES_TABLE) {
+-  throw new Error("ARTICLES_TABLE environment variable must be set");
+-}
++import { readDatabase } from "../../database/database.ts";
++import { articlesTable } from "./articles-table.ts";
+ 
+-const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient());
++// The table name chooses the table and its client from DATABASE, or from ARTICLES_TABLE in the deployed Lambda.
++const { name, client } = articlesTable(readDatabase(process.env), process.env);
+ 
+-const articlesTable = new Table({
+-  name: ARTICLES_TABLE,
++const table = new Table({
++  name,
+   partitionKey: { name: "id", type: "string" },
+-  documentClient,
++  documentClient: DynamoDBDocumentClient.from(client),
+ });
+ 
+ // The table holds only articles, so Toolbox's _et attribute adds nothing.
+ // Without _et, _ct and _md, items that the CLI writes read the same as items that this code writes.
+ const Article = new Entity({
+   name: "Article",
+-  table: articlesTable,
++  table,
+   entityAttribute: false,
+   timestamps: false,
+   schema: item({
+@@ -150,7 +172,7 @@ export { getArticle } from "../resources/articles/route-handlers/get-article.ts"
+ 
+ Add one test file per route handler, at the same path as the route handler under `api/tests/`, with `.test` before `.ts`: `route-handlers/get-article.test.ts`. `pnpm test` finds every `*.test.ts` file in `api/tests/`.
+ 
+-The test replaces the repository with `vi.mock`, so no test talks to DynamoDB, and the real file's `ARTICLES_TABLE` check never runs. The factory returns every export of the repository that the route handler uses, each function as `vi.fn()`. Each test sets the repository's answer with `mockResolvedValue`, and builds its event with `makeEvent` from `api/tests/fixtures/events.ts`. Test each response the route handler can give: here 200, 404 and 400.
++The test replaces the repository with `vi.mock`, so no test talks to DynamoDB, and the real file never chooses a table. The factory returns every export of the repository that the route handler uses, each function as `vi.fn()`. Each test sets the repository's answer with `mockResolvedValue`, and builds its event with `makeEvent` from `api/tests/fixtures/events.ts`. Test each response the route handler can give: here 200, 404 and 400.
+ 
+ ```ts
+ import { describe, expect, it, vi } from "vitest";
+@@ -255,12 +277,7 @@ Add the table's name to the function's `environment.variables` in `main.tf`:
+ 
+ ### 7. The local settings
+ 
+-Add the variable to `.env.example`, with a comment, and to your own `.env`, so `pnpm dev` and `pnpm invoke` have it. Locally, the code uses a table in DynamoDB Local:
+-
+-```sh
+-# The articles table, named in infra/modules/app/dynamodb.tf.
+-ARTICLES_TABLE=tdl-dev-articles
+-```
++Nothing changes in `.env.example` or in your own `.env`. `DATABASE` alone chooses the local table: `DATABASE=local` uses `tdl-dev-articles` in DynamoDB Local, and `DATABASE=e2e` uses `tdl-e2e-articles`. Don't add `ARTICLES_TABLE` to either file. Only the deployed Lambda reads `ARTICLES_TABLE`, which Terraform sets (section 6).
+ 
+ ### 8. Deploy
+ 
+@@ -293,7 +310,7 @@ Update `docs/structure.md`.
+ - `pnpm typecheck` (part of `pnpm verify`): a handler that doesn't match `RouteHandler`, or an outcome code that isn't in `RequestOutcomeCode`.
+ - `pnpm test`: a route handler that gives the wrong response for a repository answer or a bad request.
+ - The startup check in `api/src/router/router.ts`: a `routes.json` entry whose handler isn't exported. Every route then answers 500, and the function's log says `routes.json: no handler named …`.
+-- The repository's startup check: a missing `ARTICLES_TABLE` stops the function, and every route answers 500.
++- The table name's startup check: in the deployed Lambda, a missing `ARTICLES_TABLE` stops the function, and every route answers 500.
+ - Nothing catches an exported handler that no route names. It's never called.
+ - Nothing catches a missing permission before a request uses it: the function's log says `is not authorized to perform: dynamodb:…`, with the action and the ARN.
+ 
+@@ -302,7 +319,7 @@ Update `docs/structure.md`.
+ 1. Remove its entries from `api/routes.json` and its lines from `api/src/router/handler-registry.ts`, in the same change. Removing only the exports breaks every route at startup. If no handler is left, put back `export {};`.
+ 2. Delete `api/src/resources/articles/`, `api/tests/resources/articles/`, `api/dev/sample-events/articles/` and `common/src/articles.ts`, and remove its export lines from `common/src/index.ts`.
+ 3. In `api/src/route-handler-tools/outcome-codes.ts` and `common/src/error-body.ts`, remove the codes no other resource uses. TypeScript doesn't warn about unused codes: check each one with `grep -rn '"XXXXXXX"' api/src common/src frontend/src`, with the code in place of `XXXXXXX`.
+-4. In `infra/modules/app/`, remove its table from `dynamodb.tf`, and its policy and its variable from `main.tf`. Remove the variable from `.env.example` and `.env` too.
++4. In `infra/modules/app/`, remove its table from `dynamodb.tf`, and its policy and its variable from `main.tf`.
+ 5. Deploy: `pnpm deploy:staging`. Read the plan before answering `yes`: the table and the policy destroyed, one route destroyed per removed entry, and the function updated. **Destroying the table deletes every item in it.** No undo. See [Its data goes with the table](#its-data-goes-with-the-table).
+ 6. If it was the last resource, also delete `infra/modules/app/dynamodb.tf`, and remove `@aws-sdk/lib-dynamodb` and `dynamodb-toolbox` from the API, with your dev server stopped: `pnpm --filter @to-do-list/api remove @aws-sdk/lib-dynamodb dynamodb-toolbox`.
+ 7. Update `docs/structure.md`.
+diff --git a/docs/planning/todos-table-module/tickets/04-resource-template.md b/docs/planning/todos-table-module/tickets/04-resource-template.md
+index 308ab9f..163db4f 100644
+--- a/docs/planning/todos-table-module/tickets/04-resource-template.md
++++ b/docs/planning/todos-table-module/tickets/04-resource-template.md
+@@ -1,6 +1,6 @@
+ # 04 - The template for a new Resource uses the module's pattern
+ 
+-**Status:** todo
++**Status:** in-progress
+ **Blocked by:** 01
+ **Model:** opus
+ **Skills:** None
+@@ -44,4 +44,4 @@ Both scenarios are in "Verified another way": tick each one when the code review
+ 
+ ## Notes
+ 
+-(Empty. `/forge:implement` adds notes here.)
++Base: 5b8f4cb621b2815a9b4f546b88e9238aa25dc0b9

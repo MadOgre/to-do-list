@@ -1,0 +1,1 @@
+d2416d9 Build the template's articles table name with the database part, and drop ARTICLES_TABLE from the local settings
