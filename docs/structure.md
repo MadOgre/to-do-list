@@ -23,8 +23,6 @@ to-do-list/
 │                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm verify
 │                           (the full check before a PR: install, lint, typecheck, build, test and
 │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
-│                           pnpm dev:offline (pnpm dev with DEV_AUTH=e2e and the e2e config's fake
-│                           Cognito values, for contributors without Staging access),
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
 │                           API's Seed Staging), pnpm deploy:staging
 │                           (build every package, terraform apply in infra/envs/staging,

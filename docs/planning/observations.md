@@ -10,15 +10,6 @@ Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29; planned by the developer, 2
 Axis: spec
 Why deferred: AWS refused the CloudFront Free flat-rate plan, and the project doesn't ask AWS Support again (ADR 0017). So nothing caps the CloudFront bill, and the monthly budget alert in `infra/account/main.tf` only sends an email. The plan: when the budget alert fires, it starts a Lambda function, and the function disables the distributions, so a flood of requests stops costing money. It is a new feature, to start with `/forge:kickoff`.
 
-## Remove pnpm dev:offline, which has no user
-Found: 05-no-local-todos-table-and-seed-staging @ 8d7ef80, in the end-of-feature manual check (2026-12-06)
-Axis: spec
-Why deferred: the developer decided to remove offline mode as its own follow-up feature, not in todos-table-module.
-
-`pnpm dev:offline` serves a contributor without a Google account on the Staging test list (`docs/planning/google-login/decisions.md`). The developer works alone and has Staging access, so the mode has no user. Its sign-in also needs a console snippet. The e2e run doesn't need it: `e2e/playwright.config.ts` sets its own fake sign-in.
-
-The removal touches the `dev:offline` script in the root `package.json`, the `pnpm dev:offline` section of `docs/local-development.md`, the mentions in `docs/structure.md` and the code maps, and invariant 8 of `docs/planning/todos-table-module/SPEC.md` for later readers. The root dev dependency `cross-env` 10.1.0 serves only this script, so it goes too, after the developer's approval. `e2e/fake-cognito.ts` says that the script repeats its values. That comment changes.
-
 ## pnpm invoke should start DynamoDB Local itself
 Found: 05-no-local-todos-table-and-seed-staging @ a000669, in the end-of-feature manual check (2026-12-06)
 Axis: spec
