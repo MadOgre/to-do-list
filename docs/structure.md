@@ -76,10 +76,11 @@ to-do-list/
 │       │                   no prompt, in the GitHub environment staging, signed in to AWS through
 │       │                   OIDC; one deploy at a time; a re-run of a commit that isn't the newest
 │       │                   master skips before the AWS login; see docs/ci-cd.md
-│       └── promote.yml     Promote: the Run workflow button deploys Staging's commit, or does a Rollback
-│                           one release back from what /version.json shows ("One release back"), or
-│                           to the Production Tag in the text field ("The tag below"), to Production
-│                           with pnpm deploy:prod and no prompt, in the GitHub environment production,
+│       └── promote.yml     Promote, named Deploy Production in the Actions tab: the Run workflow
+│                           button deploys Staging's commit, or does a Rollback one release back
+│                           from what /version.json shows ("One release back"), or to the
+│                           Production Tag in the text field ("The tag below"), to Production with
+│                           pnpm deploy:prod and no prompt, in the GitHub environment production,
 │                           signed in to AWS through OIDC; one Production deploy at a time; a refusal
 │                           fails the run before the AWS login; a new Production Tag is pushed only
 │                           after the deploy passes; see docs/ci-cd.md
