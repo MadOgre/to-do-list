@@ -109,9 +109,8 @@ resource "aws_apigatewayv2_integration" "api" {
   payload_format_version = "2.0"
 }
 
-# Checks the Cognito access token in the Authorization header (ADR 0014). A missing, expired or forged token gets 401
-# from API Gateway, and the function never runs. Cognito's access tokens have no aud claim, so API Gateway compares
-# their client_id with the audience.
+# Checks the Cognito access token in the Authorization header (ADR 0014). Cognito's access tokens have no aud claim, so
+# API Gateway compares their client_id with the audience.
 resource "aws_apigatewayv2_authorizer" "cognito" {
   api_id           = aws_apigatewayv2_api.api.id
   name             = "${local.prefix}-cognito"

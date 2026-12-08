@@ -1,39 +1,9 @@
 # Observations
 
-## A refused e2e run can delete another run's test results
-Found: 05-tests-for-the-theme @ c382f3a
-Axis: spec
-Why deferred: the port check stops a second `pnpm test:e2e`, but Playwright may empty `e2e/test-results/` first, which deleted the running suite's trace files once. It needs the developer to start two runs at once, and it loses only failure files.
-
-## The CloudFront origin ids are repeated literals
-Found: 04-api-through-cloudfront @ 35c2171
-Axis: standards
-Why deferred: the origin ids `"site-bucket"` and `"api"` each appear twice in `infra/modules/app/site.tf`; the pattern follows the existing code, and no behavior depends on it.
-
-## A git tag that contains `"` makes `/version.json` invalid JSON
-Found: prod-environment, branch review @ c247ab9
-Axis: spec
-Why deferred: `bin/upload-frontend.sh` writes the `git describe` value into `version.json` with no escaping. Git allows `"` in a tag name, but the project's tags don't use it. The developer judged the risk low.
-
 ## Lighter libraries for the frontend bundle
 Found: 04-the-sign-in-page-guards-the-to-do-screen @ 942eaea
 Axis: standards
 Why deferred: the main chunk is 736 kB minified and 224 kB gzipped, and the app's own code is only 13.5 kB of it. Three libraries have lighter options: `zod` (83.5 kB, `zod/mini`), `axios` (50.4 kB, the built-in `fetch`) and `react-router` (91.1 kB). Each change is its own piece of work, outside the google-login feature.
-
-## `privacy-policy.spec.ts` timed out once, with no known cause
-Found: 08-the-avatar-and-sign-out @ 460d26a
-Axis: spec
-Why deferred: "links back to the to-do screen" timed out after 30 seconds, while the fixture's `GET /api/todos` didn't answer. The test then passed in 3 full runs. Two possible causes, not checked: DynamoDB Local stalled (the client in `api/src/database/dynamodb-client-config.ts` sets no request timeout), or a dev-server watcher restarted during the run.
-
-## The renewal after 65 minutes isn't checked by hand yet
-Found: 09-cognito-and-the-jwt-authorizer-in-aws @ 966bd05
-Axis: spec
-Why deferred: rule 6's manual check needs the to-do screen open for 65 minutes, then a new Todo that saves with no sign-in. The developer chose to assume that the renewal works, and to check it at a later chance. The e2e tests cover the renewal only with a fake token.
-
-## Long reasoning comments in Terraform files restate the ADRs
-Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29
-Axis: standards
-Why deferred: `waf.tf` follows the existing style of `cognito.tf` and `site.tf`. A cleanup should cover every Terraform file at once.
 
 ## Follow-up feature: turn CloudFront off automatically when the budget alert fires
 Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29; planned by the developer, 2026-12-06
@@ -57,3 +27,20 @@ Why deferred: the developer asked for it as a later improvement. todos-table-mod
 `pnpm invoke` runs only with `DATABASE=local`, so it always needs DynamoDB Local on port 8000. It doesn't start DynamoDB Local, so it fails with `connect ECONNREFUSED 127.0.0.1:8000` unless `pnpm dev` already runs. The developer finds it odd that the invoke depends on the dev server.
 
 Reset Local Database (`api/dev/reset-local-db.ts`) already solves this. It starts DynamoDB Local when nothing answers on port 8000, and stops it at the end, also after a failure (invariant 6 of `docs/planning/todos-table-module/SPEC.md`). `pnpm invoke` could reuse that start-and-stop step. `docs/local-development.md` (the `pnpm invoke` paragraph) would then drop the need for `pnpm dev`.
+
+## Done, won't do
+
+### The renewal after 65 minutes isn't checked by hand
+Found: 09-cognito-and-the-jwt-authorizer-in-aws @ 966bd05
+Axis: spec
+Why won't do: the risk is low. The e2e tests cover the renewal with a fake token.
+
+### A refused e2e run can delete another run's test results
+Found: 05-tests-for-the-theme @ c382f3a
+Axis: spec
+Why won't do: only a person who starts a second e2e run during a run can cause it. If the second run deletes the first run's results, that's what the person intended.
+
+### A git tag that contains `"` makes `/version.json` invalid JSON
+Found: prod-environment, branch review @ c247ab9
+Axis: spec
+Why won't do: the likelihood is low. People don't usually put quotes in git tags, and this project's tags don't use them.
