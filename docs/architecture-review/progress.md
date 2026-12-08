@@ -8,10 +8,10 @@ The report is `architecture-review-2026-12-04.html`. `/mattpocock-skills:improve
 
 | # | Candidate | Rating | Status | Feature |
 | --- | --- | --- | --- | --- |
-| 1 | One todos table module for every caller | Strong | In progress | `docs/planning/todos-table-module/` |
+| 1 | One todos table module for every caller | Strong | Shipped (PR #26) | `docs/planning/todos-table-module/` |
 | 2 | A deep Sign In status module on the frontend | Worth exploring | Waiting for the fresh look | |
 | 3 | One local auth adapter, which refuses the e2e user with an AWS table | Strong | The risk is fixed; the adapter itself waits for the fresh look | |
-| 4 | Test the Repository through its interface, against DynamoDB Local | Strong | Waiting for candidate 1 | |
+| 4 | Test the Repository through its interface, against DynamoDB Local | Strong | Waiting for the fresh look | |
 | 5 | Move the Promote decision's GitHub reading into the tested core | Worth exploring | Waiting for the fresh look | |
 | 6 | Test the router and the local API Gateway as one module | Speculative | Waiting for the fresh look | |
 
