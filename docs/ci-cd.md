@@ -90,7 +90,7 @@ The job has a 30-minute timeout. Only the deploy job has the `id-token: write` p
 
 ## Promote
 
-`.github/workflows/promote.yml` deploys the commit that Staging runs to Production, or does a Rollback to an earlier Production Tag. To start it, open the **Actions** tab, choose **Promote**, and click **Run workflow**. The form has the drop-down "What to deploy", with three choices: "Staging's commit" (the default), "One release back" and "The tag below". A text field under the drop-down holds the Production Tag for "The tag below". The run's title in the Actions tab is "Promote: `<choice>`".
+`.github/workflows/promote.yml` deploys the commit that Staging runs to Production, or does a Rollback to an earlier Production Tag. To start it, open the **Actions** tab, choose **Deploy Production**, and click **Run workflow**. The form has the drop-down "What to deploy", with three choices: "Staging's commit" (the default), "One release back" and "The tag below". A text field under the drop-down holds the Production Tag for "The tag below". The run's title in the Actions tab is "Deploy Production: `<choice>`", or "Deploy Production: `<tag>`" for "The tag below".
 
 - **Staging's commit.** Before the AWS login, the job reads the runs of the Staging deploy through the GitHub API, newest first. A cancelled run and a run that skipped (a re-run of an old commit) don't count. The job deploys the commit of the last Staging deploy that passed, even when a newer one still runs. The run's summary then says that a newer Staging deploy was still running.
 - **Refusals.** The run fails before it reaches AWS, in four cases, checked in this order. Only the first one that is true shows:

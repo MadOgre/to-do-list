@@ -1,7 +1,9 @@
 # The Run workflow button deploys the commit that Staging runs to Production with pnpm deploy:prod, or does a Rollback
 # to the commit of an earlier Production Tag. See docs/ci-cd.md.
-name: Promote
-run-name: "Promote: ${{ inputs.what_to_deploy }}"
+# The Actions tab shows this name. GLOSSARY.md and the docs still call the workflow "Promote".
+name: Deploy Production
+# The title shows the choice, or the tag that "The tag below" deploys. An empty tag shows the choice: the run then refuses.
+run-name: "Deploy Production: ${{ inputs.what_to_deploy == 'The tag below' && inputs.tag || inputs.what_to_deploy }}"
 
 on:
   workflow_dispatch:
