@@ -14,7 +14,7 @@ The follow-up numbers and the candidate numbers in the sections below stay fixed
 | 4 | `pnpm invoke` starts the local database itself | Follow-up 3 | Done: PR #34 |
 | 5 | Turn CloudFront off automatically when the AWS budget alert fires | Follow-up 1 | Not started. It changes AWS, so each step waits for the developer's yes |
 | 6 | Tests for the deploy decision's GitHub reading | Candidate 5 | Won't do, decided on 2026-12-15. The reason is under candidate 5 below |
-| 7 | Tests for the API router | Candidate 6 | Not started |
+| 7 | Tests for the API router | Candidate 6 | Done, in a small version: the router's tests, without the dev server |
 | 8 | One module for the sign-in state on the frontend | Candidate 2 | Dropped on 2026-12-08 ("Not now") |
 
 Loose ends in git, outside the table: five stashes (`stash@{0}` to `stash@{4}`) and the local branch `bad_branch` ("test commit"). Later work seems to replace all of them. Nothing deletes them without the developer's yes.
@@ -76,10 +76,11 @@ The first report is `docs/architecture-review/architecture-review-2026-12-04.htm
 - **Why not:** a reading of the untested code found no bug. A timed-out run counts as failed, and both kinds of tag are read correctly. A renamed step or an unknown choice stops the run with an error before the AWS login. All nine Production deploys so far, two of them Rollbacks, ran this code and passed.
 - **When to look again:** when the way that deploys work changes.
 
-### Candidate 6: Test the router and the local API Gateway as one module (Speculative)
+### Candidate 6: Test the router and the local API Gateway as one module (Speculative; a small version is done)
 
 - **Problem:** five files turn a Route Handler's result into a response and an Outcome log line: `api/src/router/router.ts`, `routes.ts`, `logger.ts`, `api/src/route-handler-tools/responses.ts` and `outcome-codes.ts`. They have no test of their own. A mismatched `routeKey` shows only in e2e or after a deploy. An unused handler in `handler-registry.ts` goes unnoticed.
 - **Solution:** keep the files, but test the router through its one interface: an event in, a response and a log line out. Check the handler registry against `api/routes.json` in both directions.
+- **Done on 2026-12-15:** `api/tests/router/router.test.ts` tests the router through `handler`, with the Repository replaced, and checks the registry against `routes.json`. The dev server's part of API Gateway has no unit test, because the e2e tests run it.
 
 ## Not on this list
 

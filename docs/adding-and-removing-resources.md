@@ -325,7 +325,7 @@ Update `docs/structure.md`.
 - `pnpm test:integration`: a repository function that breaks a rule of the table, such as a condition or the order.
 - The startup check in `api/src/router/router.ts`: a `routes.json` entry whose handler isn't exported. Every route then answers 500, and the function's log says `routes.json: no handler named …`.
 - The table name's startup check: in the deployed Lambda, a missing `ARTICLES_TABLE` stops the function, and every route answers 500.
-- Nothing catches an exported handler that no route names. It's never called.
+- `pnpm test`, in `api/tests/router/router.test.ts`: a handler that `handler-registry.ts` exports and no route names.
 - Nothing catches a missing permission before a request uses it: the function's log says `is not authorized to perform: dynamodb:…`, with the action and the ARN.
 
 ## Removing a resource

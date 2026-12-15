@@ -13,7 +13,7 @@ The report is `architecture-review-2026-12-04.html`. `/mattpocock-skills:improve
 | 3 | One local auth adapter, which refuses the e2e user with an AWS table | Strong | The refusal shipped (PR #32); the tidy-up part is optional | |
 | 4 | Test the Repository through its interface, against DynamoDB Local | Strong | Done (PR #33) | |
 | 5 | Move the Promote decision's GitHub reading into the tested core | Worth exploring | Won't do (2026-12-15) | |
-| 6 | Test the router and the local API Gateway as one module | Speculative | Waiting for the fresh look | |
+| 6 | Test the router and the local API Gateway as one module | Speculative | Done in a small version (2026-12-15) | |
 
 ## Log
 
@@ -36,3 +36,4 @@ The report is `architecture-review-2026-12-04.html`. `/mattpocock-skills:improve
 ### 2026-12-15
 
 - **Candidate 5:** the developer decided "Won't do". A reading of `infra/deploy-decision/decide-promote.ts` found no bug: it handles a timed-out run and both kinds of tag correctly, and a renamed step or an unknown choice stops the run before the AWS login. Look again when the way that deploys work changes.
+- **Candidate 6:** done in a small version. `api/tests/router/router.test.ts` checks the response, the outcome log line, a crash, an unknown route, and that `handler-registry.ts` holds exactly the handlers that `routes.json` names. No app code changed. The dev server stays without a unit test, because the e2e tests run it.
