@@ -10,7 +10,7 @@ The follow-up numbers and the candidate numbers in the sections below stay fixed
 | --- | --- | --- | --- |
 | 1 | Remove the `pnpm dev:offline` command | Follow-up 2 | Done: PR #31, merged |
 | 2 | The dev server refuses to start when the test user is pointed at a real AWS database | Candidate 3 | Done: PR #32, merged. The tidy-up part of the candidate is optional, and not in the order |
-| 3 | Tests for the code that reads and writes to-dos, run against the local database | Candidate 4 | In progress, on the branch `test/repository-integration-tests` |
+| 3 | Tests for the code that reads and writes to-dos, run against the local database | Candidate 4 | Done: PR #33 |
 | 4 | `pnpm invoke` starts the local database itself | Follow-up 3 | Not started |
 | 5 | Turn CloudFront off automatically when the AWS budget alert fires | Follow-up 1 | Not started. It changes AWS, so each step waits for the developer's yes |
 | 6 | Tests for the deploy decision's GitHub reading | Candidate 5 | Not started |
@@ -52,7 +52,7 @@ The first report is `docs/architecture-review/architecture-review-2026-12-04.htm
 - **Solution:** one local authorizer module chooses between a token adapter and an e2e adapter. It refuses the e2e adapter with an AWS table: `databaseClient(database)` from candidate 1 already returns `needsAwsSignIn`, which answers "is this table in AWS?". It exports the e2e Owner and the claims builder that the tests use.
 - **Cost (estimate of 2026-12-08):** the refusal alone is about 10 to 20 lines and a few tests, one ticket. The full candidate is about 8 files and 100 to 200 lines, one or two tickets. The risk is low: the code runs only locally and in the tests.
 
-### Candidate 4: Test the Repository through its interface, against DynamoDB Local (Strong)
+### Candidate 4: Test the Repository through its interface, against DynamoDB Local (Strong; done: PR #33)
 
 - **Problem:** the Repository (`api/src/resources/todos/todos-repository.ts`) builds its table at import time from `process.env`. So the Route Handler tests can only mock the whole Repository. Owner scoping, the conditional writes, the 404 or 409 mapping and the newest-first order have no test below e2e. The e2e run uses one Owner, so no test checks that one User can't see another User's Todos.
 - **Solution:** the Repository receives its table from the todos table module of candidate 1. Integration tests run the Repository against DynamoDB Local with two Owners. The table's key definition lives in one place, shared by Reset Local Database and the Seed.
