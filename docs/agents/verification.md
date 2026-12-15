@@ -27,6 +27,7 @@ Run the full set:
 - `pnpm typecheck`: every package
 - `pnpm build`: the frontend and the API's bundle
 - `pnpm test`: every package's unit tests (not the end-to-end tests: `e2e` has no `test` script)
+- `pnpm test:integration`: the API's Repository tests, against a DynamoDB Local of their own on port 8001. They need Java and DynamoDB Local (`bin/setup-local-deps.sh`)
 - `scripts/check-infra.js`: when the branch changes `infra/`, `terraform fmt -check -recursive infra`, then `terraform init -backend=false` and `terraform validate` in each folder with a changed `.tf` file. The init touches no state. On a fresh clone, such as in CI, the init needs no AWS login. In a folder that a real `terraform init` already set up, `-backend=false` reuses the S3 backend from `.terraform/`, so the init needs the AWS login. If the login is missing or expired, ask the developer to run `aws login`
 
 `pnpm check:dev-start` (`scripts/check-dev-start.js`) starts `pnpm dev` without the agent variables, waits until the frontend answers on port 9000 and the API on port 3000, and then stops every process it started by process ID. It refuses to start when one of the ports already answers. `pnpm verify` doesn't include it, because the PR Checks in CI run the same scripts as `pnpm verify`, and CI has no use for a dev server.

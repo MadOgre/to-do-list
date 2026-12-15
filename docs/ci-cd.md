@@ -13,7 +13,7 @@ How the GitHub Actions workflows in `.github/workflows/` work, and the ruleset t
 | `build` | `pnpm build` |
 | `unit-tests` | `pnpm -r --reporter-hide-prefix test --reporter=verbose --reporter=github-actions`: the unit tests of every package with a `test` script, in one job. The command is `pnpm test` without the package prefix on each line, so GitHub reads each `::error` line |
 | `terraform` | `node scripts/check-infra.js` |
-| `e2e` | `pnpm test:e2e` |
+| `e2e` | `pnpm test:integration`, then `pnpm test:e2e`. Both need DynamoDB Local, and only this job installs Java and DynamoDB Local |
 
 The jobs run the same root scripts as `pnpm verify`. A new push to the PR cancels the checks that still run, and starts six new ones.
 

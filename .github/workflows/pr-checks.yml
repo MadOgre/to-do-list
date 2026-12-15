@@ -80,6 +80,8 @@ jobs:
       # pnpm db:reset and pnpm dev read the root .env. The e2e run sets DATABASE=e2e over it, which chooses its own table, and no table name.
       - run: cp .env.example .env
       - run: bin/setup-local-deps.sh
+      # In this job, because it is the one with Java and DynamoDB Local.
+      - run: pnpm test:integration
       - id: e2e-tests
         run: pnpm test:e2e
       # Only a run whose tests failed uploads the report. A failure in an earlier step has no report to upload.

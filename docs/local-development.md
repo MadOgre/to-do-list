@@ -110,6 +110,10 @@ On any other error, Seed Staging prints the AWS SDK's message, prints no counts,
 
 `pnpm db:reset` is a separate command, and never reaches AWS.
 
+## Integration tests
+
+`pnpm test:integration`, from the repo root, runs the API's Repository against a real DynamoDB Local: the conditions, the order, and that one Owner can't reach another Owner's Todos. The run starts its own DynamoDB Local on port 8001 and stops it at the end, so `pnpm dev` can keep running. It keeps its tables in memory, so it never touches your Todos. It needs Java and DynamoDB Local (`bin/setup-local-deps.sh`). `pnpm verify` runs it too, and so does the `e2e` PR Check.
+
 ## End-to-end tests
 
 `pnpm test:e2e`, from the repo root, runs the Playwright tests in `e2e/` in headless WebKit, against the real frontend, the API and DynamoDB Local. Playwright starts its own servers: it checks that ports 9000, 3000 and 8000 are free, then runs `pnpm db:reset && pnpm dev` with `DATABASE=e2e`, `DEV_AUTH=e2e` and fake Cognito values (`e2e/fake-cognito.ts`). Each test starts with a stored User in `localStorage`, so it is signed in, and no request reaches Cognito (`e2e/fixtures.ts`). `DATABASE=e2e` gives the reset and the API the table `tdl-e2e-todos` in DynamoDB Local. So the run uses its own table, and never touches your Todos in `tdl-dev-todos` or in AWS. Before each test, the tests delete every Todo in `tdl-e2e-todos`. When the run ends, Playwright stops the servers.

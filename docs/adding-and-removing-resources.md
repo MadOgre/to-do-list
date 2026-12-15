@@ -71,7 +71,7 @@ export const articlesTable = (database: Database, env: NodeJS.ProcessEnv): Artic
 };
 ```
 
-The repository, `articles-repository.ts`: the only file that touches the articles table. It gets the table's name and client from `articles-table.ts`, and imports from Toolbox's separate paths (`dynamodb-toolbox/entity` and so on), which keep the bundle smaller than the root import.
+The repository has two files, as `api/src/resources/todos/` does. `make-articles-repository.ts` is the only file that touches the articles table. It builds the repository on the table that it gets, so an integration test can pass a table of its own. It imports from Toolbox's separate paths (`dynamodb-toolbox/entity` and so on), which keep the bundle smaller than the root import.
 
 ```ts
 import { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
@@ -81,36 +81,47 @@ import { item } from "dynamodb-toolbox/schema/item";
 import { string } from "dynamodb-toolbox/schema/string";
 import { Table } from "dynamodb-toolbox/table";
 
+import type { ArticlesTable } from "./articles-table.ts";
+
+export const makeArticlesRepository = ({ name, client }: ArticlesTable) => {
+  const table = new Table({
+    name,
+    partitionKey: { name: "id", type: "string" },
+    documentClient: DynamoDBDocumentClient.from(client),
+  });
+
+  // The table holds only articles, so Toolbox's _et attribute adds nothing.
+  // Without _et, _ct and _md, items that the CLI writes read the same as items that this code writes.
+  const Article = new Entity({
+    name: "Article",
+    table,
+    entityAttribute: false,
+    timestamps: false,
+    schema: item({
+      id: string().key(),
+      title: string(),
+    }),
+  });
+
+  // The article, or null when there's no article with that ID.
+  const findArticle = async (id: string) => {
+    const { Item } = await Article.build(GetItemCommand).key({ id }).send();
+    return Item ?? null;
+  };
+
+  return { findArticle };
+};
+```
+
+`articles-repository.ts` is the API's repository: the same functions, on the table that `DATABASE` or `ARTICLES_TABLE` chooses. The route handlers import from this file.
+
+```ts
 import { readDatabase } from "../../database/database.ts";
 import { articlesTable } from "./articles-table.ts";
+import { makeArticlesRepository } from "./make-articles-repository.ts";
 
-// The table name chooses the table and its client from DATABASE, or from ARTICLES_TABLE in the deployed Lambda.
-const { name, client } = articlesTable(readDatabase(process.env), process.env);
-
-const table = new Table({
-  name,
-  partitionKey: { name: "id", type: "string" },
-  documentClient: DynamoDBDocumentClient.from(client),
-});
-
-// The table holds only articles, so Toolbox's _et attribute adds nothing.
-// Without _et, _ct and _md, items that the CLI writes read the same as items that this code writes.
-const Article = new Entity({
-  name: "Article",
-  table,
-  entityAttribute: false,
-  timestamps: false,
-  schema: item({
-    id: string().key(),
-    title: string(),
-  }),
-});
-
-// The article, or null when there's no article with that ID.
-export const findArticle = async (id: string) => {
-  const { Item } = await Article.build(GetItemCommand).key({ id }).send();
-  return Item ?? null;
-};
+// The module chooses the table and its client from DATABASE, or from ARTICLES_TABLE in the deployed Lambda.
+export const { findArticle } = makeArticlesRepository(articlesTable(readDatabase(process.env), process.env));
 ```
 
 One file per route, in `route-handlers/`, such as `route-handlers/get-article.ts`. Name the file after its route handler. Each exports a `RouteHandler` (from `api/src/route-handler-tools/route-handler.ts`) that takes the whole event and returns a `Result`: the outcome code, a message for the log, and the response.
@@ -218,7 +229,9 @@ describe("getArticle", () => {
 });
 ```
 
-Test the ID rule too, in `article-id.test.ts`, as `api/tests/resources/todos/todo-id.test.ts` does. The repository itself has no tests yet: they need a real table.
+Test the ID rule too, in `article-id.test.ts`, as `api/tests/resources/todos/todo-id.test.ts` does.
+
+Test the repository against DynamoDB Local, in `make-articles-repository.integration.test.ts`, as `api/tests/resources/todos/make-todos-repository.integration.test.ts` does. Each test builds `makeArticlesRepository` on an empty table of its own. For the table, add a function next to `createTodosTable` in `api/dev/reset-local-db.ts` with the articles table's keys, and one next to `makeTestTodosTable` in `api/tests/fixtures/integration-database.ts`. `pnpm test:integration` runs the file.
 
 ### 5. The outcome codes
 
@@ -309,6 +322,7 @@ Update `docs/structure.md`.
 
 - `pnpm typecheck` (part of `pnpm verify`): a handler that doesn't match `RouteHandler`, or an outcome code that isn't in `RequestOutcomeCode`.
 - `pnpm test`: a route handler that gives the wrong response for a repository answer or a bad request.
+- `pnpm test:integration`: a repository function that breaks a rule of the table, such as a condition or the order.
 - The startup check in `api/src/router/router.ts`: a `routes.json` entry whose handler isn't exported. Every route then answers 500, and the function's log says `routes.json: no handler named …`.
 - The table name's startup check: in the deployed Lambda, a missing `ARTICLES_TABLE` stops the function, and every route answers 500.
 - Nothing catches an exported handler that no route names. It's never called.
