@@ -521,6 +521,8 @@ to-do-list/
 │       │   │                 TODOS_TABLE; a missing SEED_OWNER_ID is reported before a missing DATABASE
 │       │   └── write-todos-seed.test.ts   the Seed writes the six Demo Todos under the given Owner
 │       ├── router/
+│       │   ├── router.test.ts   the router: the response, the outcome log line, a crash, an unknown route, and no
+│       │   │                 unused handler in the registry
 │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
 │       └── resources/
 │           └── todos/
