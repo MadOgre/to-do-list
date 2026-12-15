@@ -30,7 +30,7 @@ API Gateway HTTP API (`infra/modules/app/`) → `handler` in `src/index.ts`, whi
 | Outcome codes and the log format | `src/route-handler-tools/outcome-codes.ts` (its error codes come from `common/src/error-body.ts`), `docs/logging.md` |
 | The shapes of the request, response and error bodies | `common/src/` (the package `@to-do-list/common`) |
 | How the dev server differs from Lambda | `docs/local-development.md` |
-| Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, only with `DATABASE=local`, which `dev/invoke-database.ts` (`checkInvokeDatabase`) checks, as the Owner `SEED_OWNER_ID` names, which `dev/invoke-event.ts` (`withOwner`) puts into the event's claims), `dev/sample-events/` |
+| Run the built function with a sample event | `dev/invoke.ts` (`pnpm invoke`, which starts DynamoDB Local with `withDynamoDbLocal` in `dev/dynamodb-local.ts` when none runs, only with `DATABASE=local`, which `dev/invoke-database.ts` (`checkInvokeDatabase`) checks, as the Owner `SEED_OWNER_ID` names, which `dev/invoke-event.ts` (`withOwner`) puts into the event's claims), `dev/sample-events/` |
 | Reset the local todos table to the Demo Todos | `dev/reset-local-db.ts` (`pnpm db:reset`, the table from `DATABASE`), with the Seed in `dev/seeds/todos.ts`, written under `SEED_OWNER_ID` (`dev/seeds/seed-owner.ts`) |
 | Replace the staging Todos in AWS with the Demo Todos | `dev/seed-staging.ts` (`pnpm seed:staging`), which writes the Seed with `dev/seeds/write-todos-seed.ts` |
 | The dev server's token step and the `DEV_AUTH` check | `dev/dev-auth.ts` (`readToken`, `devAuth`) |

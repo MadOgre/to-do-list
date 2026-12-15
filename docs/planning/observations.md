@@ -10,15 +10,6 @@ Found: 11-waf-and-the-free-flat-rate-plan @ f7c3a29; planned by the developer, 2
 Axis: spec
 Why deferred: AWS refused the CloudFront Free flat-rate plan, and the project doesn't ask AWS Support again (ADR 0017). So nothing caps the CloudFront bill, and the monthly budget alert in `infra/account/main.tf` only sends an email. The plan: when the budget alert fires, it starts a Lambda function, and the function disables the distributions, so a flood of requests stops costing money. It is a new feature, to start with `/forge:kickoff`.
 
-## pnpm invoke should start DynamoDB Local itself
-Found: 05-no-local-todos-table-and-seed-staging @ a000669, in the end-of-feature manual check (2026-12-06)
-Axis: spec
-Why deferred: the developer asked for it as a later improvement. todos-table-module didn't change how `pnpm invoke` reaches DynamoDB Local.
-
-`pnpm invoke` runs only with `DATABASE=local`, so it always needs DynamoDB Local on port 8000. It doesn't start DynamoDB Local, so it fails with `connect ECONNREFUSED 127.0.0.1:8000` unless `pnpm dev` already runs. The developer finds it odd that the invoke depends on the dev server.
-
-Reset Local Database (`api/dev/reset-local-db.ts`) already solves this. It starts DynamoDB Local when nothing answers on port 8000, and stops it at the end, also after a failure (invariant 6 of `docs/planning/todos-table-module/SPEC.md`). `pnpm invoke` could reuse that start-and-stop step. `docs/local-development.md` (the `pnpm invoke` paragraph) would then drop the need for `pnpm dev`.
-
 ## Done, won't do
 
 ### The renewal after 65 minutes isn't checked by hand

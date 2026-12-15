@@ -464,7 +464,8 @@ to-do-list/
 │   │   │                   staging or prod through readDatabase, and throws "DATABASE must be local,
 │   │   │                   e2e, staging or prod (see .env.example)" for the deployed database too
 │   │   ├── dynamodb-local.ts  starts a DynamoDB Local on a port, on disk or in memory, waits for it and
-│   │   │                   stops it; Reset Local Database and the integration tests use it
+│   │   │                   stops it, for the integration tests; withDynamoDbLocal runs one step with it,
+│   │   │                   for Reset Local Database and pnpm invoke
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
 │   │   │                   that DATABASE chooses (tdl-e2e-todos for e2e, tdl-dev-todos for local,
 │   │   │                   staging and prod) in DynamoDB Local, creates it again and writes the Seed
@@ -501,6 +502,8 @@ to-do-list/
 │       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
 │       │   │                 token, a non-token, and a token with no sub or exp give the 401; DEV_AUTH=e2e acts as
 │       │   │                 e2e-user; any other DEV_AUTH value throws, and so does e2e with a table in AWS
+│       │   ├── dynamodb-local.integration.test.ts   withDynamoDbLocal: starts and stops its own DynamoDB
+│       │   │                 Local, also after a failed step, and leaves one that already runs
 │       │   ├── invoke-database.test.ts   pnpm invoke accepts only local; e2e, staging, prod and a
 │       │   │                 missing DATABASE throw
 │       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing
