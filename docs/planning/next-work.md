@@ -11,13 +11,13 @@ The follow-up numbers and the candidate numbers in the sections below stay fixed
 | 1 | Remove the `pnpm dev:offline` command | Follow-up 2 | Done: PR #31, merged |
 | 2 | The dev server refuses to start when the test user is pointed at a real AWS database | Candidate 3 | Done: PR #32, merged. The tidy-up part of the candidate is optional, and not in the order |
 | 3 | Tests for the code that reads and writes to-dos, run against the local database | Candidate 4 | Done: PR #33 |
-| 4 | `pnpm invoke` starts the local database itself | Follow-up 3 | Done |
+| 4 | `pnpm invoke` starts the local database itself | Follow-up 3 | Done: PR #34 |
 | 5 | Turn CloudFront off automatically when the AWS budget alert fires | Follow-up 1 | Not started. It changes AWS, so each step waits for the developer's yes |
-| 6 | Tests for the deploy decision's GitHub reading | Candidate 5 | Not started |
+| 6 | Tests for the deploy decision's GitHub reading | Candidate 5 | Won't do, decided on 2026-12-15. The reason is under candidate 5 below |
 | 7 | Tests for the API router | Candidate 6 | Not started |
 | 8 | One module for the sign-in state on the frontend | Candidate 2 | Dropped on 2026-12-08 ("Not now") |
 
-Loose ends in git, outside the table: four older stashes (`stash@{0}` to `stash@{4}`) and the local branch `bad_branch` ("test commit"). Later work seems to replace all of them. Nothing deletes them without the developer's yes.
+Loose ends in git, outside the table: five stashes (`stash@{0}` to `stash@{4}`) and the local branch `bad_branch` ("test commit"). Later work seems to replace all of them. Nothing deletes them without the developer's yes.
 
 ## Follow-up features
 
@@ -27,6 +27,12 @@ The full entries are in `docs/planning/observations.md`.
 
 - **Why:** AWS refused the CloudFront Free flat-rate plan (ADR 0017). Nothing caps the CloudFront bill. The monthly budget alert in `infra/account/main.tf` only sends an email.
 - **Plan:** the budget alert starts a Lambda function, and the function disables the CloudFront distributions. A flood of requests then stops costing money.
+- **Findings of 2026-12-15, before the kickoff:**
+  - The budget reacts late: AWS updates its cost data only a few times a day (ADR 0017). At 1,000 requests per second, a flood costs about 86 USD a day, so the shutdown limits the damage but doesn't cap it at 10 USD.
+  - An idea to check in the AWS docs: a CloudWatch alarm on the number of requests could react within minutes, with the budget alert as a backup.
+  - The next `terraform apply` can turn a disabled distribution on again, and each merge into `master` deploys Staging. The design must handle that.
+  - The budget covers the whole AWS account, so an unrelated cost can also start the shutdown.
+  - The function can take Production down, so its permission must be narrow.
 - **Start:** `/forge:kickoff cloudfront-budget-shutdown`
 
 ### 2. Remove `pnpm dev:offline` (done: PR #31)
@@ -63,10 +69,12 @@ The first report is `docs/architecture-review/architecture-review-2026-12-04.htm
 - **Why not now:** nothing is broken, and users would see no change. The rewrite touches all the frontend sign-in code (about 370 lines in 11 files), about the size of `todos-table-module`. A mistake there can lock everyone out of the app. The e2e specs already cover the sign-in flows.
 - **When to look again:** when another screen needs a Sign In, or the app gets another way to sign in.
 
-### Candidate 5: Move the Promote decision's GitHub reading into the tested core (Worth exploring)
+### Candidate 5: Move the Promote decision's GitHub reading into the tested core (Won't do, decided 2026-12-15)
 
 - **Problem:** `infra/deploy-decision/deploy-decision.ts` is pure and well tested. But `infra/deploy-decision/decide-promote.ts` maps the GitHub run results, matches step names and parses tags, with no tests. A timed-out run, a renamed step or an annotated tag goes through that untested code.
 - **Solution:** the caller only fetches the raw GitHub runs and the raw tag lines. The tested core does the mapping and the parsing, and owns the choice strings that `promote.yml` copies three times.
+- **Why not:** a reading of the untested code found no bug. A timed-out run counts as failed, and both kinds of tag are read correctly. A renamed step or an unknown choice stops the run with an error before the AWS login. All nine Production deploys so far, two of them Rollbacks, ran this code and passed.
+- **When to look again:** when the way that deploys work changes.
 
 ### Candidate 6: Test the router and the local API Gateway as one module (Speculative)
 
