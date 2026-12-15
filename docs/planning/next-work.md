@@ -1,27 +1,23 @@
-# Next work (handout, 2026-12-08, updated 2026-12-14)
+# Next work (handout, 2026-12-08, updated 2026-12-15)
 
-The open work after the feature `todos-table-module` (PR #26), the cleanups in PRs #28 and #29, and the workflow rename in PR #30. All four PRs are merged.
+The open work after the feature `todos-table-module` (PR #26). The developer works through it one item at a time, in the order of the table below. Small items go as a quick change with one PR; a bigger item may start as its own feature with `/forge:kickoff <slug>`.
 
-Each item starts as its own feature with `/forge:kickoff <slug>`. The slugs below are suggestions. The follow-up numbers and the candidate numbers stay fixed, because `architecture-review-2026-12-08.html` refers to them.
+The follow-up numbers and the candidate numbers in the sections below stay fixed, because `architecture-review-2026-12-08.html` refers to them.
 
-## Where things stand (2026-12-14)
+## Where things stand (2026-12-15)
 
-- **Follow-up 2 (remove `pnpm dev:offline`) is done, but not shipped.** The branch `chore/remove-dev-offline` has one commit, `10beb37`. `pnpm verify` and `pnpm check:dev-start` passed on 2026-12-08, and `master` hasn't moved since. The branch isn't pushed and has no PR.
-- **This handout and the 2026-12-08 review aren't committed.** A stash held them from 2026-12-08 to 2026-12-14 (`stash@{0}`, "architecture review 2026-12-08 and next-work.md"). They're back in the working tree of `chore/remove-dev-offline`. The stash stays as a backup until they're committed.
-- **Candidate 2 is "Not now".** On 2026-12-08 the developer decided not to do it, after a look at its cost. The reasons are under candidate 2 below.
-- **Loose ends in git:** four older stashes (`stash@{1}` to `stash@{4}`, 2026-11-27 to 2026-11-29) and the local branch `bad_branch` ("test commit"). Later work seems to replace the stashes: `scripts/check-dev-start.js` and `bin/setup-local-deps.sh` are on `master`. Nothing deletes them without the developer's yes.
+| # | Item | Source | Status |
+| --- | --- | --- | --- |
+| 1 | Remove the `pnpm dev:offline` command | Follow-up 2 | Done: PR #31, merged |
+| 2 | The dev server refuses to start when the test user is pointed at a real AWS database | Candidate 3 | Done: PR #32, merged. The tidy-up part of the candidate is optional, and not in the order |
+| 3 | Tests for the code that reads and writes to-dos, run against the local database | Candidate 4 | In progress, on the branch `test/repository-integration-tests` |
+| 4 | `pnpm invoke` starts the local database itself | Follow-up 3 | Not started |
+| 5 | Turn CloudFront off automatically when the AWS budget alert fires | Follow-up 1 | Not started. It changes AWS, so each step waits for the developer's yes |
+| 6 | Tests for the deploy decision's GitHub reading | Candidate 5 | Not started |
+| 7 | Tests for the API router | Candidate 6 | Not started |
+| 8 | One module for the sign-in state on the frontend | Candidate 2 | Dropped on 2026-12-08 ("Not now") |
 
-## Plan
-
-1. **Ship follow-up 2.** Push `chore/remove-dev-offline` and open a quick PR. The push waits for the developer's yes.
-2. **Commit this handout and the 2026-12-08 review,** in the same PR or in a docs PR of their own.
-3. **Candidate 3: the refusal first.** The dev server refuses `DEV_AUTH=e2e` with an AWS table. It's small (about one ticket) and closes the one way to touch real data with no sign-in. With `dev:offline` gone, it has one caller less. The tidy-up part of the candidate is optional. Start: `/forge:kickoff local-auth-adapter`
-4. **Candidate 4: test the Repository against DynamoDB Local.** The review's top recommendation: it closes the biggest test gap. Start: `/forge:kickoff repository-integration-tests`
-5. **Follow-up 3: `pnpm invoke` starts DynamoDB Local itself.** Small, and independent of the others.
-6. **Follow-up 1: turn CloudFront off when the budget alert fires.** It changes AWS, so each step waits for the developer's yes.
-7. **Clean up the old stashes and `bad_branch`,** after the developer checks them.
-
-Candidates 5 and 6 stay open, with no place in the order yet.
+Loose ends in git, outside the table: four older stashes (`stash@{0}` to `stash@{4}`) and the local branch `bad_branch` ("test commit"). Later work seems to replace all of them. Nothing deletes them without the developer's yes.
 
 ## Follow-up features
 
@@ -33,9 +29,9 @@ The full entries are in `docs/planning/observations.md`.
 - **Plan:** the budget alert starts a Lambda function, and the function disables the CloudFront distributions. A flood of requests then stops costing money.
 - **Start:** `/forge:kickoff cloudfront-budget-shutdown`
 
-### 2. Remove `pnpm dev:offline` (done on 2026-12-08, waiting for its PR)
+### 2. Remove `pnpm dev:offline` (done: PR #31)
 
-- **Done in:** commit `10beb37` on `chore/remove-dev-offline`. It removes the script, the dev dependency `cross-env` 10.1.0 (approved by the developer), the offline section of `docs/local-development.md`, and the other mentions. It also drops the observation, notes in `todos-table-module`'s spec that invariant 8 no longer applies, and logs the change for candidate 3 in `docs/architecture-review/progress.md`.
+- **Done in:** PR #31. It removes the script, the dev dependency `cross-env` 10.1.0 (approved by the developer), the offline section of `docs/local-development.md`, and the other mentions. It also drops the observation, notes in `todos-table-module`'s spec that invariant 8 no longer applies, and logs the change for candidate 3 in `docs/architecture-review/progress.md`.
 - **Why:** the mode served a contributor without Staging access. The developer works alone and has Staging access, so the mode had no user. Its sign-in also needed a console snippet. The e2e run didn't use it.
 
 ### 3. Make `pnpm invoke` start DynamoDB Local itself
@@ -49,10 +45,10 @@ The full entries are in `docs/planning/observations.md`.
 
 The first report is `docs/architecture-review/architecture-review-2026-12-04.html`. The report `architecture-review-2026-12-08.html` is a copy of it, checked against `master` after candidate 1 shipped. Its last section names candidate 4 as the top recommendation. The status of each candidate is in `docs/architecture-review/progress.md`. Candidate 1 shipped as `todos-table-module`. Each feature that comes from a candidate updates `progress.md`.
 
-### Candidate 3: One local auth adapter (Strong)
+### Candidate 3: One local auth adapter (Strong; the refusal is done: PR #32)
 
 - **Problem:** the dev server checks `DEV_AUTH` and `DATABASE` separately. With `DEV_AUTH=e2e` and `DATABASE=staging` set by hand, every local request acts as `e2e-user` on the Staging table, with no sign-in and no warning. The value `e2e-user` is written in four places, and the fake claims are built by hand in several files.
-- **Status:** PR #24 fixed the risk for `pnpm dev:offline`, and follow-up 2 removes that script. The e2e config is now the only place that sets `DEV_AUTH=e2e`. The pair check doesn't exist yet.
+- **Status:** PR #32 adds the pair check: the dev server refuses `DEV_AUTH=e2e` with `DATABASE=staging` or `prod`. The tidy-up part (one e2e Owner definition, one claims builder) is optional, and not in the order.
 - **Solution:** one local authorizer module chooses between a token adapter and an e2e adapter. It refuses the e2e adapter with an AWS table: `databaseClient(database)` from candidate 1 already returns `needsAwsSignIn`, which answers "is this table in AWS?". It exports the e2e Owner and the claims builder that the tests use.
 - **Cost (estimate of 2026-12-08):** the refusal alone is about 10 to 20 lines and a few tests, one ticket. The full candidate is about 8 files and 100 to 200 lines, one or two tickets. The risk is low: the code runs only locally and in the tests.
 
