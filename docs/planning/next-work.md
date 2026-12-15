@@ -11,7 +11,7 @@ The follow-up numbers and the candidate numbers in the sections below stay fixed
 | 1 | Remove the `pnpm dev:offline` command | Follow-up 2 | Done: PR #31, merged |
 | 2 | The dev server refuses to start when the test user is pointed at a real AWS database | Candidate 3 | Done: PR #32, merged. The tidy-up part of the candidate is optional, and not in the order |
 | 3 | Tests for the code that reads and writes to-dos, run against the local database | Candidate 4 | Done: PR #33 |
-| 4 | `pnpm invoke` starts the local database itself | Follow-up 3 | Not started |
+| 4 | `pnpm invoke` starts the local database itself | Follow-up 3 | Done |
 | 5 | Turn CloudFront off automatically when the AWS budget alert fires | Follow-up 1 | Not started. It changes AWS, so each step waits for the developer's yes |
 | 6 | Tests for the deploy decision's GitHub reading | Candidate 5 | Not started |
 | 7 | Tests for the API router | Candidate 6 | Not started |
@@ -34,12 +34,10 @@ The full entries are in `docs/planning/observations.md`.
 - **Done in:** PR #31. It removes the script, the dev dependency `cross-env` 10.1.0 (approved by the developer), the offline section of `docs/local-development.md`, and the other mentions. It also drops the observation, notes in `todos-table-module`'s spec that invariant 8 no longer applies, and logs the change for candidate 3 in `docs/architecture-review/progress.md`.
 - **Why:** the mode served a contributor without Staging access. The developer works alone and has Staging access, so the mode had no user. Its sign-in also needed a console snippet. The e2e run didn't use it.
 
-### 3. Make `pnpm invoke` start DynamoDB Local itself
+### 3. Make `pnpm invoke` start DynamoDB Local itself (done)
 
-- **Why:** `pnpm invoke` runs only with `DATABASE=local`, but it doesn't start DynamoDB Local. Without a running `pnpm dev`, it fails with `connect ECONNREFUSED 127.0.0.1:8000`.
-- **Plan:** reuse the start-and-stop step of Reset Local Database (`api/dev/reset-local-db.ts`). That step starts DynamoDB Local when nothing answers on port 8000, and stops it at the end, also after a failure.
-- **Touches:** `api/dev/invoke.ts`, and the `pnpm invoke` paragraph of `docs/local-development.md`.
-- **Start:** `/forge:kickoff invoke-starts-dynamodb-local`
+- **Done:** `withDynamoDbLocal` in `api/dev/dynamodb-local.ts` starts DynamoDB Local when nothing answers on port 8000, and stops it at the end, also after a failure. `pnpm invoke` and Reset Local Database both use it.
+- **Why:** `pnpm invoke` failed with `connect ECONNREFUSED 127.0.0.1:8000` unless `pnpm dev` ran.
 
 ## Architecture review candidates
 
