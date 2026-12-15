@@ -16,12 +16,17 @@ const UNAUTHORIZED: TokenResult = { unauthorized: { statusCode: 401, body: '{"me
 const E2E_CLAIMS: TokenClaims = { sub: "e2e-user" };
 
 // The dev server's check of DEV_AUTH. Unset is the normal case; e2e is the only other value.
+// e2e skips the sign-in, so it is refused with a table in AWS: there it would change real data as e2e-user.
 // Returns true when every request must act as the e2e user.
-export const devAuth = (value: string | undefined): boolean => {
+export const devAuth = (value: string | undefined, needsAwsSignIn: boolean): boolean => {
   if (value !== undefined && value !== "e2e") {
     throw new Error("DEV_AUTH must be e2e, or unset (see docs/local-development.md)");
   }
-  return value === "e2e";
+  const isE2e = value === "e2e";
+  if (isE2e && needsAwsSignIn) {
+    throw new Error("DEV_AUTH=e2e works only with DATABASE=local or e2e, so that no request without a sign-in reaches the data in AWS");
+  }
+  return isE2e;
 };
 
 const readPayload = (authorization: string): Record<string, unknown> | undefined => {

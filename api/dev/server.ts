@@ -20,7 +20,7 @@ const DATABASE = serverDatabase(process.env);
 // The same client settings as the todos routes' requests, so the sign-in check sees what the requests will see.
 const { client: DATABASE_CLIENT, needsAwsSignIn: NEEDS_AWS_LOGIN } = databaseClient(DATABASE);
 // DEV_AUTH=e2e makes every request act as e2e-user, with a token or with none. Only the e2e config sets it.
-const E2E_AUTH = devAuth(process.env.DEV_AUTH);
+const E2E_AUTH = devAuth(process.env.DEV_AUTH, NEEDS_AWS_LOGIN);
 
 // A warning, not a typed yes: a prompt would block pnpm dev, which runs this server next to Vite and DynamoDB Local.
 if (DATABASE === "prod") {

@@ -448,7 +448,8 @@ to-do-list/
 │   │   │                   "Not logged in to AWS" message
 │   │   ├── dev-auth.ts     the dev server's token step: readToken reads the Authorization header's
 │   │   │                   token (sub and exp, no signature check) and returns its claims or the 401
-│   │   │                   {"message":"Unauthorized"}; devAuth checks DEV_AUTH, which allows only e2e
+│   │   │                   {"message":"Unauthorized"}; devAuth checks DEV_AUTH, which allows only e2e,
+│   │   │                   and only with a table in DynamoDB Local
 │   │   ├── invoke.ts       runs the built function (dist/index.mjs) with a sample event and a
 │   │   │                   stand-in Lambda context, as the Owner SEED_OWNER_ID names; stops unless DATABASE is local
 │   │   ├── invoke-database.ts  checkInvokeDatabase: throws "pnpm invoke runs only with DATABASE=local
@@ -490,7 +491,7 @@ to-do-list/
 │       │   │                 AWS rejects count as not logged in, other AWS errors don't
 │       │   ├── dev-auth.test.ts   the token step: a valid token gives its claims; no header, an expired
 │       │   │                 token, a non-token, and a token with no sub or exp give the 401; DEV_AUTH=e2e acts as
-│       │   │                 e2e-user; any other DEV_AUTH value throws
+│       │   │                 e2e-user; any other DEV_AUTH value throws, and so does e2e with a table in AWS
 │       │   ├── invoke-database.test.ts   pnpm invoke accepts only local; e2e, staging, prod and a
 │       │   │                 missing DATABASE throw
 │       │   ├── invoke-event.test.ts   pnpm invoke's Owner: SEED_OWNER_ID becomes the event's sub; a missing

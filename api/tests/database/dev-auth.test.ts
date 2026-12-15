@@ -47,15 +47,25 @@ describe("readToken", () => {
 });
 
 describe("devAuth", () => {
-  it("accepts e2e", () => {
-    expect(devAuth("e2e")).toBe(true);
+  const E2E_ON_AWS_MESSAGE = "DEV_AUTH=e2e works only with DATABASE=local or e2e, so that no request without a sign-in reaches the data in AWS";
+
+  it("accepts e2e with a table in DynamoDB Local", () => {
+    expect(devAuth("e2e", false)).toBe(true);
   });
 
-  it("accepts no value", () => {
-    expect(devAuth(undefined)).toBe(false);
+  it("refuses e2e with a table in AWS", () => {
+    expect(() => devAuth("e2e", true)).toThrow(E2E_ON_AWS_MESSAGE);
+  });
+
+  it("accepts no value with a table in DynamoDB Local", () => {
+    expect(devAuth(undefined, false)).toBe(false);
+  });
+
+  it("accepts no value with a table in AWS", () => {
+    expect(devAuth(undefined, true)).toBe(false);
   });
 
   it("refuses an unknown value", () => {
-    expect(() => devAuth("yes")).toThrow("DEV_AUTH must be e2e, or unset (see docs/local-development.md)");
+    expect(() => devAuth("yes", false)).toThrow("DEV_AUTH must be e2e, or unset (see docs/local-development.md)");
   });
 });
