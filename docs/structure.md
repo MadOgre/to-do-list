@@ -23,8 +23,6 @@ to-do-list/
 │                           name), pnpm test:e2e (the e2e package's Playwright tests), pnpm verify
 │                           (the full check before a PR: install, lint, typecheck, build, test and
 │                           the Terraform checks), pnpm check:dev-start (pnpm dev starts and stops),
-│                           pnpm dev:offline (pnpm dev with DEV_AUTH=e2e and the e2e config's fake
-│                           Cognito values, for contributors without Staging access),
 │                           pnpm db:reset (the API's Reset Local Database), pnpm seed:staging (the
 │                           API's Seed Staging), pnpm deploy:staging
 │                           (build every package, terraform apply in infra/envs/staging,
@@ -189,6 +187,7 @@ to-do-list/
 │   │                          files) and before a PR (pnpm verify and pnpm check:dev-start)
 │   ├── architecture-review/   one report per architecture review, and the progress record of all of them
 │   │   ├── architecture-review-2026-12-04.html   six candidates for deeper modules, with their ratings
+│   │   ├── architecture-review-2026-12-08.html   a copy of the 2026-12-04 report, updated after candidate 1 shipped
 │   │   └── progress.md     the status of each candidate, which feature works on it, and a dated log
 │   ├── code-audit/         one file per audit of the whole repo: code-audit-<date>.md
 │   │   └── code-audit-2026-11-24.md   46 issues found: 33 fixed, 13 closed after discussion, and
@@ -202,6 +201,7 @@ to-do-list/
 │       ├── <feature>/SPEC.md            the spec derived from the intent and the grilling rounds.
 │       │                                Earlier features name it spec.md
 │       ├── <feature>/tickets/NN-<ticket>.md   one per ticket. Earlier features keep them in issues/
+│       ├── next-work.md        the handout: where the open work stands, the plan, and each open item
 │       ├── dynamodb-local/     running the API against DynamoDB Local, with no AWS
 │       ├── mantine-install/    installing Mantine and its Sass helpers
 │       └── todo-list-mvp/      the to-do list from the Figma design. Also has design/: the Figma

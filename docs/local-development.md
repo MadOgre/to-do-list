@@ -30,7 +30,7 @@ macOS, Linux, Windows with WSL 1 or WSL 2, and Windows itself. The same commands
    - **Check:** `java -version` prints a version, and `api/.dynamodb-local/DynamoDBLocal.jar` exists.
 5. **Copy `.env.example` to `.env`.** Git ignores `.env`. Its comments say what each value is for. `DATABASE=local` selects DynamoDB Local, so you need no AWS account (see [Settings](#settings)).
 6. **Set `SEED_OWNER_ID` in `.env`** to the `sub` of your own Staging User: sign in to the Staging app with your Google account, then open the Cognito console, the Staging user pool, Users, and copy your User's `sub`. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it.
-7. **Set Cognito's values in `frontend/.env.local`,** after the first Staging deploy: copy `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID` from `terraform output` in `infra/envs/staging/`, as step 6 of [`sign-in-setup.md`](sign-in-setup.md#6-copy-cognitos-values-into-frontendenvlocal) shows. Git ignores the file. `frontend/.env` lists the two names in a comment. Without them, the app stops at load with `VITE_COGNITO_DOMAIN must be set in frontend/.env.local (see docs/local-development.md)` in the browser's console. Without access to Staging, skip steps 6 and 7, and use [`pnpm dev:offline`](#without-staging-access-pnpm-devoffline).
+7. **Set Cognito's values in `frontend/.env.local`,** after the first Staging deploy: copy `VITE_COGNITO_DOMAIN` and `VITE_COGNITO_CLIENT_ID` from `terraform output` in `infra/envs/staging/`, as step 6 of [`sign-in-setup.md`](sign-in-setup.md#6-copy-cognitos-values-into-frontendenvlocal) shows. Git ignores the file. `frontend/.env` lists the two names in a comment. Without them, the app stops at load with `VITE_COGNITO_DOMAIN must be set in frontend/.env.local (see docs/local-development.md)` in the browser's console.
 8. **Fill the local todos table** once: from the repo root, run `pnpm db:reset`. The reset prints `Reset tdl-dev-todos: 6 Todos written.` Before the first reset, the table doesn't exist, and every todos route answers 500. See [Reset Local Database](#reset-local-database).
 9. **Only for `DATABASE=staging` or `DATABASE=prod`: sign in to AWS** with `aws login`. With `staging` or `prod`, the API's code calls AWS with your credentials: every todos route reads or writes the real Staging table (`tdl-staging-todos`) or the real Production table (`tdl-prod-todos`) in DynamoDB. `DATABASE` alone chooses the table, and `.env` has no table name. A `TODOS_TABLE` left over in an old `.env` is no longer used: delete it. If you're not signed in, the dev server warns at startup, and those routes fail. With `DATABASE=local`, skip this step.
 
@@ -57,31 +57,6 @@ Ctrl+C stops all three. pnpm may then print `Failed` for a package, which only m
 The to-do screen at `/` needs a sign-in. A signed-out person goes to the Sign-in Page at `/sign-in`. Every other address, such as an unknown one, needs none. `pnpm dev` uses Staging's Cognito user pool, with the values from step 7 of [First-time setup](#first-time-setup).
 
 After the sign-in, the browser keeps the stored User in `localStorage`, so a reload or a new tab stays signed in. The sign-in library, `oidc-client-ts`, stores it under the key `oidc.user:<VITE_COGNITO_DOMAIN>:<VITE_COGNITO_CLIENT_ID>`. When the access token has expired, the app renews it with the refresh token before it shows the page. Each todos request carries the access token in its `Authorization: Bearer <token>` header. The settings are in `frontend/src/auth/user-manager.ts`.
-
-### Without Staging access: `pnpm dev:offline`
-
-Without a Google account on the Staging Allowlist, use `pnpm dev:offline` in place of `pnpm dev`, from the repo root. It runs `pnpm dev` with `DEV_AUTH=e2e`, `DATABASE=local` and the e2e config's fake Cognito values (`e2e/fake-cognito.ts`). So every request acts as `e2e-user`, the todos routes always use DynamoDB Local, whatever `DATABASE` in `.env` says, and the React front end has no Cognito to reach. The script sets the variables with `cross-env`, so the script works in `cmd.exe` on Windows too. "Continue with Google" and "Sign out" don't work in this mode.
-
-1. Set `SEED_OWNER_ID=e2e-user` in the root `.env`, and run `pnpm db:reset`.
-2. Run `pnpm dev:offline`, and open <http://localhost:9000>. The Sign-in Page shows.
-3. Open the browser's console, and run this snippet. It writes a fake stored User, as the e2e tests do, and reloads the page:
-
-   ```js
-   localStorage.setItem("oidc.user:https://auth.e2e.invalid:e2e-client", JSON.stringify({
-     access_token: "e2e-token",
-     refresh_token: "e2e-refresh",
-     id_token: "e2e-id",
-     token_type: "Bearer",
-     scope: "openid email profile",
-     profile: { sub: "e2e-user", name: "E2E User", email: "e2e@example.com" },
-     expires_at: Math.floor(Date.now() / 1000) + 24 * 60 * 60,
-   }));
-   location.reload();
-   ```
-
-4. The to-do screen shows the six Demo Todos.
-
-The fake access token expires after 24 hours. The app then tries to renew it at `https://auth.e2e.invalid`, which doesn't exist, and the Sign-in Page shows again. Run the snippet again.
 
 ### The proxy
 
@@ -159,7 +134,7 @@ Node loads `.env` with `--env-file`. A variable already set in your shell wins o
 | `POWERTOOLS_DEV` | `true` prints each log line as indented JSON. |
 | `POWERTOOLS_LOG_LEVEL` | The Powertools Logger's level. `INFO` (the default in `.env.example`) logs each request. `WARN` hides the INFO lines. The e2e runs set `WARN`. |
 | `DATABASE` | The database that the todos routes use: `local` for DynamoDB Local on port 8000, `staging` for the real Staging table in AWS (`tdl-staging-todos`), or `prod` for the real Production table in AWS (`tdl-prod-todos`), after `aws login`. For AWS, `DATABASE` alone chooses the table. The dev server also accepts `e2e`, for the e2e run, and refuses any other value, and a missing one. `pnpm invoke` accepts only `local`. The deployed Lambda doesn't get `DATABASE`, and uses the real DynamoDB. |
-| `DEV_AUTH` | Only the e2e config and `pnpm dev:offline` set it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
+| `DEV_AUTH` | Only the e2e config sets it: `e2e` makes every request act as `e2e-user`, with a token or with none. Leave it unset otherwise. Any other value stops the dev server at startup with `DEV_AUTH must be e2e, or unset (see docs/local-development.md)`. |
 | `SEED_OWNER_ID` | The Owner of the Demo Todos, and the Owner that `pnpm invoke` runs a sample event as: the `sub` claim of your own Staging User. `pnpm db:reset`, `pnpm seed:staging` and `pnpm invoke` stop without it. The e2e config sets `e2e-user`. |
 
 When code starts reading a new variable, add it to `.env.example`, with a comment, and a placeholder such as `XXXXXXX` for values that differ per person.

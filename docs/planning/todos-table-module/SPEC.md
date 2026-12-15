@@ -132,7 +132,7 @@ The developer accepted all ten items.
 5. Seed Staging keeps its order and its words: the `SEED_OWNER_ID` check, then the sign-in and table check, then the warning, then exactly `yes`. Its messages keep naming `tdl-staging-todos` (`api/dev/seed-staging.ts`).
 6. Reset Local Database starts DynamoDB Local when nothing answers on port 8000, and stops it at the end, also after a failure (`api/dev/reset-local-db.ts`, `resetLocalDb`).
 7. The e2e run uses its own table, `tdl-e2e-todos`, and never touches `tdl-dev-todos` or AWS (`e2e/playwright.config.ts`, ADR 0003).
-8. `pnpm dev:offline` always uses DynamoDB Local, whatever `.env` says (`package.json`, script `dev:offline`).
+8. `pnpm dev:offline` always uses DynamoDB Local, whatever `.env` says (`package.json`, script `dev:offline`). *2026-12-08: the script was removed, so this invariant no longer applies.*
 9. The Repository's exported functions keep their names, parameters and results, so the Route Handlers and their tests don't change (`api/src/resources/todos/todos-repository.ts`).
 10. CI's e2e job keeps working with `cp .env.example .env` and no other setup (`.github/workflows/pr-checks.yml`, job `e2e`).
 
