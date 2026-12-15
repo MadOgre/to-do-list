@@ -10,8 +10,8 @@ The report is `architecture-review-2026-12-04.html`. `/mattpocock-skills:improve
 | --- | --- | --- | --- | --- |
 | 1 | One todos table module for every caller | Strong | Shipped (PR #26) | `docs/planning/todos-table-module/` |
 | 2 | A deep Sign In status module on the frontend | Worth exploring | Not now (2026-12-08) | |
-| 3 | One local auth adapter, which refuses the e2e user with an AWS table | Strong | The risk is fixed; the adapter itself waits for the fresh look | |
-| 4 | Test the Repository through its interface, against DynamoDB Local | Strong | Waiting for the fresh look | |
+| 3 | One local auth adapter, which refuses the e2e user with an AWS table | Strong | The refusal shipped (PR #32); the tidy-up part is optional | |
+| 4 | Test the Repository through its interface, against DynamoDB Local | Strong | Done (PR #33) | |
 | 5 | Move the Promote decision's GitHub reading into the tested core | Worth exploring | Waiting for the fresh look | |
 | 6 | Test the router and the local API Gateway as one module | Speculative | Waiting for the fresh look | |
 
@@ -27,3 +27,8 @@ The report is `architecture-review-2026-12-04.html`. `/mattpocock-skills:improve
 
 - **Candidate 2:** the developer decided "Not now", after a look at its cost. Nothing is broken, users would see no change, and the rewrite touches all the frontend sign-in code. Look again when another screen needs a Sign In, or the app gets another way to sign in.
 - **Candidate 3:** `pnpm dev:offline` is removed, with its dev dependency `cross-env`. The e2e config is now the only place that sets `DEV_AUTH=e2e`. The pair check of the candidate still doesn't exist: a hand-set `DEV_AUTH=e2e` with `DATABASE=staging` still acts as `e2e-user` on the Staging table.
+
+### 2026-12-14
+
+- **Candidate 3:** PR #32 adds the pair check. `devAuth` in `api/dev/dev-auth.ts` takes `needsAwsSignIn` from `databaseClient`, and stops the dev server when `DEV_AUTH=e2e` comes with `staging` or `prod`. The tidy-up part (one e2e Owner definition, one claims builder) is optional, and not in the order of `docs/planning/next-work.md`.
+- **Candidate 4:** PR #33 adds `makeTodosRepository(table)` and its integration tests (`pnpm test:integration`), with two Owners, against a DynamoDB Local of their own. `createTodosTable` in `api/dev/reset-local-db.ts` holds the table's keys for Reset Local Database and the tests. Terraform still has its own copy of the keys.

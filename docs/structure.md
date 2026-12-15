@@ -370,11 +370,13 @@ to-do-list/
 │   │                       Vitest), and its scripts: dev (runs dev:server, the API's dev server, and
 │   │                       dev:db, DynamoDB Local on port 8000 with telemetry off, side by side),
 │   │                       typecheck, lint,
-│   │                       invoke, db:reset, seed:staging, bundle, build, test
+│   │                       invoke, db:reset, seed:staging, bundle, build, test, test:integration
 │   ├── tsconfig.json       extends tsconfig.base.json with the settings for Node code; covers src/,
-│   │                       dev/, tests/ and vitest.config.ts
+│   │                       dev/, tests/ and the two Vitest configs
 │   ├── vitest.config.ts    the unit tests' config: the files in tests/, Node, mocks cleared before
 │   │                       each test
+│   ├── vitest.integration.config.ts   the integration tests' config: the *.integration.test.ts files in
+│   │                       tests/, with a DynamoDB Local started and stopped around them
 │   ├── eslint.config.js    starts from eslint.config.base.js and adds typescript-eslint's type-aware
 │   │                       rules and Node globals
 │   ├── .dynamodb-local/    DynamoDB Local, from bin/setup-local-deps.sh, and its tables in data/;
@@ -417,10 +419,11 @@ to-do-list/
 │   │   │                             the error body): build HTTP responses
 │   │   └── resources/                one folder per resource
 │   │       └── todos/
-│   │           ├── todos-repository.ts   the todos table and the Todo entity (DynamoDB Toolbox), and
-│   │           │                         creates, lists, changes and deletes one Owner's Todos; the table
-│   │           │                         name and the client come from todosTable, for the database
-│   │           │                         that readDatabase reads, at import time
+│   │           ├── make-todos-repository.ts   makeTodosRepository: the Repository on the table that it
+│   │           │                         gets: the todos table and the Todo entity (DynamoDB Toolbox), and
+│   │           │                         creates, lists, changes and deletes one Owner's Todos
+│   │           ├── todos-repository.ts   the API's Repository: makeTodosRepository on the table of
+│   │           │                         todosTable, for the database that readDatabase reads, at import time
 │   │           ├── todos-table.ts        todosTable: the todos table's name, client and sign-in need for a
 │   │           │                         database; tdl-dev-todos for local, tdl-<database>-todos for the
 │   │           │                         others, and TODOS_TABLE for deployed, where a missing or empty
@@ -460,6 +463,8 @@ to-do-list/
 │   │   ├── server-database.ts  serverDatabase: the dev server's DATABASE check; returns local, e2e,
 │   │   │                   staging or prod through readDatabase, and throws "DATABASE must be local,
 │   │   │                   e2e, staging or prod (see .env.example)" for the deployed database too
+│   │   ├── dynamodb-local.ts  starts a DynamoDB Local on a port, on disk or in memory, waits for it and
+│   │   │                   stops it; Reset Local Database and the integration tests use it
 │   │   ├── reset-local-db.ts  Reset Local Database (pnpm db:reset): deletes the local todos table
 │   │   │                   that DATABASE chooses (tdl-e2e-todos for e2e, tdl-dev-todos for local,
 │   │   │                   staging and prod) in DynamoDB Local, creates it again and writes the Seed
@@ -481,10 +486,14 @@ to-do-list/
 │   │       │               The dev server doesn't restart when one changes
 │   │       └── todos/      one file per route, and the bad requests: create-todo-invalid-body.json
 │   │                       and clear-completed-todos-missing-query.json
-│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No test
-│       │                   reaches DynamoDB: the repository tests wait for DynamoDB Local
+│   └── tests/              the unit tests (Vitest, in Node), with the same folders as src/. No unit test
+│       │                   reaches DynamoDB. The *.integration.test.ts files run apart, against DynamoDB Local
 │       ├── fixtures/
-│       │   └── events.ts   makeEvent: a whole API Gateway event, with the token's sub claim, from the parts a route handler reads
+│       │   ├── events.ts   makeEvent: a whole API Gateway event, with the token's sub claim, from the parts a route handler reads
+│       │   ├── dynamodb-local-setup.ts   the integration tests' global setup: a DynamoDB Local in memory on
+│       │   │                 port 8001, started before the tests and stopped after them
+│       │   └── integration-database.ts   makeTestTodosTable: an empty todos table for one integration test, in that
+│       │                     DynamoDB Local
 │       ├── database/
 │       │   ├── database.test.ts   readDatabase refuses an old, a wrongly cased and an empty DATABASE
 │       │   ├── aws-credentials-error.test.ts   the AWS login check: credentials that can't load or that
@@ -512,6 +521,9 @@ to-do-list/
 │       │   └── routes.test.ts   the routes list: the removed POST /api/demo-todos/restore stays out
 │       └── resources/
 │           └── todos/
+│               ├── make-todos-repository.integration.test.ts   the Repository against DynamoDB Local: no
+│               │                 write over an existing Todo, newest first, a stale version, not found,
+│               │                 clearing in batches, and two Owners who can't reach each other's Todos
 │               ├── todo-id.test.ts   isValidTodoId: the IDs it accepts and refuses
 │               ├── todos-table.test.ts   the todos table for each environment: the name, the endpoint,
 │               │                     the region and the sign-in need for local, e2e, staging, prod

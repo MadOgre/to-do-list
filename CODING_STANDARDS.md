@@ -157,7 +157,8 @@ Another exception is fine when a tool, a library or a clear reason needs it. Say
 - **The repository is the only file that touches its table.**
 - **Each route handler checks its own ID.** The router doesn't.
 - **Outcome codes:** reuse the codes that fit. Add a new code only for an ending that no existing code describes. A success code goes in `api/src/route-handler-tools/outcome-codes.ts`. An error code goes in `common/src/error-body.ts`, because the frontend reads it too.
-- **Tests** replace the repository with `vi.mock` and build their events with `makeEvent` from `api/tests/fixtures/events.ts`, so no test reaches DynamoDB. `api/tests/` has the same folders as `api/src/`.
+- **Unit tests** replace the repository with `vi.mock` and build their events with `makeEvent` from `api/tests/fixtures/events.ts`, so no unit test reaches DynamoDB. `api/tests/` has the same folders as `api/src/`.
+- **Integration tests** (`*.integration.test.ts`, `pnpm test:integration`) run a repository against DynamoDB Local. Each test gets its own empty table from `api/tests/fixtures/integration-database.ts`. Test every rule that the repository gives to DynamoDB, and that one Owner can't reach another Owner's items.
 
 ## 8. The shared contract (`common/`)
 
